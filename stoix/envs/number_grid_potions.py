@@ -118,6 +118,9 @@ class PotionRules:
         self.count = len(self.items)
         self.action_count = self.count*POTION_TARGETS
         self.keys = tuple(p['key'] for p in self.items)
+        automatic = {'invulnerability': game_map.get('capital_guardian_auto_invulnerability', False),
+                     'bark': game_map.get('capital_guardian_auto_bark', False)}
+        self.manual_allowed = jnp.array([not automatic.get(key, False) for key in self.keys], bool)
         self.has_buffs = any(p['duration'] != 'instant' for p in self.items)
         self.initial_counts = jnp.array([game_map.get('initial_potions',{}).get(k,0) for k in self.keys],jnp.int32)
         cities = game_map.get('cities', [])
@@ -169,7 +172,7 @@ class PotionRules:
         # Original-game check by the user, 2026-10-17: each permanent kind once
         # per unit per episode. The catalogue has exactly one permanent kind per stat.
         unused &= ~self.permanent[potion] | (state.potion_doses[slot, self.stats[potion]] == 0)
-        return (~state.done & ~state.in_battle & (state.potions[potion] > 0)
+        return (~state.done & ~state.in_battle & self.manual_allowed[potion] & (state.potions[potion] > 0)
                 & (maximum > 0) & target & unused)
 
     def apply(self, state, action, max_hp, intrinsic):

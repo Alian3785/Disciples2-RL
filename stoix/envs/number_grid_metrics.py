@@ -112,6 +112,10 @@ def campaign_events(env, before, world, after, action, valid, battle_counts):
     if env.potions_enabled:
         values['potions_used'] = (world_action & (action >= POTION_START)
                                   & (action < POTION_START + env.potion_rules.action_count)).astype(jnp.int32)
+    if env.capital_training.auto_invulnerability:
+        values['potions_used'] += jnp.where(world_action, jnp.sum(world.capital_invulnerability), 0)
+    if env.capital_training.auto_bark:
+        values['potions_used'] += jnp.where(world_action, jnp.sum(world.capital_bark), 0)
     if env.map_config.get('campaign_objective') in ('dragon', 'blue_dragon'):
         # Use the map result *before* automatic combat: arrival still counts when
         # the dragon kills the party on its first automatic activation.

@@ -58,14 +58,29 @@ def episode_event(env, before, world, after, action, valid, battles):
     outcome = jnp.where(after.done, jnp.where(after.won, 1, jnp.where(after.lost, 2, 3)), 0)
     required = env.progression.required_xp(new[0], new[1])
     enemy_levels = after.enemy_progress[jnp.maximum(opponent, 0), :, 0]
+    guardian = jnp.zeros(8, jnp.int32)
+    entry_party = jnp.zeros((3, 6), jnp.int32)
+    if env.capital_training.damage_reward:
+        rules = env.capital_training
+        fighting = world.in_battle & (world.enemy == rules.enemy) & ~world.summon_battle
+        entry = fighting & ~before.in_battle
+        doses = jnp.sum(world.capital_invulnerability.astype(jnp.int32) << jnp.arange(6)) if rules.auto_invulnerability else 0
+        if rules.auto_bark:
+            doses |= jnp.sum(world.capital_bark.astype(jnp.int32) << (jnp.arange(6) + 6))
+        guardian = jnp.where(fighting, jnp.array([
+            jnp.where(entry, 1, 2), jnp.maximum(world.round, after.round),
+            rules.guardian_hp(world.hp[6:]), rules.guardian_hp(after.hp[6:]),
+            after.capital_guardian_damage_peak, doses, world.actor, after.last_event,
+        ], jnp.int32), guardian)
+        entry_party = jnp.where(entry, jnp.stack((world_party[0], world_party[1], world.hp[:6])), entry_party)
     header = jnp.array([after.step_count, after.day, outcome, opponent, method, result,
                        defeated_enemy, after.position[0], after.position[1], action], jnp.int32)
     # IDs/levels detect actual permanent promotions; transient forms never appear.
     changed = jnp.any(new[:3] != aligned[:3])
     emit = ~before.done & ((before.step_count == 0) | after.done | ended
-                          | jnp.any(defeated) | jnp.any(gains) | swapped | changed)
-    data = jnp.concatenate((header, old.reshape(-1), new.reshape(-1), required,
-                            gains, order, enemy_levels)).astype(jnp.int32)
+                          | jnp.any(defeated) | jnp.any(gains) | swapped | changed | (guardian[0] != 0))
+    data = jnp.concatenate((header, guardian, old.reshape(-1), new.reshape(-1), required,
+                            gains, order, enemy_levels, entry_party.reshape(-1))).astype(jnp.int32)
     return {'emit': emit, 'data': data}
 
 

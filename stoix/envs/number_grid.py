@@ -102,10 +102,19 @@ def load_map(name=None):
                         objective_enemy=target, objective_reward_hero_only=True,
                         army_victory_level_reward=5., army_victory_level_objective_only=True,
                         scenario_events_enabled=False,
+                        capital_guardian_idle_steps=500,
+                        capital_guardian_auto_invulnerability=True,
+                        capital_guardian_auto_bark=True,
+                        capital_guardian_full_knight_entry_reward=100.,
+                        capital_guardian_highfather_use_reward=3.,
+                        capital_guardian_per_round_reward=.5,
+                        capital_guardian_damage_milestone_reward=1.,
+                        capital_guardian_no_retreat=True,
                         capital_guardian_battle_reward=10., capital_guardian_battle_min_defeated=71,
                         # Later the same day: +3 per defensive bottle acquired again, +25 per new
                         # Incubus, and the guardian battle bonus only after more than 70 defeated.
                         capital_defense_acquisition_reward=3., capital_incubus_reward=25.,
+                        capital_infernal_knight_reward=25.,
                         # Half of it once for building the Hall of Deception that evolves Incubi.
                         capital_incubus_building_reward=12.5,
                         # User request 2026-10-27: the same once per episode for 10 survived Mizrael rounds.
@@ -275,6 +284,10 @@ class BattleState(NumberGridState):
     capital_defense_acquired: jax.Array  # newly obtained defensive bottles, not initial stock
     capital_defense_peak: jax.Array  # peak simultaneous living potion recipients per kind at guardian
     capital_rounds_rewarded: jax.Array  # highest guardian round minus one, sticky across attempts
+    capital_invulnerability: jax.Array  # automatically dosed party slots in the current guardian battle
+    capital_bark: jax.Array  # automatically dosed bark potion slots in the current guardian battle
+    capital_guardian_damage_peak: jax.Array
+    guardian_idle_steps: jax.Array
     capital_entry_strength: jax.Array  # -1 until first hero contact; then frozen living entry level sum
     capital_guardian_bonus_paid: jax.Array  # the guardian battle bonus was paid this episode
     capital_incubi_peak: jax.Array  # most living Incubi in the hero's party at once this episode
@@ -979,6 +992,13 @@ class NumberGrid(Summoning, NumericNumberGrid):
         self.army_victory_level_targets = (jnp.arange(self.num_opponents) == self.objective_enemy
             if self.army_victory_level_objective_only else jnp.ones(self.num_opponents, bool))
         self.capital_training = CapitalTrainingRules(self, game_map)
+        self.guardian_idle_limit = game_map.get('capital_guardian_idle_steps', 0)
+        if type(self.guardian_idle_limit) is not int or self.guardian_idle_limit < 0:
+            raise ValueError('capital_guardian_idle_steps must be a nonnegative integer')
+        if self.guardian_idle_limit and (
+                game_map.get('campaign_objective') != 'capital_guardian' or self.objective_enemy is None
+                or not self.territory_enabled or not bool(self.territory.capital_guards[self.objective_enemy])):
+            raise ValueError('capital_guardian_idle_steps requires a capital guard objective')
         self.siege_rewards = game_map.get('siege_rewards')
         if self.siege_rewards is not None:
             if (not self.reference_rewards or game_map.get('campaign_objective') != 'target_enemy'
@@ -1110,6 +1130,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         self.observation_size += 4 if self.position_objective else 0
         self.observation_size += int(self.objective_item is not None)
         self.observation_size += self.capital_training.observation_size
+        self.observation_size += int(bool(self.guardian_idle_limit))
         self.observation_size += self.num_opponents+1 if self.army_victory_level_reward else 0
 
         if self.observation_version in (8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45):
@@ -1265,6 +1286,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             capital_defense_acquired=jnp.int32(0),
             capital_defense_peak=jnp.zeros(self.capital_training.count, jnp.int32),
             capital_rounds_rewarded=jnp.int32(0),
+            capital_invulnerability=jnp.zeros(6 if self.capital_training.auto_invulnerability else 0, bool),
+            capital_bark=jnp.zeros(6 if self.capital_training.auto_bark else 0, bool),
+            capital_guardian_damage_peak=zero,
+            guardian_idle_steps=zero,
             capital_entry_strength=jnp.int32(-1),
             capital_guardian_bonus_paid=jnp.bool_(False), capital_incubi_peak=jnp.int32(0),
             reference_hp_milestones=jnp.array([False, False]),
@@ -1909,6 +1934,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                             state.battle_fort_defender == FORT_RED)
         if self.bot_attack.enabled:
             blocked |= (slots < 6) & (state.enemy == self.bot_attack.enemy)
+        if self.capital_training.no_retreat:
+            blocked |= (slots < 6) & (state.enemy == self.capital_training.enemy)
         return ~blocked
 
     def _fear_protected(self, state, target_slots):
@@ -2178,6 +2205,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
                     context=jnp.concatenate((context, jnp.asarray([self._has_objective_item(state)], jnp.float32)))
             if self.capital_training.enabled:
                 context=jnp.concatenate((context, self.capital_training.observation(state)))
+            if self.guardian_idle_limit:
+                context = jnp.concatenate((context, jnp.asarray(
+                    [state.guardian_idle_steps / self.guardian_idle_limit], jnp.float32)))
             if self.army_victory_level_reward:
                 context=jnp.concatenate((context,state.army_victory_rewarded.astype(jnp.float32),
                                          jnp.asarray([state.army_battle_level_strength/100.], jnp.float32)))
@@ -2513,6 +2543,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
         )
         if self.has_copies or self.has_summons or self.has_item_summons:
             state = state.replace(native_ids=state.unit_ids,native_levels=state.unit_levels,native_xp=state.unit_xp)
+        if self.capital_training.auto_invulnerability:
+            state = self.capital_training.apply_invulnerability(state)
+        if self.capital_training.auto_bark:
+            state = self.capital_training.apply_bark(state)
         if self.battle_items_enabled:
             state = self.battle_item_rules.begin_battle(state)
         if self.has_copies:
@@ -2628,6 +2662,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             potion_slot=jnp.clip(action-POTION_START,0,max(0,self.potion_rules.action_count-1))%6
             next_state = self.potion_rules.apply(next_state, action, rest_max,
                 self._potion_intrinsic(state.unit_ids[potion_slot],state.unit_levels[potion_slot]))
+            if self.capital_training.highfather_use_reward:
+                bonus += self.capital_training.potion_use_reward(next_state, potion_slot)
         if self.chests_enabled:
             # A bag is opened from a tile outside every zone; a zone stop fights instead.
             next_state = self.chest_rules.collect(next_state, moved & ~engage)
@@ -2724,6 +2760,24 @@ class NumberGrid(Summoning, NumericNumberGrid):
             # One battle per decision: a party encounter first, then the waiting garrison battles.
             next_state, garrison = self.garrisons.engage(next_state, ~(engage | summon) & ~next_state.done)
             engage |= garrison
+        if self.guardian_idle_limit:
+            guardian = self.objective_enemy
+            # Keep the party's map tile as its retreat origin. The guardian stays in
+            # the capital, so the regular battle initializer applies its fort armor.
+            forced = ((before.guardian_idle_steps + 1 >= self.guardian_idle_limit)
+                      & (before.step_count + 1 < self.max_steps)
+                      & ~(engage | summon | next_state.done)
+                      & ~jnp.any(before.alive & ~next_state.alive)
+                      & next_state.alive[guardian] & jnp.any(next_state.hp[:6] > 0))
+            next_state = next_state.replace(
+                enemy=jnp.where(forced, guardian, next_state.enemy),
+                origin=jnp.where(forced, next_state.position, next_state.origin),
+                movement_points=jnp.maximum(0, next_state.movement_points - jnp.where(
+                    forced, (self.movement_cap(next_state) + 1) // 2, 0)))
+            if self.spell_casting_enabled:
+                next_state, engage_bonus = self.casting.engage_bonus(next_state, forced)
+                bonus += engage_bonus
+            engage |= forced
         # A move into a zone of control can start combat before the public step ends.
         next_state = jax.lax.cond(moved & engage, self._reveal_hero, lambda s: s, next_state)
         next_state = jax.lax.cond(engage | summon, lambda s: self._begin_battle(s, key, random_values), lambda s: s, next_state)
@@ -2765,6 +2819,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 # Temporary transformations, battle losses and XP cannot change it.
                 next_state = next_state.replace(army_battle_level_strength=jnp.where(contact, strength, 0))
             if self.capital_training.tracks_entry:
+                if self.capital_training.full_knight_entry_reward:
+                    bonus += self.capital_training.full_knight_bonus(
+                        next_state, engage, self.max_hp(next_state)[:6])
                 next_state, entry_bonus = self.capital_training.enter(next_state, engage, strength)
                 bonus += entry_bonus
         return next_state, bonus
@@ -3584,6 +3641,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 progression_reward = self.progression.training_reward(state, gains, paid, victory)
                 if self.capital_training.incubus_reward:
                     progression_reward += self.capital_training.new_incubi(state, ids, victory)
+                if self.capital_training.infernal_knight_reward:
+                    progression_reward += self.capital_training.new_infernal_knights(state, ids, victory)
             if self.has_potion_buffs:
                 intrinsic = self._potion_intrinsic(ids,levels)
                 changed = ((promoted >> self.slots.astype(jnp.uint32)) & 1) != 0
@@ -3644,6 +3703,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             player_turns=state.player_turns + ((actor < 6) & ~escaping).astype(jnp.int32),
             enemy_turns=state.enemy_turns + ((actor >= 6) & ~escaping).astype(jnp.int32),
         )
+        if self.capital_training.auto_invulnerability:
+            next_state = self.capital_training.clear_invulnerability(next_state, back | lost)
+        if self.capital_training.auto_bark:
+            next_state = self.capital_training.clear_bark(next_state, back | lost)
         # Shared party-loss detection: 'capital' permits re-hiring; 'party_or_capital'
         # keeps this defeat terminal and never queues a subsequent garrison battle.
         wiped = (lost & ~state.garrison_battle & ~state.bot_autobattle if self.leader_hire.enabled
@@ -3883,13 +3946,20 @@ class NumberGrid(Summoning, NumericNumberGrid):
         fallback = state.replace(step_count=steps,
                                  done=state.done | (steps >= self.max_steps))
         next_state = jax.tree.map(lambda new, old: jnp.where(valid, new, old), next_state, fallback)
+        if self.guardian_idle_limit:
+            won_fight = (counts[4] > 0) | jnp.any(state.alive & ~world_state.alive)
+            guardian_engaged = (valid & ~state.in_battle & world_state.in_battle & ~world_state.summon_battle
+                                & (world_state.enemy == self.objective_enemy))
+            idle = jnp.minimum(state.guardian_idle_steps + decision.astype(jnp.int32), self.guardian_idle_limit)
+            next_state = next_state.replace(guardian_idle_steps=jnp.where(won_fight | guardian_engaged, 0, idle))
         if self.territory_enabled:
             next_state = self.territory.grow_captured(next_state, next_state.city_owned & ~state.city_owned)
         rested = valid & ~state.in_battle & (action == REST)
         # REST replaces the ordinary step cost with the unused-movement penalty.
         reward = jnp.where(valid, reward, 0.) - jnp.where(decision & ~rested, jnp.float32(self.step_cost), 0.)
         if self.capital_training.enabled:
-            next_state, acquisition_reward = self.capital_training.acquire(state, next_state)
+            bark_spent = jnp.sum(world_state.capital_bark, dtype=jnp.int32) * (valid & ~state.in_battle)
+            next_state, acquisition_reward = self.capital_training.acquire(state, next_state, bark_spent)
             reward += acquisition_reward
             next_state = self.capital_training.track_incubi(next_state)
             if self.capital_training.incubus_building_reward:

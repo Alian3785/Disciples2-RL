@@ -163,6 +163,23 @@ class EpisodeReports:
                     'battle_xp_received': fighter['battle_xp_received'],
                     'trainer_xp_received': fighter['trainer_xp_received']})
             episode['_slots'] = slots
+            if event['guardian_stage']:
+                turns = episode.setdefault('guardian_decisions', [])
+                turn = dict(step=event['step'], round=event['guardian_round'],
+                            guardian_hp_before=event['guardian_hp_before'],
+                            guardian_hp_after=event['guardian_hp_after'],
+                            damage_peak=event['guardian_damage_peak'], action=event['action'],
+                            actor_slot=event['guardian_actor'] + 1,
+                            last_event=event['guardian_event'], result=BATTLES[event['battle_result']])
+                if event['guardian_stage'] == 1:
+                    ids, levels, hp = (row[p+24+i*6:p+30+i*6] for i in range(3))
+                    turn['entry_party'] = [
+                        dict(slot=i+1, name=self.catalogue[uid]['name'], level=levels[i], hp=hp[i],
+                             auto_invulnerability=bool(event['guardian_auto_potions'] & (1 << i)),
+                             auto_bark=bool(event['guardian_auto_potions'] & (1 << (i + 6))))
+                        for i, uid in enumerate(ids) if uid
+                    ]
+                turns.append(turn)
             if event['battle_result']:
                 episode['battles'].append(dict(step=event['step'], day=event['day'],
                     result=BATTLES[event['battle_result']], method=method, opponent=army))

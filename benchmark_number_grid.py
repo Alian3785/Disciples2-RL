@@ -530,7 +530,7 @@ if __name__ == '__main__':
     p.add_argument('--seed', type=int, help='Training seed; omitted: generate a fresh random seed for each run')
     p.add_argument('--output')
     p.add_argument('--warm-start', help='Intermediate checkpoint to continue from; total-timesteps is cumulative. Restores actor/critic weights, resets optimizer and episodes.')
-    p.add_argument('--reward-transfer', help='Reviewed JSON manifest for a rewards/goals-only warm-start migration; all mechanics and network checks remain enforced')
+    p.add_argument('--reward-transfer', help='Reviewed JSON manifest for a supported warm-start migration with unchanged policy input and action layouts')
     p.add_argument('--evaluate', action='store_true',
                    help='Opt in to final argmax and sampled evaluation after training; disabled by default')
     p.add_argument('--save-checkpoints', action=argparse.BooleanOptionalAction, default=True,
