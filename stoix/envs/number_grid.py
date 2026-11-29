@@ -1567,12 +1567,16 @@ class NumberGrid(Summoning, NumericNumberGrid):
         action = jnp.where(state.movement_points > 0, direction, REST)
         return jnp.where(marching & (direction >= 0), action, -1)
 
+    def _is_guardian_battle(self, state):
+        return (state.in_battle & (state.enemy == self.objective_enemy) & ~state.summon_battle
+                & ~state.garrison_battle & ~state.bot_autobattle)
+
     def _update_guardian_march(self, before, world, after, decision, won_fight):
-        guardian_engaged = (~before.in_battle & world.in_battle & ~world.summon_battle
-                            & ~world.garrison_battle & (world.enemy == self.objective_enemy))
+        guardian_engaged = ~before.in_battle & self._is_guardian_battle(world)
         idle = jnp.minimum(before.guardian_idle_steps + decision.astype(jnp.int32), self.guardian_idle_limit)
         idle = jnp.where(won_fight | guardian_engaged, 0, idle)
-        marching = ((before.guardian_marching | ((idle >= self.guardian_idle_limit) & ~after.in_battle))
+        due = (idle >= self.guardian_idle_limit) | (after.step_count >= self.max_steps)
+        marching = ((before.guardian_marching | (due & ~after.in_battle))
                     & ~guardian_engaged & ~after.done & after.alive[self.objective_enemy]
                     & jnp.any(after.hp[:6] > 0))
         row, column = after.position
@@ -2251,7 +2255,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
                                          jnp.asarray([state.army_battle_level_strength/100.], jnp.float32)))
             return jnp.concatenate((state.position / (self.size-1),
                                     jnp.asarray([state.number / self.number_scale,
-                                                 state.step_count / self.max_steps],jnp.float32),
+                                                 jnp.minimum(state.step_count, self.max_steps) / self.max_steps],jnp.float32),
                                     world.reshape(-1), units.reshape(-1), context, day, explored))
         base = super()._numeric_observation(state)
         units = jnp.stack((state.hp / self.hero_hp, self.max_hp(state) / self.hero_hp,
@@ -3971,9 +3975,13 @@ class NumberGrid(Summoning, NumericNumberGrid):
             (next_state, reward, valid & state.in_battle, jnp.zeros(8, jnp.int32)))
         decision = ~state.done & ~self.automatic_battle_turn(state)
         steps = state.step_count + decision.astype(jnp.int32)
-        next_state = next_state.replace(step_count=steps, done=next_state.done | (steps >= self.max_steps))
-        fallback = state.replace(step_count=steps,
-                                 done=state.done | (steps >= self.max_steps))
+        step_limit = steps >= self.max_steps
+        if self.guardian_idle_limit:
+            # At the limit, surviving parties finish their current encounter and march
+            # to the guard. Give the final battle its full round budget before timing out.
+            step_limit &= self._is_guardian_battle(next_state) & (next_state.round > self.max_rounds)
+        next_state = next_state.replace(step_count=steps, done=next_state.done | step_limit)
+        fallback = state.replace(step_count=steps, done=state.done | step_limit)
         next_state = jax.tree.map(lambda new, old: jnp.where(valid, new, old), next_state, fallback)
         if self.guardian_idle_limit:
             won_fight = (counts[4] > 0) | jnp.any(state.alive & ~world_state.alive)
