@@ -24,6 +24,7 @@ from stoix.envs.number_grid_summoning import Summoning, COPY_ALLY, COPY_ACTIONS,
 from stoix.envs.number_grid_chests import ChestRules
 from stoix.envs.number_grid_fog import revealed_at, visible_enemies
 from stoix.envs.number_grid_capital_training import CapitalTrainingRules
+from stoix.envs.number_grid_guardian_route import GuardianRoute, UNREACHABLE
 from stoix.envs.number_grid_items import ItemRules
 from stoix.envs.number_grid_sites import BOUGHT, SiteRules, sites_present, trade_action_names
 from stoix.envs.number_grid_recruitment import RecruitmentRules, mercenary_camps, recruit_action_names, HIRED, DISMISSED
@@ -105,7 +106,7 @@ def load_map(name=None):
                         capital_guardian_idle_steps=500,
                         capital_guardian_auto_invulnerability=True,
                         capital_guardian_auto_bark=True,
-                        capital_guardian_full_knight_entry_reward=100.,
+                        capital_guardian_full_knight_entry_reward=10.,
                         capital_guardian_highfather_use_reward=3.,
                         capital_guardian_per_round_reward=.5,
                         capital_guardian_damage_milestone_reward=1.,
@@ -288,6 +289,8 @@ class BattleState(NumberGridState):
     capital_bark: jax.Array  # automatically dosed bark potion slots in the current guardian battle
     capital_guardian_damage_peak: jax.Array
     guardian_idle_steps: jax.Array
+    guardian_marching: jax.Array
+    guardian_distances: jax.Array  # shortest-route distances to the guard, recalculated when the map changes
     capital_entry_strength: jax.Array  # -1 until first hero contact; then frozen living entry level sum
     capital_guardian_bonus_paid: jax.Array  # the guardian battle bonus was paid this episode
     capital_incubi_peak: jax.Array  # most living Incubi in the hero's party at once this episode
@@ -1089,6 +1092,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                                self.territory if self.territory_enabled else None,
                                self.ruins if self.ruins_enabled else None,
                                [self.bot.home.tolist()] if self.bot.enabled else ())
+        if self.guardian_idle_limit:
+            self.guardian_route = GuardianRoute(self.territory, self.zones.forts, self.objective_enemy)
         self.target_rewards = TargetRewardRules(self, game_map)
         self.reference_enemy_count = self.num_opponents - (
             len(game_map.get('scenario_event_enemies', [])) if not self.script_events.enabled else 0)
@@ -1290,6 +1295,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
             capital_bark=jnp.zeros(6 if self.capital_training.auto_bark else 0, bool),
             capital_guardian_damage_peak=zero,
             guardian_idle_steps=zero,
+            guardian_marching=jnp.bool_(False),
+            guardian_distances=(self.guardian_route.empty() if self.guardian_idle_limit
+                                else jnp.zeros((0, 0), jnp.uint16)),
             capital_entry_strength=jnp.int32(-1),
             capital_guardian_bonus_paid=jnp.bool_(False), capital_incubi_peak=jnp.int32(0),
             reference_hp_milestones=jnp.array([False, False]),
@@ -1548,6 +1556,36 @@ class NumberGrid(Summoning, NumericNumberGrid):
     def move_cost(self, state, destination):
         return self.terrain.move_cost(state, destination, self.item_rules if self.items_enabled else None,
                                       self._spell_terrain(state))
+
+    def _guardian_march_action(self, state):
+        marching = state.guardian_marching & ~state.in_battle & ~state.done
+        if self.encounters_enabled:
+            marching &= ~jnp.any(state.pending_encounters & state.alive)
+        if self.garrison_control:
+            marching &= ~self.garrisons.pending(state)
+        direction = self.guardian_route.direction(state, state.position + self.directions)
+        action = jnp.where(state.movement_points > 0, direction, REST)
+        return jnp.where(marching & (direction >= 0), action, -1)
+
+    def _update_guardian_march(self, before, world, after, decision, won_fight):
+        guardian_engaged = (~before.in_battle & world.in_battle & ~world.summon_battle
+                            & ~world.garrison_battle & (world.enemy == self.objective_enemy))
+        idle = jnp.minimum(before.guardian_idle_steps + decision.astype(jnp.int32), self.guardian_idle_limit)
+        idle = jnp.where(won_fight | guardian_engaged, 0, idle)
+        marching = ((before.guardian_marching | ((idle >= self.guardian_idle_limit) & ~after.in_battle))
+                    & ~guardian_engaged & ~after.done & after.alive[self.objective_enemy]
+                    & jnp.any(after.hp[:6] > 0))
+        row, column = after.position
+        changed = (jnp.any(before.alive != after.alive)
+                   | jnp.any(before.enemy_positions != after.enemy_positions)
+                   | jnp.any(before.city_owned != after.city_owned))
+        replan = (marching & ~after.in_battle
+                  & (~before.guardian_marching | before.in_battle | world.in_battle | changed
+                     | (before.guardian_distances[row, column] == UNREACHABLE)))
+        distances = jax.lax.cond(replan,
+            lambda: self.guardian_route.plan(after, self.zones.holders(after), replan),
+            lambda: before.guardian_distances)
+        return after.replace(guardian_idle_steps=idle, guardian_marching=marching, guardian_distances=distances)
 
     def map_commands(self, state):
         """UI/export quotes: the stack each direction fights (-1 for a move) and its point cost."""
@@ -2372,6 +2410,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
                              jnp.arange(self.num_actions) == CONTINUE, mask)
         if self.garrison_control:
             mask = jnp.where(self.garrisons.pending(state), jnp.arange(self.num_actions) == CONTINUE, mask)
+        if self.guardian_idle_limit:
+            march_action = self._guardian_march_action(state)
+            mask = jnp.where(march_action >= 0, jnp.arange(self.num_actions) == march_action, mask)
         return jnp.where(state.done, jnp.arange(self.num_actions) == CONTINUE, mask)
 
     def round_limit_retreat(self, state):
@@ -2760,24 +2801,6 @@ class NumberGrid(Summoning, NumericNumberGrid):
             # One battle per decision: a party encounter first, then the waiting garrison battles.
             next_state, garrison = self.garrisons.engage(next_state, ~(engage | summon) & ~next_state.done)
             engage |= garrison
-        if self.guardian_idle_limit:
-            guardian = self.objective_enemy
-            # Keep the party's map tile as its retreat origin. The guardian stays in
-            # the capital, so the regular battle initializer applies its fort armor.
-            forced = ((before.guardian_idle_steps + 1 >= self.guardian_idle_limit)
-                      & (before.step_count + 1 < self.max_steps)
-                      & ~(engage | summon | next_state.done)
-                      & ~jnp.any(before.alive & ~next_state.alive)
-                      & next_state.alive[guardian] & jnp.any(next_state.hp[:6] > 0))
-            next_state = next_state.replace(
-                enemy=jnp.where(forced, guardian, next_state.enemy),
-                origin=jnp.where(forced, next_state.position, next_state.origin),
-                movement_points=jnp.maximum(0, next_state.movement_points - jnp.where(
-                    forced, (self.movement_cap(next_state) + 1) // 2, 0)))
-            if self.spell_casting_enabled:
-                next_state, engage_bonus = self.casting.engage_bonus(next_state, forced)
-                bonus += engage_bonus
-            engage |= forced
         # A move into a zone of control can start combat before the public step ends.
         next_state = jax.lax.cond(moved & engage, self._reveal_hero, lambda s: s, next_state)
         next_state = jax.lax.cond(engage | summon, lambda s: self._begin_battle(s, key, random_values), lambda s: s, next_state)
@@ -3787,6 +3810,11 @@ class NumberGrid(Summoning, NumericNumberGrid):
         """Execute one player decision and automatic responses, then report rewards and episode status."""
         if not self.battle_mode:
             return super().step(state, action, env_params)
+        marching = jnp.bool_(False)
+        if self.guardian_idle_limit:
+            march_action = self._guardian_march_action(state)
+            marching = march_action >= 0
+            action = jnp.where(marching, march_action, action)
         # Validate only the selected move/target here. The full action mask is
         # generated once for the next observation, not twice per transition.
         destination = state.position + self.directions[jnp.clip(action, 0, 7)]
@@ -3801,7 +3829,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 world_valid &= ~self.ruins.blocked(destination)
             world_valid |= (action>=0)&(action<8)&self.ruins.attackable(state,destination)
         visible_move = self._visible_move(state, destination)
-        world_valid &= visible_move
+        # The automatic route can cross unexplored tiles. A regular move still needs sight.
+        world_valid &= visible_move | marching
         if self.basic_combat:
             building = jnp.clip(action - BUILD_START, 0, BUILD_SLOTS-1)
             world_valid &= state.movement_points > 0
@@ -3948,10 +3977,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         next_state = jax.tree.map(lambda new, old: jnp.where(valid, new, old), next_state, fallback)
         if self.guardian_idle_limit:
             won_fight = (counts[4] > 0) | jnp.any(state.alive & ~world_state.alive)
-            guardian_engaged = (valid & ~state.in_battle & world_state.in_battle & ~world_state.summon_battle
-                                & (world_state.enemy == self.objective_enemy))
-            idle = jnp.minimum(state.guardian_idle_steps + decision.astype(jnp.int32), self.guardian_idle_limit)
-            next_state = next_state.replace(guardian_idle_steps=jnp.where(won_fight | guardian_engaged, 0, idle))
+            next_state = self._update_guardian_march(state, world_state, next_state, decision, won_fight)
         if self.territory_enabled:
             next_state = self.territory.grow_captured(next_state, next_state.city_owned & ~state.city_owned)
         rested = valid & ~state.in_battle & (action == REST)
