@@ -1,0 +1,102 @@
+{
+  "map": "default-capital-2",
+  "algorithm": "Feedforward PPO",
+  "seed": 42,
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "jax": "0.12.1",
+  "cuda_runtime": "13.4.92",
+  "num_envs": 250,
+  "rollout_length": 100,
+  "optimizer_and_episodes_reset_at_each_continuation": true,
+  "reward_versions": {
+    "10": "Зачистка основным отрядом, защитные зелья, прокачка и ветка Инкуба. Штраф за шаг и поражение, бонус за победу над Мизраэлем.",
+    "11": "Добавлены 0,20 × 0,9^(r−1) за полный раунд, +1 за 300 снятых HP и ещё +2 за 450 снятых HP. Каждый порог и номер раунда оплачиваются один раз за эпизод."
+  },
+  "stages": [
+    {
+      "initial_steps": 0,
+      "final_steps": 50000000,
+      "reward_version": 10,
+      "completed_episodes": 64867,
+      "victories": 0,
+      "guardian_battles_started": 19931,
+      "mean_steps_per_second": 23898.9,
+      "main_party_victories_last_100_episodes": 41.88,
+      "guardian_reach_rate_last_100_episodes": 0.53,
+      "comet": "https://www.comet.com/lentix/baseline-six-maps-50m-20261029-093143/56d501d97200456b8ce20525ae76a5bb?viewId=eQmc5ZYZMW411SGBlyCH7klVX"
+    },
+    {
+      "initial_steps": 50000000,
+      "final_steps": 100000000,
+      "reward_version": 10,
+      "completed_episodes": 44292,
+      "victories": 0,
+      "guardian_battles_started": 13871,
+      "mean_steps_per_second": 24668.2,
+      "main_party_victories_last_100_episodes": 43.34,
+      "guardian_reach_rate_last_100_episodes": 0.14,
+      "comet": "https://www.comet.com/lentix/baseline-six-maps-50m-20261029-093143/985075e2256d468e9babbb17f41c5e13?viewId=eQmc5ZYZMW411SGBlyCH7klVX",
+      "guardian_battles_completed": 13871,
+      "guardian_retreats": 2,
+      "mean_guardian_hp_removed": 10.59,
+      "max_guardian_hp_removed": 763,
+      "guardian_battles_at_least_half_hp_removed": 4,
+      "guardian_first_battle_mean_full_rounds": 0.99,
+      "guardian_battles_two_or_more_living_incubi": 466,
+      "guardian_battles_two_incubi_each_with_50_potion_armor": 462
+    },
+    {
+      "initial_steps": 100000000,
+      "final_steps": 150000000,
+      "reward_version": 11,
+      "completed_episodes": 42938,
+      "victories": 21,
+      "guardian_battles_started": 22076,
+      "mean_steps_per_second": 24101.0,
+      "main_party_victories_last_100_episodes": 48.73,
+      "guardian_reach_rate_last_100_episodes": 0.72,
+      "comet": "https://www.comet.com/lentix/baseline-six-maps-50m-20261029-093143/a3023e9c6ff94a8f896790610a85a1a9?viewId=eQmc5ZYZMW411SGBlyCH7klVX",
+      "guardian_battles_completed": 22062,
+      "guardian_retreats": 1131,
+      "mean_guardian_hp_removed": 31.15,
+      "max_guardian_hp_removed": 900,
+      "guardian_battles_at_least_half_hp_removed": 132,
+      "guardian_first_battle_mean_full_rounds": 2.92,
+      "guardian_battles_two_or_more_living_incubi": 11528,
+      "guardian_battles_two_incubi_each_with_50_potion_armor": 10570,
+      "guardian_battles_at_least_third_hp_removed": 286
+    },
+    {
+      "initial_steps": 150000000,
+      "final_steps": 200000000,
+      "reward_version": 11,
+      "completed_episodes": 50701,
+      "victories": 3117,
+      "guardian_battles_started": 40511,
+      "mean_steps_per_second": 23995.4,
+      "main_party_victories_last_100_episodes": 51.58,
+      "guardian_reach_rate_last_100_episodes": 0.78,
+      "comet": "https://www.comet.com/lentix/baseline-six-maps-50m-20261029-093143/b0828074ca214a1689f7cc4e2eb4cc1c?viewId=eQmc5ZYZMW411SGBlyCH7klVX",
+      "guardian_battles_completed": 40498,
+      "guardian_retreats": 3077,
+      "mean_guardian_hp_removed": 202.26,
+      "max_guardian_hp_removed": 900,
+      "guardian_battles_at_least_half_hp_removed": 7175,
+      "guardian_first_battle_mean_full_rounds": 9.49,
+      "guardian_battles_two_or_more_living_incubi": 28152,
+      "guardian_battles_two_incubi_each_with_50_potion_armor": 26377,
+      "guardian_battles_at_least_third_hp_removed": 9873
+    }
+  ],
+  "replay": {
+    "checkpoint_steps": 150000000,
+    "sampled_seed": 42520,
+    "episode_steps": 1623,
+    "eligible_squads_cleared": 61,
+    "eligible_squads": 63
+  },
+  "findings": [
+    "Первые победы зафиксированы в прогоне 100–150 млн с наградой за раунды и пороги урона.",
+    "В дополнительном прогоне 150–200 млн доля побед в завершённых боях со стражем достигла 7,7%, а на отрезке 190–200 млн составила 13,0%."
+  ]
+}

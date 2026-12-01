@@ -216,13 +216,19 @@ def run_training(args, tracking):
         # Training without party swaps: the map then has no swap actions at all (docs/UNITS.md).
         game_map = {**game_map, 'unit_swaps': False}
     config = make_config(total, seed, map_config=game_map)
+    minimum_speed = getattr(args, 'min_steps_per_second', None)
+    if minimum_speed is not None and minimum_speed <= 0:
+        raise ValueError('--min-steps-per-second must be positive')
     initial_steps, warm_start, warm_bytes = 0, None, None
     if getattr(args, 'reward_transfer', None) and not getattr(args, 'warm_start', None):
         raise ValueError('--reward-transfer requires --warm-start')
+    if getattr(args, 'guardian_potion_transfer', None) and not getattr(args, 'warm_start', None):
+        raise ValueError('--guardian-potion-transfer requires --warm-start')
     if getattr(args, 'warm_start', None):
         warm_bytes, warm_start = prepare_warm_start(
             args.warm_start, total, game_map, OmegaConf.to_container(config, resolve=True), ROOT,
-            reward_transfer=getattr(args, 'reward_transfer', None))
+            reward_transfer=getattr(args, 'reward_transfer', None),
+            guardian_potion_transfer=getattr(args, 'guardian_potion_transfer', None))
         initial_steps = warm_start['initial_training_steps']
         config = make_config(total-initial_steps, seed, map_config=game_map)
         for name, rate in warm_start['learning_rates'].items():
@@ -238,6 +244,8 @@ def run_training(args, tracking):
         raise ValueError('checkpoint_interval must be positive')
     if save_checkpoints and checkpoint_interval % learner_block:
         raise ValueError(f'checkpoint_interval must be a multiple of the learner block ({learner_block})')
+    if minimum_speed is not None:
+        config.min_steps_per_second = minimum_speed
     config.checkpointing = dict(enabled=save_checkpoints,
                                interval=checkpoint_interval if save_checkpoints else None)
     config.env.kwargs.episode_reports = bool(game_map.get('battle_mode')
@@ -270,6 +278,11 @@ def run_training(args, tracking):
                         'stoix/envs/number_grid_script_events.py',
                         'stoix/envs/number_grid_hero_skills.py',
                         'stoix/envs/number_grid_capital_training.py',
+                        'stoix/envs/number_grid_capital_boss_reward.py',
+                        'stoix/envs/number_grid_capital_clearance_reward.py',
+                        'stoix/envs/number_grid_guardian_preparation.py',
+                        'stoix/envs/number_grid_capital_march.py',
+                        'stoix/envs/number_grid_boss_rollout.py',
                         'stoix/envs/number_grid_target_rewards.py',
                         'stoix/envs/number_grid_fog.py',
                         'numbergrid_campaign.py', 'numbergrid_comet_dashboard.py', 'numbergrid_wandb_dashboard.py',
@@ -397,6 +410,17 @@ def run_training(args, tracking):
                        mean_episode_length=summary['mean_episode_length'],
                        episodes=int(summary['episodes']), episode_wins=int(summary['episode_wins']))
             completed_steps = initial_steps + (i + 1) * step_size
+            if minimum_speed is not None:
+                rate = step_size / elapsed
+                progress = dict(training_steps=completed_steps, total_timesteps=total,
+                                session_training_steps=(i + 1) * step_size,
+                                block_steps_per_second=rate,
+                                mean_steps_per_second=(i + 1) * step_size/training_seconds)
+                if rate < minimum_speed:
+                    status('throughput_below_minimum', minimum_steps_per_second=minimum_speed, **progress)
+                    raise RuntimeError(f'Training throughput {rate:.0f} steps/s is below {minimum_speed} steps/s')
+                if summary is None:
+                    status('training', **progress)
             if save_checkpoints and (completed_steps % checkpoint_interval == 0 or completed_steps == total):
                 checkpoint_started = time.perf_counter()
                 checkpoints.append(save_checkpoint(output, unreplicate(state.params),
@@ -529,8 +553,12 @@ if __name__ == '__main__':
     p.add_argument('--total-timesteps', type=int, help='Default: 1,000,000 in test mode, otherwise 5,000,000')
     p.add_argument('--seed', type=int, help='Training seed; omitted: generate a fresh random seed for each run')
     p.add_argument('--output')
+    p.add_argument('--min-steps-per-second', type=int,
+                   help='Check each completed learner block and stop below this throughput, excluding compilation')
     p.add_argument('--warm-start', help='Intermediate checkpoint to continue from; total-timesteps is cumulative. Restores actor/critic weights, resets optimizer and episodes.')
     p.add_argument('--reward-transfer', help='Reviewed JSON manifest for a rewards/goals-only warm-start migration; all mechanics and network checks remain enforced')
+    p.add_argument('--guardian-potion-transfer',
+                   help='Reviewed JSON manifest for continuing Default Capital 2 with automatic guardian potions')
     p.add_argument('--evaluate', action='store_true',
                    help='Opt in to final argmax and sampled evaluation after training; disabled by default')
     p.add_argument('--save-checkpoints', action=argparse.BooleanOptionalAction, default=True,
@@ -539,7 +567,7 @@ if __name__ == '__main__':
                    help='Checkpoint interval in total transitions (default: 5,000,000); independent of summary-interval')
     p.add_argument('--select-best', action='store_true',
                    help='Opt in to evaluation and checkpoint selection: save at checkpoint boundaries, select on 128 fixed episodes, evaluate final and best on 1024 other episodes')
-    p.add_argument('--map', help='Named campaign, including scroll_train, magic_train, item_train, hire_train, orc_duel, formation_train, or a saved map JSON')
+    p.add_argument('--map', help='Named campaign, including default-capital-2, scroll_train, magic_train, item_train, hire_train, orc_duel, formation_train, or a saved map JSON')
     p.add_argument('--no-unit-swaps', action='store_true',
                    help='Remove the party swap actions and features from the map (unit_swaps: false)')
     reports = p.add_mutually_exclusive_group()

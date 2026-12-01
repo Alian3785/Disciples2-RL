@@ -15,7 +15,8 @@ from stoix.envs.number_grid_fog import revealed_at, visible_enemies
 from stoix.envs.number_grid_updates import set_rows
 from stoix.envs.number_grid_spell_items import (LORE_LEVEL, SCROLL_MAGE_COST, SCROLL_MAGE_HIRED,
                                                 scenario_spell_items, spell_item_action_names)
-from stoix.envs.number_grid_spells import SPELL_BY_ID, book_bits, book_shape, knows, shop_spell_ids, spell_book
+from stoix.envs.number_grid_spells import (SPELL_BY_ID, allows_world_spell, book_bits, book_shape, knows,
+                                          shop_spell_ids, spell_book)
 from stoix.envs.number_grid_territory import CAPITAL_REGENERATION, CITY_BONUS
 
 SPELL_CAST, SPELL_KILL, SUMMON_CAST = 48, 49, 50
@@ -64,6 +65,7 @@ def cast_summon_keys(game_map):
 class SpellCastRules:
     def __init__(self, game_map, research, construction, progression, territory, ruins, start, items=None):
         """Prepare spell actions, target eligibility, and costs from the campaign catalogue."""
+        self.reserve_guardian_supplies = bool(game_map.get('capital_guardian_reserve_supplies', False))
         own, extras = spell_book(game_map)
         # Target shaping pays for consequences, not for casting/engaging itself.
         self.reward = 0. if game_map.get('target_rewards') is not None else CAST_REWARD
@@ -103,6 +105,7 @@ class SpellCastRules:
         casts = [row['cast'] for row in self.rows]
         kinds = [KINDS.index(c['kind']) for c in casts]
         self.kinds = jnp.array(kinds, jnp.int32)
+        self.permitted = jnp.asarray([allows_world_spell(game_map, row) for row in self.rows])
         self.costs = jnp.array([c['cast_mana'] for c in casts[:self.book_count]], jnp.int32)
         self.offensive = jnp.array([k in (DAMAGE, DEBUFF, SUMMON) for k in kinds])
         self.field_only = jnp.array([k in (DAMAGE, DEBUFF) for k in kinds])
@@ -273,7 +276,7 @@ class SpellCastRules:
         known = ((candidates >= 0) & (candidates < self.enemy_count) & state.alive[indices]
                  & revealed_at(state, state.enemy_positions[indices]))
         offense = jnp.where(sel(self.field_only), known[1], known[0])
-        return jnp.where(sel(self.offensive), offense, support) & ~state.in_battle & ~state.done
+        return sel(self.permitted) & jnp.where(sel(self.offensive), offense, support) & ~state.in_battle & ~state.done
 
     def _book(self, state, index=None):
         sel = (lambda x: x) if index is None else (lambda x: x[index])
@@ -296,7 +299,8 @@ class SpellCastRules:
         """Scroll: unlocked and owned, no mana or daily limit. Staff: also lore and its own mana."""
         sel = (lambda x: x) if index is None else (lambda x: x[index])
         staff_ready = self.staff_access(state) & jnp.all(state.mana >= sel(self.item_costs), axis=-1)
-        return state.scroll_magic & (self.owned(state, index) > 0) & (~sel(self.staff) | staff_ready)
+        unlocked = (state.capital_entry_strength >= 0) if self.reserve_guardian_supplies else True
+        return unlocked & state.scroll_magic & (self.owned(state, index) > 0) & (~sel(self.staff) | staff_ready)
 
     def hire_available(self, state):
         """_step_unlock_scroll_magic: once, for 500 gold, while a scroll or staff is owned."""
@@ -361,6 +365,8 @@ class SpellCastRules:
         code = jnp.where(~self.staff | self.staff_access(state), code, 7)
         code = jnp.where(state.scroll_magic, code, 1)
         code = jnp.where(self.owned(state) > 0, code, 2)
+        if self.reserve_guardian_supplies:
+            code = jnp.where(state.capital_entry_strength >= 0, code, 4)
         return jnp.where(state.done, 6, jnp.where(state.in_battle, 5, code))
 
     # World transitions ---------------------------------------------------

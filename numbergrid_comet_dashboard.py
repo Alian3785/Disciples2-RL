@@ -134,6 +134,10 @@ VIEW_NAME = 'Disciples II'
 CAPITAL_VIEW_NAME = 'Disciples II — Мизраэль'
 CAPITAL_CHARTS = frozenset(name for name in CAMPAIGN_CHARTS
                          if name.rsplit('/', 1)[-1].startswith('capital_'))
+GUARDIAN_POTION_CHART = ('Зелья, собранные до первого боя с Мизраэлем — всего', (
+    'campaign/guardian_defensive_potions_collected_total',
+    'campaign/guardian_health_potions_collected_total',
+    'campaign/guardian_other_potions_collected_total'))
 # Comet only, for maps with a quest item (objective_item) or a charted army (tracked_enemy),
 # both S103 so far. They follow the first row; W&B keeps the shared catalogue and still logs them.
 OBJECTIVE_ITEM_CHARTS = ('campaign/window/objective_item_episodes_rate',)
@@ -178,6 +182,8 @@ def comet_campaign_charts(game_map=None):
     """The presence of a guardian on the map is not enough: it must be the goal."""
     game_map = game_map or {}
     if game_map.get('campaign_objective') == 'capital_guardian':
+        if game_map.get('capital_guardian_reserve_supplies'):
+            return CAMPAIGN_CHARTS[:3] + (GUARDIAN_POTION_CHART,) + CAMPAIGN_CHARTS[3:]
         return CAMPAIGN_CHARTS
     charts = tuple(name for name in CAMPAIGN_CHARTS if name not in CAPITAL_CHARTS)
     return charts[:3] + map_charts(game_map) + charts[3:]
@@ -189,6 +195,8 @@ def comet_view_name(game_map=None):
     name = (CAPITAL_VIEW_NAME if game_map.get('campaign_objective') == 'capital_guardian'
             else f"{VIEW_NAME} — {game_map.get('display_name') or game_map.get('name')}" if map_charts(game_map)
             else VIEW_NAME)
+    if game_map.get('capital_guardian_reserve_supplies'):
+        name = f'{name} — Сбор зелий'
     scope = os.environ.get('NUMBERGRID_COMET_VIEW_SCOPE')
     return f'{name} — {scope}' if scope else name
 
@@ -294,5 +302,5 @@ def configure_comet_dashboard(api_experiment, game_map=None):
     return {'status': 'saved', 'name': name, 'view_id': saved.template_id,
             'first_section': 'rollout',
             'first_metric': ROLLOUT_CHARTS[0], 'campaign_charts': len(charts),
-            'campaign_window_charts': sum(isinstance(chart, tuple) or chart.startswith('campaign/window/')
+            'campaign_window_charts': sum(any(metric.startswith('campaign/window/') for metric in chart_metrics((chart,)))
                                           for chart in charts)}

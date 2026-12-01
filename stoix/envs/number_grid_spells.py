@@ -18,6 +18,11 @@ CATALOG = json.loads((Path(__file__).parent / 'data/spells.json').read_text(enco
 SPELL_BY_ID = {row['id']: row for rows in CATALOG['factions'].values() for row in rows}
 
 
+def allows_world_spell(game_map, spell):
+    return (not game_map.get('army_victories_only', False)
+            or spell['cast']['kind'] not in ('damage', 'summon_battle'))
+
+
 def shop_spell_ids(game_map):
     """Spells sold by the map's spell shops, in first-offer order and without duplicates."""
     shops = ([game_map['spell_shop']] if game_map.get('spell_shop') is not None
@@ -88,6 +93,7 @@ class SpellResearchRules:
         if type(self.scenario_max_level) is not int or not 1 <= self.scenario_max_level <= 5:
             raise ValueError('max_spell_level must be an integer from 1 to 5')
         self.allowed = self.levels <= min(construction.lord['max_spell_level'], self.scenario_max_level)
+        self.allowed &= jnp.asarray([allows_world_spell(game_map, spell) for spell in self.rows])
         tower = next(i for i, r in enumerate(construction.rows) if r['name'] == 'Башня магии')
         self.tower_bit = jnp.uint32(1 << tower)
         self.observation_size = self.count + 1

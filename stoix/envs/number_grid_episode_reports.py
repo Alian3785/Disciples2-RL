@@ -6,7 +6,7 @@ queued scenario encounters require a separate subsequent world decision.
 """
 import jax.numpy as jnp
 
-from stoix.envs.number_grid_episode_schema import HEADER, SCHEMA_VERSION, WIDTH
+from stoix.envs.number_grid_episode_schema import GUARDIAN_WIDTH, HEADER, SCHEMA_VERSION, WIDTH
 
 
 def empty_event():
@@ -66,6 +66,21 @@ def episode_event(env, before, world, after, action, valid, battles):
                           | jnp.any(defeated) | jnp.any(gains) | swapped | changed)
     data = jnp.concatenate((header, old.reshape(-1), new.reshape(-1), required,
                             gains, order, enemy_levels)).astype(jnp.int32)
+    guardian = jnp.zeros(GUARDIAN_WIDTH, jnp.int32)
+    if env.boss_reward is not None:
+        rules = env.boss_reward
+        main_party = rules.in_guard_battle(world) & ~world.summon_battle
+        entered = valid & ~before.in_battle & main_party
+        finished = ~before.done & main_party & (ended | after.done)
+        final_hp = rules.guard_health(after)
+        guardian = jnp.concatenate((
+            jnp.array([entered, finished, world.enemy_initial_hp[rules.guard_slot],
+                       final_hp, after.capital_rounds_rewarded], jnp.int32),
+            world.unit_ids[:6], world.unit_levels[:6], world.hp[:6],
+            world.potion_temporary[:6, 3].astype(jnp.int32), world.potion_doses[:6, 0]))
+        guardian = jnp.where(entered | finished, guardian, 0)
+        emit |= entered | finished
+    data = jnp.concatenate((data, guardian))
     return {'emit': emit, 'data': data}
 
 

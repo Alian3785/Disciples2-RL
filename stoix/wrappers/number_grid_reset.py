@@ -13,6 +13,8 @@ def restore_random_stream(template, live, key):
         if 'rng_key' in {f.name for f in dataclasses.fields(template)}:
             changes['rng_key'] = live.rng_key
         return template.replace(**changes)
+    if hasattr(live, 'capital_boss_clock') and live.capital_boss_clock.size:
+        return template.replace(battle_key=key, capital_boss_clock=live.capital_boss_clock)
     return template.replace(battle_key=key)
 
 

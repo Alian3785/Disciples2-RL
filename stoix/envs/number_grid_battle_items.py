@@ -254,6 +254,11 @@ class BattleItemRules:
         lore = jnp.bool_(self.mage_lord) | ((hero >= 0) & (state.unit_levels[jnp.maximum(hero, 0)] >= 10))
         allowed = ~(self.orb | self.talisman) | lore
         if self.equipment is not None:
+            if env.reserve_guardian_supplies:
+                # Preparing the loadout may use the book that will unlock at the guardian.
+                equipped = self.equipment.choose(state, (hero >= 0) & (state.hp[hero] > 0),
+                                                 state.unit_levels[hero])
+                state = state.replace(equipped=equipped)
             allowed |= self.orb & self.equipment.value(state, 'orbs', 3)
             allowed |= self.talisman & self.equipment.value(state, 'talismans', 3)
         return allowed
@@ -374,6 +379,8 @@ class BattleItemRules:
         acting = (state.in_battle & ~state.done & (actor < 6) & (actor == env._equipment_hero(state))
                   & ~state.imp[actor] & ~state.retreating[actor] & ~state.paralyzed[actor] & ~state.long_paralyzed[actor]
                   & ~state.second_strike & (state.post_victory == 0))
+        if env.reserve_guardian_supplies:
+            acting &= (state.capital_entry_strength >= 0) | env.boss_reward.in_guard_battle(state)
         masks = []
         for slot in range(SLOTS):
             kind = jnp.maximum(state.battle_items[slot], 0)

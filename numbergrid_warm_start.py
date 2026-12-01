@@ -4,11 +4,47 @@ import json
 from pathlib import Path
 
 
+def _source_changes(hashes, changed, root):
+    return {name: dict(before=hashes[name], after=hashlib.sha256((root / name).read_bytes()).hexdigest())
+            for name in changed}
+
+
 def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, changed, root):
     """Accept only a recorded, reviewed reward/objective migration, never a silent bypass."""
     manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
-    if manifest.get('kind') != 'reward-objective-transfer' or manifest.get('checkpoint_sha256') != checkpoint_hash:
+    if manifest.get('checkpoint_sha256') != checkpoint_hash:
         raise ValueError('Reward transfer manifest does not identify this checkpoint')
+    if manifest.get('kind') == 'capital-guardian-progress-transfer':
+        if (old_map.get('reward_profile') != 'capital_map_clearance'
+                or old_map.get('capital_boss_reward_version') != 10
+                or game_map != {**old_map, 'capital_boss_reward_version': 11}):
+            raise ValueError('Guardian progress transfer requires an exact 10 to 11 reward update')
+        expected = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_clearance_reward.py'}
+        if set(changed) != expected or _source_changes(hashes, changed, root) != manifest.get('source_changes'):
+            raise ValueError('Guardian progress source hashes differ from the reviewed manifest')
+        return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
+    if manifest.get('kind') == 'capital-guardian-preparation-transfer':
+        version = old_map.get('capital_boss_reward_version')
+        if (old_map.get('reward_profile') != 'capital_boss_potential'
+                or version not in (5, 6)
+                or game_map != {**old_map, 'capital_boss_reward_version': version + 1}):
+            raise ValueError('Guardian preparation transfer requires an exact 5 to 6 or 6 to 7 reward update')
+        allowed = {'stoix/envs/number_grid.py'}
+        if version == 5:
+            allowed |= {'stoix/envs/number_grid_potions.py', 'stoix/envs/number_grid_metrics.py',
+                        'stoix/envs/number_grid_capital_boss_reward.py', 'stoix/envs/number_grid_capital_training.py'}
+        else:
+            allowed.add('stoix/envs/number_grid_guardian_preparation.py')
+        if set(changed) - allowed:
+            raise ValueError(f'Unrelated source changes in guardian preparation transfer: {changed}')
+        if _source_changes(hashes, changed, root) != manifest.get('source_changes'):
+            raise ValueError('Guardian preparation source hashes differ from the reviewed manifest')
+        new_source = root / 'stoix/envs/number_grid_guardian_preparation.py'
+        if hashlib.sha256(new_source.read_bytes()).hexdigest() != manifest.get('preparation_source_sha256'):
+            raise ValueError('Guardian preparation implementation differs from the reviewed manifest')
+        return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
+    if manifest.get('kind') != 'reward-objective-transfer':
+        raise ValueError('Unknown reward transfer kind')
     map_changes = {key: dict(before=old_map.get(key), after=game_map.get(key))
                    for key in old_map.keys() | game_map.keys() if old_map.get(key) != game_map.get(key)}
     if (set(map_changes) - {'name', 'optional_enemies', 'target_rewards'}
@@ -18,9 +54,7 @@ def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, 
                'stoix/envs/number_grid_target_rewards.py'}
     if set(changed) - allowed:
         raise ValueError(f'Unrelated source changes in reward transfer: {changed}')
-    actual = {name: dict(before=hashes[name], after=hashlib.sha256((root / name).read_bytes()).hexdigest())
-              for name in changed}
-    if actual != manifest.get('source_changes'):
+    if _source_changes(hashes, changed, root) != manifest.get('source_changes'):
         raise ValueError('Reward transfer source hashes differ from the reviewed manifest')
     new_source = 'stoix/envs/number_grid_target_rewards.py'
     new_hash = hashlib.sha256((root / new_source).read_bytes()).hexdigest()
@@ -29,7 +63,26 @@ def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, 
     return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
 
 
-def prepare_warm_start(checkpoint, total, game_map, config, root, reward_transfer=None):
+def _guardian_potion_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, changed, root):
+    """Continuation across the reviewed Default Capital 2 potion mechanics."""
+    manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
+    if manifest.get('kind') != 'capital-guardian-potion-transfer' or manifest.get('checkpoint_sha256') != checkpoint_hash:
+        raise ValueError('Guardian potion transfer manifest does not identify this checkpoint')
+    if (old_map.get('reward_profile') != 'capital_boss_potential'
+            or old_map.get('capital_guardian_auto_potions') is not None
+            or game_map != {**old_map, 'capital_guardian_auto_potions': True}):
+        raise ValueError('Guardian potion transfer must enable only automatic guardian potions')
+    allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_potions.py',
+               'stoix/envs/number_grid_metrics.py', 'stoix/envs/number_grid_capital_boss_reward.py'}
+    if set(changed) - allowed:
+        raise ValueError(f'Unrelated source changes in guardian potion transfer: {changed}')
+    if _source_changes(hashes, changed, root) != manifest.get('source_changes'):
+        raise ValueError('Guardian potion transfer source hashes differ from the reviewed manifest')
+    return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
+
+
+def prepare_warm_start(checkpoint, total, game_map, config, root, reward_transfer=None,
+                       guardian_potion_transfer=None):
     """Validate a checkpoint and continue its LR schedule without restoring optimizer state."""
     path = Path(checkpoint).resolve()
     if path.name == 'params.msgpack' and (path.parent / 'results.json').exists():
@@ -51,21 +104,28 @@ def prepare_warm_start(checkpoint, total, game_map, config, root, reward_transfe
     if not 0 < initial < total:
         raise ValueError('Total budget must exceed the checkpoint training steps')
     old_map = json.loads((parent / 'map.json').read_text())
-    if old_map != game_map and reward_transfer is None:
+    if reward_transfer is not None and guardian_potion_transfer is not None:
+        raise ValueError('Specify a single warm-start migration')
+    if old_map != game_map and reward_transfer is None and guardian_potion_transfer is None:
         raise ValueError('Warm-start map differs from the saved training map')
     hashes = json.loads((parent / 'source_hashes.json').read_text())
-    # Only orchestration/logging changed to support this continuation. All
-    # recorded environment, learner and configuration sources must still match.
-    # Chart layouts of Comet and W&B are logging only.
+    # Diagnostics do not enter observations, rewards or optimizer updates.
+    # Other environment, learner and configuration sources must still match.
     orchestration = {'benchmark_number_grid.py', 'numbergrid_tracking.py', 'numbergrid_warm_start.py',
-                     'numbergrid_comet_dashboard.py', 'numbergrid_wandb_dashboard.py'}
+                     'numbergrid_comet_dashboard.py', 'numbergrid_wandb_dashboard.py',
+                     'numbergrid_episode_reports.py', 'stoix/envs/number_grid_episode_schema.py',
+                     'stoix/envs/number_grid_episode_reports.py'}
     changed = [name for name, digest in hashes.items()
                if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest]
     transfer = None
+    potion_transfer = None
     incompatible = [name for name in changed if name not in orchestration]
     if reward_transfer is not None:
         transfer = _reward_transfer(reward_transfer, record['sha256'], old_map, game_map,
                                     hashes, incompatible, root)
+    elif guardian_potion_transfer is not None:
+        potion_transfer = _guardian_potion_transfer(guardian_potion_transfer, record['sha256'], old_map,
+                                                     game_map, hashes, incompatible, root)
     elif incompatible:
         raise ValueError(f'Warm-start source incompatibility: {changed}')
     previous = json.loads((parent / 'config.json').read_text())
@@ -104,4 +164,5 @@ def prepare_warm_start(checkpoint, total, game_map, config, root, reward_transfe
         initial_training_steps=initial, target_training_steps=total,
         session_training_steps=total-initial, optimizer_restored=False,
         environment_state_restored=False, source_changes=changed, reward_transfer=transfer,
+        guardian_potion_transfer=potion_transfer,
         base_learning_rates=base_rates, learning_rates=rates, learning_rate_schedule=schedule)

@@ -24,6 +24,10 @@ from stoix.envs.number_grid_summoning import Summoning, COPY_ALLY, COPY_ACTIONS,
 from stoix.envs.number_grid_chests import ChestRules
 from stoix.envs.number_grid_fog import revealed_at, visible_enemies
 from stoix.envs.number_grid_capital_training import CapitalTrainingRules
+from stoix.envs.number_grid_capital_boss_reward import CapitalBossReward
+from stoix.envs.number_grid_capital_clearance_reward import CapitalClearanceReward
+from stoix.envs.number_grid_capital_march import CapitalMarch
+from stoix.envs.number_grid_guardian_preparation import PROGRESS_SIZE
 from stoix.envs.number_grid_items import ItemRules
 from stoix.envs.number_grid_sites import BOUGHT, SiteRules, sites_present, trade_action_names
 from stoix.envs.number_grid_recruitment import RecruitmentRules, mercenary_camps, recruit_action_names, HIRED, DISMISSED
@@ -86,6 +90,13 @@ DRAGON_MAPS = {base+'-'+color+'-dragon': (base, objective)
 
 def load_map(name=None):
     """Named campaign (including Default/Small goals), or a standalone JSON map."""
+    if name in ('default-capital-2', 'default_capital_2'):
+        game_map = load_map('default-capital')
+        game_map.update(name=f"NumberGrid-{game_map['size']}x{game_map['size']}-default-capital-2",
+                        display_name='Default Capital 2', reward_profile='capital_map_clearance',
+                        capital_boss_reward_version=11, solo_capital_march_after=500, army_victories_only=True,
+                        capital_guardian_auto_potions=True, capital_guardian_reserve_supplies=True)
+        return game_map
     if name == 'default-capital':
         # User-requested Simpler Times variant (2026-10-16): keep the map,
         # including its green dragon and its Legions warrior, and pay the
@@ -273,6 +284,11 @@ class BattleState(NumberGridState):
     reference_hp_milestones: jax.Array
     reference_potion_pending: jax.Array
     capital_defense_acquired: jax.Array  # newly obtained defensive bottles, not initial stock
+    capital_boss_potential: jax.Array  # cached current and projected boss potentials for Capital 2
+    capital_boss_clock: jax.Array  # one cadence counter, preserved on PPO auto-reset
+    capital_boss_progress: jax.Array  # promotion cap and guardian preparation milestones
+    guardian_entry_spent: jax.Array  # potion doses automatically spent on the latest guardian entry
+    capital_march: jax.Array  # [steps without a win, next locked command] for Default Capital 2
     capital_defense_peak: jax.Array  # peak simultaneous living potion recipients per kind at guardian
     capital_rounds_rewarded: jax.Array  # highest guardian round minus one, sticky across attempts
     capital_entry_strength: jax.Array  # -1 until first hero contact; then frozen living entry level sum
@@ -462,6 +478,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         self.battle_mode = bool(game_map.get('battle_mode', False))
         if not self.battle_mode:
             return
+        self.reserve_guardian_supplies = bool(game_map.get('capital_guardian_reserve_supplies', False))
         self.reference_rewards = game_map.get('reward_profile') == 'python_reference'
         reference_rewards.validate_overrides(game_map)
         self.starting_gold = game_map.get('starting_gold', 0)
@@ -1207,10 +1224,19 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.observation_version >= 29:
             self.observation_size += 24
 
+        reward_profile = game_map.get('reward_profile')
+        self.boss_reward = None
+        if reward_profile == 'capital_map_clearance':
+            self.boss_reward = CapitalClearanceReward(self)
+        elif reward_profile == 'capital_boss_potential':
+            self.boss_reward = CapitalBossReward(self)
+        self.capital_march = CapitalMarch(self) if 'solo_capital_march_after' in game_map else None
+
     def reset(self, rng_key, env_params=None):
         """Create a fresh campaign state and FIRST timestep from the supplied PRNG key."""
         if not self.battle_mode:
             return super().reset(rng_key, env_params)
+        forecast_enabled = self.boss_reward is not None and self.boss_reward.uses_battle_shaping
         visited = jnp.zeros(self.visited_words, jnp.uint32)
         if self.exploration_bonus:
             r, c = self.map_config['agent_position']
@@ -1264,6 +1290,11 @@ class NumberGrid(Summoning, NumericNumberGrid):
             tracked_enemy_rewarded=jnp.bool_(False),
             capital_defense_acquired=jnp.int32(0),
             capital_defense_peak=jnp.zeros(self.capital_training.count, jnp.int32),
+            capital_boss_potential=jnp.zeros(2 if forecast_enabled else 0, jnp.float32),
+            capital_boss_clock=jnp.zeros(1 if forecast_enabled else 0, jnp.int32),
+            capital_boss_progress=jnp.zeros(PROGRESS_SIZE if self.boss_reward is not None else 0, jnp.int32),
+            guardian_entry_spent=jnp.zeros(self.potion_rules.count if self.reserve_guardian_supplies else 0, jnp.int32),
+            capital_march=jnp.zeros(2 if self.capital_march is not None else 0, jnp.int32),
             capital_rounds_rewarded=jnp.int32(0),
             capital_entry_strength=jnp.int32(-1),
             capital_guardian_bonus_paid=jnp.bool_(False), capital_incubi_peak=jnp.int32(0),
@@ -1397,6 +1428,11 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 reference_hp_milestones=jnp.max(self.max_hp(state)[:6]) > jnp.array([200, 250]))
         if self.defense_rewards.enabled:
             state = self.defense_rewards.reset(state)
+        if self.boss_reward is not None:
+            if self.potion_rules.guardian_automatic and not self.reserve_guardian_supplies:
+                state = self.potion_rules.auto_hero_health(
+                    state, self.progression.heroes[state.unit_ids[:6]], self._potion_intrinsic)
+            state = self.boss_reward.reset(state)
         return state, self._timestep(state, jnp.float32(0), first=True)
 
     def _hero_scout_radius(self, state):
@@ -1433,9 +1469,11 @@ class NumberGrid(Summoning, NumericNumberGrid):
         heroes=self.equipment_heroes[state.unit_ids[:6]]
         return jnp.where(jnp.any(heroes),jnp.argmax(heroes),-1)
 
-    def _refresh_equipment(self,state):
+    def _refresh_equipment(self, state, guardian_entry=False):
         hero=self._equipment_hero(state)
         equipped=self.item_rules.choose(state,(hero>=0)&(state.hp[hero]>0),state.unit_levels[hero])
+        if self.reserve_guardian_supplies:
+            equipped = jnp.where(guardian_entry | (state.capital_entry_strength >= 0), equipped, -1)
         old_cap=self.movement_cap(state)
         state=state.replace(equipped=equipped)
         cap=self.movement_cap(state)
@@ -2252,7 +2290,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if not self.territory_enabled:
                 movement &= ~self.ruins.blocked(destination)
             movement = (movement | self.ruins.attackable(state,destination)) & ~state.in_battle
-        movement &= self._visible_move(state, destination)
+        visible_move = self._visible_move(state, destination)
+        if self.capital_march is not None:
+            visible_move |= self.capital_march.active(state)
+        movement &= visible_move
         if self.basic_combat:
             movement &= state.movement_points > 0
         controlled = (state.in_battle & (state.actor < 6) & (state.hp[state.actor] > 0)
@@ -2342,6 +2383,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                              jnp.arange(self.num_actions) == CONTINUE, mask)
         if self.garrison_control:
             mask = jnp.where(self.garrisons.pending(state), jnp.arange(self.num_actions) == CONTINUE, mask)
+        if self.capital_march is not None:
+            mask = self.capital_march.mask(self, state, mask, REST, SHOOT, DEFEND, WAIT, COPY_ALLY)
         return jnp.where(state.done, jnp.arange(self.num_actions) == CONTINUE, mask)
 
     def round_limit_retreat(self, state):
@@ -2422,6 +2465,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
     def _timestep(self, state, reward, first=False):
         ts = super()._timestep(state, reward, first)
         if self.battle_mode:
+            if self.boss_reward is not None:
+                # Its reward settles both defeats and timeouts, so PPO must not
+                # bootstrap a value past an episode that has already settled.
+                ts = ts.replace(discount=jnp.where(state.done, 0., ts.discount))
             ts = ts.replace(extras={**ts.extras, 'battle_transition': jnp.int32(0),
                                     'player_battle_transition': jnp.int32(0),
                                     'enemy_battle_transition': jnp.int32(0),
@@ -2489,6 +2536,30 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 state = state.replace(battle_fort_armor=jnp.where(
                     (state.enemy == self.bot.enemy) & at_home, 50, state.battle_fort_armor))
             state = state.replace(battle_fort_defender=jnp.where(defended_fort, FORT_RED, FORT_NONE))
+        if self.boss_reward is not None and self.potion_rules.guardian_automatic:
+            guard = ((state.enemy == self.objective_enemy) & ~state.summon_battle
+                     & ~state.garrison_battle & ~state.bot_autobattle)
+            if self.reserve_guardian_supplies:
+                def prepare(carry):
+                    _, party = carry
+                    stock = party.potions
+                    ids = party.unit_ids[:6]
+                    heroes = self.progression.heroes[ids]
+                    party = self.potion_rules.auto_hero_health(party, heroes, self._potion_intrinsic)
+                    party = self.potion_rules.equip_guardian_armor(
+                        party, True, heroes, self.boss_reward.preparation.eligible[ids])
+                    if self.items_enabled:
+                        party = self._refresh_equipment(party, guardian_entry=True)
+                    party = self.boss_reward.equip_guardian_buffs(party)
+                    if self.items_enabled:
+                        party = self._refresh_equipment(party, guardian_entry=True)
+                    return jnp.bool_(False), party.replace(guardian_entry_spent=stock-party.potions)
+
+                _, state = jax.lax.while_loop(lambda carry: carry[0], prepare, (guard, state))
+            else:
+                ids = state.unit_ids[:6]
+                state = self.potion_rules.equip_guardian_armor(
+                    state, guard, self.progression.heroes[ids], self.boss_reward.preparation.eligible[ids])
         if self.spell_casting_enabled:
             state, spell_hp = self.casting.begin_battle(state, state.hp)
             state = state.replace(hp=spell_hp)
@@ -2959,6 +3030,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         _battle_step for these inputs.
         """
         actor = state.actor
+        reward_before = state
         state, action, post_turn, can_retreat, skipping, escaping = (
             self._activation_prelude(state, action, random_values) if prelude is None else prelude)
         special_event = jnp.int32(-1)
@@ -3700,6 +3772,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.ruins_enabled:
             next_state, ruin_reward = self.ruins.grant(next_state,victory)
             reward += jnp.where(summon_battle, 0., ruin_reward*(4 if self.reference_rewards else 1))
+        if self.boss_reward is not None and self.potion_rules.guardian_automatic:
+            guard = self.boss_reward.in_guard_battle(reward_before) & ~reward_before.summon_battle
+            next_state = self.potion_rules.expire_guardian_armor(next_state, back & guard)
         if self.items_enabled:
             next_state=jax.lax.cond(back,self._refresh_equipment,lambda s:s,next_state)
         if self.battle_items_enabled:
@@ -3713,6 +3788,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.has_paralysis:
             next_state = self._prepare_disable(next_state,random_values[67],
                 next_state.in_battle & ~next_state.done & (next_state.post_victory == 0) & ~another_strike)
+        if self.boss_reward is not None and self.boss_reward.uses_battle_shaping:
+            reward = jax.lax.cond(self.boss_reward.in_guard_battle(reward_before),
+                lambda: self.boss_reward.battle(reward_before, reward_hp, self.max_hp(reward_before)),
+                lambda: jnp.float32(0.))
         if with_metrics:
             ended = victory | withdrawal | lost
             upgrades = jax.lax.population_count(next_state.last_promoted & jnp.uint32(63))
@@ -3724,6 +3803,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
         """Execute one player decision and automatic responses, then report rewards and episode status."""
         if not self.battle_mode:
             return super().step(state, action, env_params)
+        if self.capital_march is not None:
+            action = jnp.where(self.capital_march.active(state), state.capital_march[1], action)
         # Validate only the selected move/target here. The full action mask is
         # generated once for the next observation, not twice per transition.
         destination = state.position + self.directions[jnp.clip(action, 0, 7)]
@@ -3738,6 +3819,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 world_valid &= ~self.ruins.blocked(destination)
             world_valid |= (action>=0)&(action<8)&self.ruins.attackable(state,destination)
         visible_move = self._visible_move(state, destination)
+        if self.capital_march is not None:
+            visible_move |= self.capital_march.active(state)
         world_valid &= visible_move
         if self.basic_combat:
             building = jnp.clip(action - BUILD_START, 0, BUILD_SLOTS-1)
@@ -3856,6 +3939,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             lambda s: self._world_step(s, cast_action, key, random_values, spell_targets),
             lambda s: (s, jnp.float32(0)), state)
         world_state = next_state
+        if self.boss_reward is not None:
+            reward = jnp.float32(0.)
 
         def pending(carry):
             current, _, first, counts = carry
@@ -3877,6 +3962,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
 
         next_state, reward, _, counts = jax.lax.while_loop(pending, advance,
             (next_state, reward, valid & state.in_battle, jnp.zeros(8, jnp.int32)))
+        battle_reward = reward
         decision = ~state.done & ~self.automatic_battle_turn(state)
         steps = state.step_count + decision.astype(jnp.int32)
         next_state = next_state.replace(step_count=steps, done=next_state.done | (steps >= self.max_steps))
@@ -3894,6 +3980,11 @@ class NumberGrid(Summoning, NumericNumberGrid):
             next_state = self.capital_training.track_incubi(next_state)
             if self.capital_training.incubus_building_reward:
                 reward += self.capital_training.incubus_hall(state, next_state)
+        if self.boss_reward is not None and self.potion_rules.guardian_automatic:
+            unlocked = (next_state.capital_entry_strength >= 0) if self.reserve_guardian_supplies else True
+            next_state = self.potion_rules.auto_hero_health(
+                next_state, self.progression.heroes[next_state.unit_ids[:6]], self._potion_intrinsic,
+                enabled=unlocked)
         if self.territory_enabled:
             bumped = (~valid & visible_move & ~state.done & ~state.in_battle & (action>=0) & (action<8)
                 & jnp.all((destination>0)&(destination<self.size-1)) & self.territory.blocked(destination))
@@ -3921,7 +4012,16 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.defense_rewards.enabled:
             next_state, reward = self.defense_rewards.finish(state, next_state, reward)
         next_state = self._reveal_hero(next_state)
+        if self.capital_march is not None:
+            next_state = self.capital_march.advance(state, world_state, next_state, decision)
+        if self.boss_reward is not None:
+            next_state, reward = self.boss_reward.finish(
+                state, world_state, next_state, battle_reward, counts[7], action, valid)
         ts = self._timestep(next_state, jnp.where(state.done, 0., reward))
+        if self.capital_march is not None:
+            mask = ts.extras['action_mask'] if self.mask_walls else self.action_mask(next_state)
+            command = jnp.argmax(mask).astype(jnp.int32)
+            next_state = next_state.replace(capital_march=next_state.capital_march.at[1].set(command))
         ts = ts.replace(extras={**ts.extras, 'battle_transition': counts[0],
                                 'player_battle_transition': counts[1],
                                 'enemy_battle_transition': counts[2],

@@ -4,6 +4,7 @@ import jax.numpy as jnp
 
 from stoix.envs.number_grid_capital import HEAL_START, REVIVE_START
 from stoix.envs.number_grid_casting import SPELL_KILL, SUMMON
+from stoix.envs.number_grid_guardian_preparation import PREPARED_FIGHTERS, PROTECTED_ENTRY, QUALIFIED_ENTRY, SUPPLIES
 from stoix.envs.number_grid_potions import POTION_START
 from stoix.envs.number_grid_spells import newly_learned
 from stoix.envs.number_grid_battle_items import SLOTS, TARGETS, ACTIONS as ITEM_ACTIONS
@@ -38,6 +39,10 @@ CAMPAIGN_FIELDS = (
     'party_level_record', 'party_reward_multiplier', 'mana_guards_defeated',
     'party_field_victories', 'party_level2_achieved', 'party_level3_achieved', 'repeated_weak_waves_defeated',
     'party_upgrades', 'party_day20_achieved', 'party_day50_achieved', 'party_day80_achieved',
+    'capital_marches_started', 'capital_marches_reached', 'permanent_party_squads_defeated',
+    'guardian_second_protection_acquired', 'guardian_prepared_first_contact', 'guardian_protected_first_contact',
+    'guardian_voluntary_departures',
+    'guardian_defensive_potions_collected', 'guardian_health_potions_collected', 'guardian_other_potions_collected',
 )
 EPISODE_WINDOW = 100
 
@@ -86,6 +91,12 @@ def campaign_events(env, before, world, after, action, valid, battle_counts):
         battle = world.in_battle & ~world.summon_battle
         values['experience_gained'] = jnp.where(
             ~after.in_battle & (battle | (world_action & ~world.in_battle)), jnp.sum(after.last_xp[:6]), 0)
+    if env.capital_march is not None:
+        march = env.capital_march
+        values['capital_marches_started'] = ~march.active(before) & march.active(after)
+        values['capital_marches_reached'] = march.active(before) & world_action & march.at_guard(world)
+        party_fight = world.in_battle & ~world.summon_battle & ~world.garrison_battle & ~world.bot_autobattle
+        values['permanent_party_squads_defeated'] = jnp.sum(world.alive & ~after.alive) * party_fight
     if env.capital_training.enabled:
         rules = env.capital_training
         effects = after.capital_defense_peak - before.capital_defense_peak
@@ -101,6 +112,20 @@ def campaign_events(env, before, world, after, action, valid, battle_counts):
         values['capital_guardian_bonuses'] = after.capital_guardian_bonus_paid & ~before.capital_guardian_bonus_paid
         # Rises of the episode's peak: their per-episode sum is the most living Incubi held at once.
         values['capital_incubi'] = after.capital_incubi_peak-before.capital_incubi_peak
+    if env.boss_reward is not None:
+        first_contact = (before.capital_entry_strength < 0) & (after.capital_entry_strength >= 0)
+        old, new = before.capital_boss_progress, after.capital_boss_progress
+        values['guardian_second_protection_acquired'] = ((old[SUPPLIES] < PREPARED_FIGHTERS)
+                                                         & (new[SUPPLIES] == PREPARED_FIGHTERS))
+        values['guardian_prepared_first_contact'] = first_contact & (new[QUALIFIED_ENTRY] > 0)
+        values['guardian_protected_first_contact'] = first_contact & (new[PROTECTED_ENTRY] > 0)
+        values['guardian_voluntary_departures'] = env.boss_reward.preparation.voluntary_departure(
+            before, world, action, valid)
+        if env.reserve_guardian_supplies:
+            entered = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
+            defensive, health, other = env.boss_reward.preparation.collected_potions(before, world, after, entered)
+            values.update(guardian_defensive_potions_collected=defensive,
+                          guardian_health_potions_collected=health, guardian_other_potions_collected=other)
     if env.bot_attack.enabled:
         # Every hero-army victory over Edwin's party or a later Empire raid.
         values['capital_bot_heroes_defeated'] = after.bot_hero_victories-before.bot_hero_victories
@@ -112,6 +137,15 @@ def campaign_events(env, before, world, after, action, valid, battle_counts):
     if env.potions_enabled:
         values['potions_used'] = (world_action & (action >= POTION_START)
                                   & (action < POTION_START + env.potion_rules.action_count)).astype(jnp.int32)
+        if env.boss_reward is not None and env.potion_rules.guardian_automatic:
+            applied = (world.potion_active[:6] & env.potion_rules.guardian_armor_bits[:, None]) != 0
+            starts_guard = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
+            hero_before = env.progression.heroes[before.unit_ids[:6]]
+            hero_after = env.progression.heroes[after.unit_ids[:6]]
+            health_before = jnp.sum(hero_before * before.potion_doses[:6, 0])
+            health_after = jnp.sum(hero_after * after.potion_doses[:6, 0])
+            values['potions_used'] += starts_guard * jnp.sum(applied)
+            values['potions_used'] += ~after.in_battle * jnp.maximum(health_after-health_before, 0)
     if env.map_config.get('campaign_objective') in ('dragon', 'blue_dragon'):
         # Use the map result *before* automatic combat: arrival still counts when
         # the dragon kills the party on its first automatic activation.

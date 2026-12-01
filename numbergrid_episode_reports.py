@@ -5,7 +5,7 @@ import io
 import json
 from pathlib import Path
 
-from stoix.envs.number_grid_episode_schema import HEADER, SCHEMA_VERSION, WIDTH
+from stoix.envs.number_grid_episode_schema import BASE_WIDTH, HEADER, SCHEMA_VERSION, WIDTH
 
 OUTCOMES = ('ongoing', 'victory', 'defeat', 'timeout')
 METHODS = ('none', 'hero', 'summon', 'spell')
@@ -35,6 +35,14 @@ class EpisodeReports:
         self.completed = self.event_count = self.xp_total = 0
         self.outcomes, self.formations, self.units = Counter(), Counter(), Counter()
         self.defeated, self.killers = Counter(), Counter()
+        self.guardian_results = Counter()
+        self.guardian_damage = self.guardian_max_damage = 0
+        self.guardian_damage_fraction = 0.
+        self.guardian_no_damage = self.guardian_third_health = self.guardian_half_health = 0
+        self.guardian_first_rounds = Counter()
+        self.guardian_formations = Counter()
+        self.guardian_incubi = Counter()
+        self.guardian_two_armored_incubi = 0
         self.path = self.output / 'episode_reports.jsonl.gz'
         if self.path.exists():
             raise FileExistsError(f'Episode reports already exist: {self.path}')
@@ -92,6 +100,8 @@ class EpisodeReports:
             map=self.game_map['name'], stream=stream, episode=self.sequences[stream],
             fighters=[], initial_party=[], final_party=[], upgrades=[], experience_events=[],
             defeated_armies=[], battles=[], outcome='ongoing', defeat=None, _slots=[None]*6)
+        if self.game_map.get('reward_profile') in ('capital_boss_potential', 'capital_map_clearance'):
+            episode['guardian_battles'] = []
         for slot in range(6):
             if old[0][slot]:
                 fid = self._new_fighter(episode, old, slot, 0)
@@ -100,13 +110,31 @@ class EpisodeReports:
         self.active[stream] = episode
         return episode
 
+    def _guardian_battle(self, episode, event, data):
+        entered, finished, initial_hp, final_hp, best_rounds = data[:5]
+        if entered:
+            ids, levels, hp, armor, elixir = (data[5+i*6:11+i*6] for i in range(5))
+            party = [dict(slot=i+1, key=self.catalogue[uid]['key'], name=self.catalogue[uid]['name'],
+                          level=levels[i], hp=hp[i],
+                          potion_armor=armor[i], hp_elixir=bool(elixir[i]))
+                     for i, uid in enumerate(ids) if uid]
+            episode['guardian_battles'].append(dict(step=event['step'], day=event['day'],
+                entry_hp=initial_hp, entry_party=party, result='ongoing'))
+        if finished:
+            if not episode['guardian_battles'] or episode['guardian_battles'][-1]['result'] != 'ongoing':
+                raise ValueError('Missing entry record for the guardian battle')
+            battle = episode['guardian_battles'][-1]
+            result = BATTLES[event['battle_result']] if event['battle_result'] else OUTCOMES[event['outcome']]
+            battle.update(end_step=event['step'], end_hp=final_hp, result=result,
+                          hp_removed=max(0,battle['entry_hp']-final_hp), episode_best_survived_rounds=best_rounds)
+
     def consume(self, batch, transition_base=0):
         """No device access: called once per learner block / diagnostic batch."""
         lines = []
         for values, reward, stream, offset in zip(batch['data'], batch['returns'],
                                                  batch['stream'], batch['offset']):
             row = [int(x) for x in values]
-            if len(row) != WIDTH:
+            if len(row) not in (BASE_WIDTH, WIDTH):
                 raise ValueError('Episode event schema mismatch')
             event = dict(zip(HEADER, row[:len(HEADER)]))
             p = len(HEADER)
@@ -126,6 +154,8 @@ class EpisodeReports:
             episode['last_recorded_step'] = event['step']
             episode['last_recorded_day'] = event['day']
             episode['last_recorded_transition'] = transition_base + int(offset) + 1
+            if len(row) == WIDTH and (row[BASE_WIDTH] or row[BASE_WIDTH+1]):
+                self._guardian_battle(episode, event, row[BASE_WIDTH:])
             slots = [episode['_slots'][i] for i in order]
             old = [[part[i] for i in order] for part in old]
             army = self._army(event['enemy'], enemy_levels)
@@ -216,9 +246,28 @@ class EpisodeReports:
             self.defeated[(victory['army']['index'], victory['method'])] += 1
         if episode['defeat'] and episode['defeat']['opponent']:
             self.killers[episode['defeat']['opponent']['index']] += 1
+        for index, battle in enumerate(episode.get('guardian_battles', ())):
+            if battle['result'] != 'ongoing':
+                self.guardian_results[battle['result']] += 1
+                removed, initial = battle['hp_removed'], battle['entry_hp']
+                self.guardian_damage += removed
+                self.guardian_max_damage = max(self.guardian_max_damage, removed)
+                self.guardian_damage_fraction += removed / max(1, initial)
+                self.guardian_no_damage += removed == 0
+                self.guardian_third_health += initial > 0 and 3*removed >= initial
+                self.guardian_half_health += initial > 0 and 2*removed >= initial
+                if index == 0:
+                    # The device counter is the episode maximum and is exact for the first fight.
+                    self.guardian_first_rounds[battle['episode_best_survived_rounds']] += 1
+                living = [unit for unit in battle['entry_party'] if unit['hp'] > 0]
+                formation = ' + '.join(sorted(unit['name'] for unit in living))
+                self.guardian_formations[formation or '(пустой отряд)'] += 1
+                incubi = [unit for unit in living if unit['key'] == 'incubus']
+                self.guardian_incubi[len(incubi)] += 1
+                self.guardian_two_armored_incubi += sum(unit['potion_armor'] >= 50 for unit in incubi) >= 2
 
     def summary(self):
-        return dict(schema_version=SCHEMA_VERSION, completed_episodes=self.completed,
+        summary = dict(schema_version=SCHEMA_VERSION, completed_episodes=self.completed,
             pending_episodes=len(self.active), events=self.event_count, outcomes=dict(self.outcomes),
             episodes_file=self.path.name, episodes_file_bytes=self.path.stat().st_size,
             episodes_uncompressed_bytes=self.uncompressed_bytes,
@@ -228,6 +277,21 @@ class EpisodeReports:
             defeated_armies=[dict(index=k[0], method=k[1], episodes=v)
                              for k,v in self.defeated.most_common()],
             defeat_opponents=[dict(index=k, episodes=v) for k,v in self.killers.most_common()])
+        if self.game_map.get('reward_profile') in ('capital_boss_potential', 'capital_map_clearance'):
+            count = sum(self.guardian_results.values())
+            first = sum(self.guardian_first_rounds.values())
+            rounds = sum(value * battles for value, battles in self.guardian_first_rounds.items())
+            summary['guardian_battles'] = dict(count=count, results=dict(self.guardian_results),
+                mean_hp_removed=self.guardian_damage/max(1,count), max_hp_removed=self.guardian_max_damage,
+                mean_entry_hp_fraction_removed=self.guardian_damage_fraction/max(1,count),
+                no_damage=self.guardian_no_damage, at_least_third_hp_removed=self.guardian_third_health,
+                at_least_half_hp_removed=self.guardian_half_health,
+                first_battles=first, first_battles_mean_full_rounds=rounds/max(1,first),
+                first_battles_without_full_round=self.guardian_first_rounds[0],
+                living_incubi_at_entry=dict(sorted(self.guardian_incubi.items())),
+                entries_with_two_incubi_at_least_50_potion_armor=self.guardian_two_armored_incubi,
+                entry_formations=[dict(formation=k, battles=v) for k,v in self.guardian_formations.most_common()])
+        return summary
 
     def write_summary(self, expected_completed=None, final=False):
         if expected_completed is not None and self.completed != expected_completed:
@@ -252,6 +316,23 @@ class EpisodeReports:
             f"Размер сжатого отчёта: {summary['episodes_file_bytes']} байт; "
             f"исходные JSON-записи: {self.uncompressed_bytes} байт.",
             'Незавершённые эпизоды не входят в статистику; partial-файл содержит состояние на последнем записанном событии.', ''])
+        guardian = summary.get('guardian_battles')
+        if guardian is not None:
+            battles = guardian['count']
+            wins = guardian['results'].get('victory', 0)
+            two_incubi = sum(count for n, count in guardian['living_incubi_at_entry'].items() if n >= 2)
+            lines.extend(['## Мизраэль', '', f'Завершено боёв {battles}, побед {wins}.',
+                f"Средний урон {guardian['mean_hp_removed']:.1f} HP ({guardian['mean_entry_hp_fraction_removed']:.1%} от HP на входе). "
+                f"Максимум {guardian['max_hp_removed']} HP. Не менее трети HP снято в {guardian['at_least_third_hp_removed']} боях, "
+                f"не менее половины HP — в {guardian['at_least_half_hp_removed']}.",
+                f"В первом бою в среднем выдержано {guardian['first_battles_mean_full_rounds']:.2f} раунда. "
+                f"Без полного раунда завершилось {guardian['first_battles_without_full_round']} из {guardian['first_battles']} первых боёв.",
+                f"Входов с двумя или более живыми Инкубами {two_incubi}. Из них у пары было по 50 или больше брони от зелий "
+                f"в {guardian['entries_with_two_incubi_at_least_50_potion_armor']} боях.", '',
+                '| Живой состав на входе | Боёв |', '|---|---:|'])
+            for entry in guardian['entry_formations'][:10]:
+                lines.append(f"| {entry['formation'].replace('|', '/')} | {entry['battles']} |")
+            lines.append('')
         (self.output/'episode_reports.md').write_text('\n'.join(lines), encoding='utf-8')
         if final:
             self._json('episode_reports.partial.json', [

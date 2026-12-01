@@ -34,17 +34,19 @@ class CapitalTrainingRules:
         self.bonus_rounds = game_map.get('capital_guardian_rounds_bonus_rounds', 10)
         if type(self.bonus_rounds) is not int or self.bonus_rounds < 1:
             raise ValueError('capital_guardian_rounds_bonus_rounds must be a positive integer')
-        self.enabled = any(values)
+        boss_profile = game_map.get('reward_profile') in ('capital_boss_potential', 'capital_map_clearance')
+        self.enabled = any(values) or boss_profile
         # Defense peaks and rounds are observed only while they can still pay.
         self.tracks_effects = bool(self.effect_reward or self.round_reward)
         # Entry snapshots also feed the first-contact metrics.
-        self.tracks_entry = bool(self.entry_level_reward or self.battle_reward)
+        self.tracks_entry = boss_profile or bool(self.entry_level_reward or self.battle_reward)
         self.count = 0
         self.observation_size = 0
         if not self.enabled:
             return
         if (game_map.get('campaign_objective') != 'capital_guardian' or env.objective_enemy is None
-                or not env.progression_enabled or not env.potions_enabled or env.reference_rewards):
+                or not env.progression_enabled or not env.potions_enabled
+                or (env.reference_rewards and not boss_profile)):
             raise ValueError('Capital training rewards require a current-profile capital_guardian map with potions')
         self.enemy = env.objective_enemy
         self.guard_slots = env.progression.capital_guards[env.progression.enemy_ids[self.enemy]]
@@ -78,7 +80,7 @@ class CapitalTrainingRules:
         demonologist = env.progression.ids['demonologist']
         self.incubus_building = jnp.sum(jnp.where(env.progression.targets[demonologist] == self.incubus,
                                                   env.progression.building_bits[demonologist], 0)).astype(jnp.uint32)
-        if self.incubus_building_reward and not int(self.incubus_building):
+        if not boss_profile and self.incubus_building_reward and not int(self.incubus_building):
             raise ValueError('capital_incubus_building_reward needs a faction building that evolves Incubi')
 
     def incubus_hall(self, before, after):

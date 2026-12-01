@@ -2,6 +2,7 @@
 from pathlib import Path
 from omegaconf import OmegaConf
 from stoix.envs.number_grid import MAP
+from stoix.envs.number_grid_capital_boss_reward import GAMMA
 
 ROOT = Path(__file__).resolve().parent
 
@@ -19,6 +20,8 @@ def make_config(total_timesteps=5_000_000, seed=42, chunk_updates=10, map_config
     })
     config.system.rollout_length = 100
     config.system.num_minibatches = 10
+    if game_map.get('reward_profile') in ('capital_boss_potential', 'capital_map_clearance'):
+        config.system.gamma = GAMMA
     if game_map.get('target_rewards') is not None:
         if game_map['target_rewards']['gamma'] != config.system.gamma:
             raise ValueError('Target shaping gamma must equal the PPO discount')
