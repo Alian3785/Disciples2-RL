@@ -21,13 +21,36 @@ class CapitalTrainingRules:
         fields = ('capital_defense_acquisition_reward', 'capital_defense_effect_reward',
                   'capital_guardian_round_reward', 'capital_entry_level_reward',
                   'capital_guardian_battle_reward', 'capital_incubus_reward', 'capital_incubus_building_reward',
-                  'capital_guardian_rounds_bonus')
+                  'capital_guardian_rounds_bonus', 'capital_infernal_knight_reward',
+                  'capital_guardian_full_knight_entry_reward')
         values = [game_map.get(k, 0.) for k in fields]
         (self.acquisition_reward, self.effect_reward, self.round_reward, self.entry_level_reward,
-         self.battle_reward, self.incubus_reward, self.incubus_building_reward, self.rounds_bonus) = values
+         self.battle_reward, self.incubus_reward, self.incubus_building_reward, self.rounds_bonus,
+         self.infernal_knight_reward, self.full_knight_entry_reward) = values
         for key, value in zip(fields, values):
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError(key + ' must be finite and nonnegative')
+        self.per_round_reward = game_map.get('capital_guardian_per_round_reward', 0.)
+        if (type(self.per_round_reward) not in (int, float)
+                or not math.isfinite(self.per_round_reward) or self.per_round_reward < 0):
+            raise ValueError('capital_guardian_per_round_reward must be finite and nonnegative')
+        self.auto_invulnerability = game_map.get('capital_guardian_auto_invulnerability', False)
+        if type(self.auto_invulnerability) is not bool:
+            raise ValueError('capital_guardian_auto_invulnerability must be boolean')
+        self.auto_bark = game_map.get('capital_guardian_auto_bark', False)
+        if type(self.auto_bark) is not bool:
+            raise ValueError('capital_guardian_auto_bark must be boolean')
+        self.highfather_use_reward = game_map.get('capital_guardian_highfather_use_reward', 0.)
+        if (type(self.highfather_use_reward) not in (int, float)
+                or not math.isfinite(self.highfather_use_reward) or self.highfather_use_reward < 0):
+            raise ValueError('capital_guardian_highfather_use_reward must be finite and nonnegative')
+        self.damage_reward = game_map.get('capital_guardian_damage_milestone_reward', 0.)
+        if (type(self.damage_reward) not in (int, float)
+                or not math.isfinite(self.damage_reward) or self.damage_reward < 0):
+            raise ValueError('capital_guardian_damage_milestone_reward must be finite and nonnegative')
+        self.no_retreat = game_map.get('capital_guardian_no_retreat', False)
+        if type(self.no_retreat) is not bool:
+            raise ValueError('capital_guardian_no_retreat must be boolean')
         self.min_defeated = game_map.get('capital_guardian_battle_min_defeated', 0)
         if type(self.min_defeated) is not int or self.min_defeated < 0:
             raise ValueError('capital_guardian_battle_min_defeated must be a nonnegative integer')
@@ -35,11 +58,12 @@ class CapitalTrainingRules:
         if type(self.bonus_rounds) is not int or self.bonus_rounds < 1:
             raise ValueError('capital_guardian_rounds_bonus_rounds must be a positive integer')
         boss_profile = game_map.get('reward_profile') in ('capital_boss_potential', 'capital_map_clearance')
-        self.enabled = any(values) or boss_profile
+        self.enabled = (boss_profile or any(values) or bool(self.per_round_reward) or self.auto_invulnerability
+                        or self.auto_bark or bool(self.highfather_use_reward or self.damage_reward) or self.no_retreat)
         # Defense peaks and rounds are observed only while they can still pay.
         self.tracks_effects = bool(self.effect_reward or self.round_reward)
         # Entry snapshots also feed the first-contact metrics.
-        self.tracks_entry = boss_profile or bool(self.entry_level_reward or self.battle_reward)
+        self.tracks_entry = boss_profile or bool(self.entry_level_reward or self.battle_reward or self.full_knight_entry_reward)
         self.count = 0
         self.observation_size = 0
         if not self.enabled:
@@ -76,12 +100,32 @@ class CapitalTrainingRules:
         if self.bot_victories:
             self.others &= ~env.bot_attack.mask
         self.incubus = env.progression.ids['incubus']
+        if self.infernal_knight_reward or self.full_knight_entry_reward or self.auto_bark:
+            self.infernal_knight = env.progression.ids['infernal_knight']
+        if self.auto_invulnerability:
+            self.heroes = env.progression.heroes
+            self.invulnerability = potions.keys.index('invulnerability')
+            self.invulnerability_bit = potions.bits[self.invulnerability]
+            self.invulnerability_armor = potions.amounts[self.invulnerability]
+        if self.auto_bark:
+            self.dark_paladin = env.progression.ids['dark_paladin']
+            self.bark = potions.keys.index('bark')
+            self.bark_bit = potions.bits[self.bark]
+            self.bark_armor = potions.amounts[self.bark]
+        if self.highfather_use_reward:
+            self.highfather = potions.keys.index('highfather')
+            self.duke_profiles = jnp.array([row.get('key') == 'duke' for row in env.progression.rows])
         # The capital building that evolves a Demonologist into an Incubus (the Legions' Hall of Deception).
         demonologist = env.progression.ids['demonologist']
         self.incubus_building = jnp.sum(jnp.where(env.progression.targets[demonologist] == self.incubus,
                                                   env.progression.building_bits[demonologist], 0)).astype(jnp.uint32)
         if not boss_profile and self.incubus_building_reward and not int(self.incubus_building):
             raise ValueError('capital_incubus_building_reward needs a faction building that evolves Incubi')
+
+    def potion_use_reward(self, state, slot):
+        """Read the potion event immediately after the inventory action."""
+        used = (state.last_potion == self.highfather) & self.duke_profiles[state.unit_ids[slot]]
+        return self.highfather_use_reward * used
 
     def incubus_hall(self, before, after):
         """Pay once per episode when the Incubus building is completed; buildings are never lost."""
@@ -100,13 +144,30 @@ class CapitalTrainingRules:
 
     def new_incubi(self, state, ids, victory):
         """Pay for every party fighter evolving into an Incubus in a won battle (also in a raid)."""
-        evolved = jnp.sum((ids[:6] == self.incubus) & (state.unit_ids[:6] != self.incubus))
-        return self.incubus_reward * jnp.where(victory & ~state.summon_battle & ~state.bot_autobattle, evolved, 0)
+        return self.incubus_reward * self._promotions_to(state, ids, victory, self.incubus)
+
+    def new_infernal_knights(self, state, ids, victory):
+        return self.infernal_knight_reward * self._promotions_to(state, ids, victory, self.infernal_knight)
+
+    def _promotions_to(self, state, ids, victory, unit):
+        evolved = jnp.sum((ids[:6] == unit) & (state.unit_ids[:6] != unit))
+        return jnp.where(victory & ~state.summon_battle & ~state.bot_autobattle, evolved, 0)
 
     def defeated(self, state):
         """Armies other than the guardian defeated this episode, by battle or map spell."""
         defeated = jnp.sum(state.scenario_spawned & ~state.alive & self.others).astype(jnp.int32)
         return defeated+state.bot_hero_victories if self.bot_victories else defeated
+
+    def _guardian_contact(self, state):
+        return ((state.enemy == self.enemy) & state.in_battle & ~state.done & ~state.summon_battle
+                & ~state.bot_autobattle & ~state.garrison_battle
+                & jnp.any(self.guard_slots & (state.hp[6:] > 0)))
+
+    def full_knight_bonus(self, state, engaged, maximum_hp):
+        hp = state.hp[:6]
+        full_knight = jnp.any((state.unit_ids[:6] == self.infernal_knight) & (hp > 0) & (hp >= maximum_hp))
+        return self.full_knight_entry_reward * (
+            engaged & self._guardian_contact(state) & (state.capital_entry_strength < 0) & full_knight)
 
     def enter(self, state, engaged, strength):
         """Pay for hero encounters with the guardian, before automatic attacks, even if lost.
@@ -116,9 +177,7 @@ class CapitalTrainingRules:
         payment. The battle bonus pays on the first encounter that starts with at least
         `min_defeated` other armies defeated; earlier encounters leave it available.
         """
-        contact = (engaged & state.in_battle & ~state.done & ~state.summon_battle & ~state.bot_autobattle
-                   & (state.enemy == self.enemy)
-                   & jnp.any(self.guard_slots & (state.hp[6:] > 0))
+        contact = (engaged & self._guardian_contact(state)
                    & jnp.any((state.unit_ids[:6] != 0) & (state.hp[:6] > 0)))
         first = contact & (state.capital_entry_strength < 0)
         battle = (contact & ~state.capital_guardian_bonus_paid & bool(self.battle_reward)
@@ -127,11 +186,61 @@ class CapitalTrainingRules:
                              capital_guardian_bonus_paid=state.capital_guardian_bonus_paid | battle), (
             self.entry_level_reward * jnp.where(first, strength, 0) + self.battle_reward * battle)
 
-    def acquire(self, before, after):
-        acquired = jnp.sum(jnp.maximum(after.potions[self.acquired] - before.potions[self.acquired], 0))
+    def acquire(self, before, after, bark_spent=0):
+        change = after.potions - before.potions
+        if self.auto_bark:
+            change = change.at[self.bark].add(bark_spent)
+        acquired = jnp.sum(jnp.maximum(change[self.acquired], 0))
         acquired = jnp.where(before.done, 0, acquired)
         return after.replace(capital_defense_acquired=after.capital_defense_acquired + acquired), (
             self.acquisition_reward * acquired)
+
+    def apply_invulnerability(self, state):
+        """Spend one dose per eligible permanent fighter, Incubi before the hero."""
+        ids = state.unit_ids[:6]
+        available = self._eligible_for_potion(state, self.invulnerability_bit)
+        incubi = available & (ids == self.incubus)
+        heroes = available & self.heroes[ids] & ~incubi
+        order = jnp.where(incubi, jnp.cumsum(incubi), jnp.sum(incubi) + jnp.cumsum(heroes))
+        used = (incubi | heroes) & (order <= state.potions[self.invulnerability])
+        return self._spend_armor_potion(
+            state, used, self.invulnerability, self.invulnerability_bit, self.invulnerability_armor
+        ).replace(capital_invulnerability=used)
+
+    def apply_bark(self, state):
+        """Give one dose to a Paladin, or to a Knight if no Paladin can use it."""
+        ids = state.unit_ids[:6]
+        available = self._eligible_for_potion(state, self.bark_bit)
+        priority = jnp.where(ids == self.dark_paladin, 2, ids == self.infernal_knight)
+        priority = jnp.where(available, priority, 0)
+        slot = jnp.argmax(priority)
+        used = (jnp.arange(6) == slot) & (priority[slot] > 0) & (state.potions[self.bark] > 0)
+        return self._spend_armor_potion(state, used, self.bark, self.bark_bit, self.bark_armor).replace(
+            capital_bark=used)
+
+    def _eligible_for_potion(self, state, bit):
+        return self._guardian_contact(state) & (state.hp[:6] > 0) & ((state.potion_active[:6] & bit) == 0)
+
+    def _spend_armor_potion(self, state, used, potion, bit, armor):
+        return state.replace(
+            potions=state.potions.at[potion].add(-jnp.sum(used, dtype=jnp.int32)),
+            potion_active=state.potion_active.at[:6].set(state.potion_active[:6] | jnp.where(used, bit, 0)),
+            potion_temporary=state.potion_temporary.at[:6, ARMOR].add(armor * used))
+
+    def clear_invulnerability(self, state, ended):
+        return self._clear_armor_potion(
+            state, state.capital_invulnerability & ended, self.invulnerability_bit, self.invulnerability_armor
+        ).replace(capital_invulnerability=state.capital_invulnerability & ~ended)
+
+    def clear_bark(self, state, ended):
+        return self._clear_armor_potion(state, state.capital_bark & ended, self.bark_bit, self.bark_armor).replace(
+            capital_bark=state.capital_bark & ~ended)
+
+    def _clear_armor_potion(self, state, used, bit, armor):
+        bits = jnp.where(used, bit, 0)
+        return state.replace(
+            potion_active=state.potion_active.at[:6].set(state.potion_active[:6] & ~bits),
+            potion_temporary=state.potion_temporary.at[:6, ARMOR].add(-armor * used))
 
     def active_counts(self, state):
         living = ((state.hp[:6] > 0) & ~state.escaped[:6] & (state.summon_owner[:6] < 0)
@@ -149,8 +258,8 @@ class CapitalTrainingRules:
         """Read effects before the activation, including a fatal first enemy hit.
 
         Round 0 is preparation; round 1 is entry and earns no survival bonus.
-        Only genuinely started rounds 2..max_rounds pay, once per episode. Reaching
-        `bonus_rounds` survived rounds also pays `rounds_bonus` once per episode.
+        Starting the next round proves survival. The legacy peak and milestone
+        are tracked per episode; the per-round reward applies to each encounter.
         """
         eligible = (state.in_battle & ~state.done & ~state.summon_battle & ~state.bot_autobattle
                     & (state.enemy == self.enemy) & (state.round > 0) & (state.post_victory == 0)
@@ -167,8 +276,19 @@ class CapitalTrainingRules:
         milestone = (state.capital_rounds_rewarded < self.bonus_rounds) & (rounds >= self.bonus_rounds)
         reward = (self.effect_reward * effect_gain
                   + self.round_reward * (rounds - state.capital_rounds_rewarded)
+                  + self.per_round_reward * new_round
                   + self.rounds_bonus * milestone)
+        if self.damage_reward:
+            damage = self.guardian_hp(state.enemy_initial_hp) - self.guardian_hp(hp[6:])
+            previous = state.capital_guardian_damage_peak
+            best = jnp.maximum(previous, jnp.where(eligible, damage, 0))
+            milestones = best // 50 - previous // 50 + ((best >= 25) & (previous < 25)).astype(jnp.int32)
+            reward += self.damage_reward * milestones
+            state = state.replace(capital_guardian_damage_peak=best)
         return state.replace(capital_defense_peak=peak, capital_rounds_rewarded=rounds), reward
+
+    def guardian_hp(self, hp):
+        return jnp.sum(jnp.where(self.guard_slots, hp, 0), dtype=jnp.int32)
 
     def observation(self, state):
         values = jnp.zeros(0, jnp.float32)

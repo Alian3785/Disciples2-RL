@@ -10,7 +10,7 @@ def _source_changes(hashes, changed, root):
 
 
 def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, changed, root):
-    """Accept only a recorded, reviewed reward/objective migration, never a silent bypass."""
+    """Accept recorded migrations with the same policy input and action layouts."""
     manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
     if manifest.get('checkpoint_sha256') != checkpoint_hash:
         raise ValueError('Reward transfer manifest does not identify this checkpoint')
@@ -43,23 +43,64 @@ def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, 
         if hashlib.sha256(new_source.read_bytes()).hexdigest() != manifest.get('preparation_source_sha256'):
             raise ValueError('Guardian preparation implementation differs from the reviewed manifest')
         return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
-    if manifest.get('kind') != 'reward-objective-transfer':
-        raise ValueError('Unknown reward transfer kind')
     map_changes = {key: dict(before=old_map.get(key), after=game_map.get(key))
                    for key in old_map.keys() | game_map.keys() if old_map.get(key) != game_map.get(key)}
-    if (set(map_changes) - {'name', 'optional_enemies', 'target_rewards'}
-            or map_changes != manifest.get('map_changes') or not game_map.get('target_rewards')):
-        raise ValueError('Reward transfer changes something other than recorded rewards/goals')
-    allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_casting.py', 'numbergrid_config.py',
-               'stoix/envs/number_grid_target_rewards.py'}
+    if map_changes != manifest.get('map_changes'):
+        raise ValueError('Transfer map changes differ from the reviewed manifest')
+    kind = manifest.get('kind')
+    if kind == 'reward-objective-transfer':
+        if set(map_changes) - {'name', 'optional_enemies', 'target_rewards'} or not game_map.get('target_rewards'):
+            raise ValueError('Reward transfer changes something other than recorded rewards/goals')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_casting.py', 'numbergrid_config.py',
+                   'stoix/envs/number_grid_target_rewards.py'}
+        new_source = 'stoix/envs/number_grid_target_rewards.py'
+        if manifest.get('target_reward_source_sha256') != hashlib.sha256((root / new_source).read_bytes()).hexdigest():
+            raise ValueError('Target reward implementation differs from the reviewed manifest')
+    elif kind == 'capital-guardian-transfer':
+        if (game_map.get('campaign_objective') != 'capital_guardian'
+                or not game_map.get('name', '').endswith('-default-capital')
+                or set(map_changes) != {'capital_guardian_auto_invulnerability', 'capital_guardian_per_round_reward'}
+                or game_map['capital_guardian_auto_invulnerability'] is not True
+                or not game_map['capital_guardian_per_round_reward'] > 0):
+            raise ValueError('Capital transfer requires the recorded guardian potion and per-round reward changes')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_training.py',
+                   'stoix/envs/number_grid_metrics.py', 'stoix/envs/number_grid_potions.py'}
+    elif kind == 'capital-guardian-damage-transfer':
+        if (game_map.get('campaign_objective') != 'capital_guardian'
+                or not game_map.get('name', '').endswith('-default-capital')
+                or set(map_changes) != {'capital_guardian_damage_milestone_reward', 'capital_guardian_no_retreat'}
+                or game_map['capital_guardian_no_retreat'] is not True
+                or not game_map['capital_guardian_damage_milestone_reward'] > 0):
+            raise ValueError('Capital damage transfer requires the recorded damage reward and retreat restriction')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_training.py',
+                   'stoix/envs/number_grid_episode_schema.py', 'stoix/envs/number_grid_episode_reports.py',
+                   'numbergrid_episode_reports.py'}
+    elif kind == 'capital-duke-potion-transfer':
+        if (game_map.get('campaign_objective') != 'capital_guardian'
+                or not game_map.get('name', '').endswith('-default-capital')
+                or map_changes != {
+                    'capital_guardian_highfather_use_reward': dict(
+                        before=old_map.get('capital_guardian_highfather_use_reward'), after=3.0),
+                    'capital_infernal_knight_reward': dict(
+                        before=old_map.get('capital_infernal_knight_reward'), after=25.0)}):
+            raise ValueError('Capital transfer requires the recorded Highfather acquisition and use rewards')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_training.py'}
+    elif kind == 'capital-knight-entry-transfer':
+        if (game_map.get('campaign_objective') != 'capital_guardian'
+                or not game_map.get('name', '').endswith('-default-capital')
+                or set(map_changes) != {'capital_guardian_auto_bark', 'capital_guardian_full_knight_entry_reward'}
+                or game_map['capital_guardian_auto_bark'] is not True
+                or not game_map['capital_guardian_full_knight_entry_reward'] > 0):
+            raise ValueError('Capital transfer requires the recorded Knight entry reward and automatic bark potion')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_training.py',
+                   'stoix/envs/number_grid_potions.py', 'stoix/envs/number_grid_metrics.py',
+                   'stoix/envs/number_grid_episode_reports.py', 'numbergrid_episode_reports.py'}
+    else:
+        raise ValueError('Unknown warm-start transfer kind')
     if set(changed) - allowed:
         raise ValueError(f'Unrelated source changes in reward transfer: {changed}')
     if _source_changes(hashes, changed, root) != manifest.get('source_changes'):
         raise ValueError('Reward transfer source hashes differ from the reviewed manifest')
-    new_source = 'stoix/envs/number_grid_target_rewards.py'
-    new_hash = hashlib.sha256((root / new_source).read_bytes()).hexdigest()
-    if manifest.get('target_reward_source_sha256') != new_hash:
-        raise ValueError('Target reward implementation differs from the reviewed manifest')
     return dict(manifest=str(Path(manifest_path).resolve()), **manifest)
 
 

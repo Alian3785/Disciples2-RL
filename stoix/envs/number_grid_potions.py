@@ -118,6 +118,9 @@ class PotionRules:
         self.count = len(self.items)
         self.action_count = self.count*POTION_TARGETS
         self.keys = tuple(p['key'] for p in self.items)
+        automatic = {'invulnerability': game_map.get('capital_guardian_auto_invulnerability', False),
+                     'bark': game_map.get('capital_guardian_auto_bark', False)}
+        self.manual = jnp.array([not automatic.get(key, False) for key in self.keys], bool)
         self.has_buffs = any(p['duration'] != 'instant' for p in self.items)
         self.initial_counts = jnp.array([game_map.get('initial_potions',{}).get(k,0) for k in self.keys],jnp.int32)
         cities = game_map.get('cities', [])
@@ -132,7 +135,6 @@ class PotionRules:
         self.bits = jnp.array([1 << POTIONS.index(p) for p in self.items],jnp.uint32)
         self.guardian_automatic = game_map.get('capital_guardian_auto_potions', False)
         self.reserve_guardian_supplies = bool(game_map.get('capital_guardian_reserve_supplies', False))
-        self.manual = jnp.ones(self.count, bool)
         if self.guardian_automatic:
             index = {key: i for i, key in enumerate(self.keys)}
             self.hero_health = index.get('highfather')

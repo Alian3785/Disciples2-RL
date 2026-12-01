@@ -5,7 +5,7 @@ import io
 import json
 from pathlib import Path
 
-from stoix.envs.number_grid_episode_schema import BASE_WIDTH, HEADER, SCHEMA_VERSION, WIDTH
+from stoix.envs.number_grid_episode_schema import BASE_WIDTH, DETAILED_WIDTH, GUARDIAN_DECISION_FIELDS, HEADER, SCHEMA_VERSION, WIDTH
 
 OUTCOMES = ('ongoing', 'victory', 'defeat', 'timeout')
 METHODS = ('none', 'hero', 'summon', 'spell')
@@ -134,7 +134,7 @@ class EpisodeReports:
         for values, reward, stream, offset in zip(batch['data'], batch['returns'],
                                                  batch['stream'], batch['offset']):
             row = [int(x) for x in values]
-            if len(row) not in (BASE_WIDTH, WIDTH):
+            if len(row) not in (BASE_WIDTH, WIDTH, DETAILED_WIDTH):
                 raise ValueError('Episode event schema mismatch')
             event = dict(zip(HEADER, row[:len(HEADER)]))
             p = len(HEADER)
@@ -154,8 +154,8 @@ class EpisodeReports:
             episode['last_recorded_step'] = event['step']
             episode['last_recorded_day'] = event['day']
             episode['last_recorded_transition'] = transition_base + int(offset) + 1
-            if len(row) == WIDTH and (row[BASE_WIDTH] or row[BASE_WIDTH+1]):
-                self._guardian_battle(episode, event, row[BASE_WIDTH:])
+            if len(row) >= WIDTH and (row[BASE_WIDTH] or row[BASE_WIDTH+1]):
+                self._guardian_battle(episode, event, row[BASE_WIDTH:WIDTH])
             slots = [episode['_slots'][i] for i in order]
             old = [[part[i] for i in order] for part in old]
             army = self._army(event['enemy'], enemy_levels)
@@ -193,6 +193,25 @@ class EpisodeReports:
                     'battle_xp_received': fighter['battle_xp_received'],
                     'trainer_xp_received': fighter['trainer_xp_received']})
             episode['_slots'] = slots
+            if len(row) == DETAILED_WIDTH and row[WIDTH]:
+                entry_offset = WIDTH + len(GUARDIAN_DECISION_FIELDS)
+                guardian = dict(zip(GUARDIAN_DECISION_FIELDS, row[WIDTH:entry_offset]))
+                turns = episode.setdefault('guardian_decisions', [])
+                turn = dict(step=event['step'], round=guardian['guardian_round'],
+                            guardian_hp_before=guardian['guardian_hp_before'],
+                            guardian_hp_after=guardian['guardian_hp_after'],
+                            damage_peak=guardian['guardian_damage_peak'], action=event['action'],
+                            actor_slot=guardian['guardian_actor'] + 1,
+                            last_event=guardian['guardian_event'], result=BATTLES[event['battle_result']])
+                if guardian['guardian_stage'] == 1:
+                    ids, levels, hp = (row[entry_offset+i*6:entry_offset+(i+1)*6] for i in range(3))
+                    turn['entry_party'] = [
+                        dict(slot=i+1, name=self.catalogue[uid]['name'], level=levels[i], hp=hp[i],
+                             auto_invulnerability=bool(guardian['guardian_auto_potions'] & (1 << i)),
+                             auto_bark=bool(guardian['guardian_auto_potions'] & (1 << (i + 6))))
+                        for i, uid in enumerate(ids) if uid
+                    ]
+                turns.append(turn)
             if event['battle_result']:
                 episode['battles'].append(dict(step=event['step'], day=event['day'],
                     result=BATTLES[event['battle_result']], method=method, opponent=army))

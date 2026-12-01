@@ -281,6 +281,7 @@ def run_training(args, tracking):
                         'stoix/envs/number_grid_capital_boss_reward.py',
                         'stoix/envs/number_grid_capital_clearance_reward.py',
                         'stoix/envs/number_grid_guardian_preparation.py',
+                        'stoix/envs/number_grid_guardian_route.py',
                         'stoix/envs/number_grid_capital_march.py',
                         'stoix/envs/number_grid_boss_rollout.py',
                         'stoix/envs/number_grid_target_rewards.py',
@@ -556,7 +557,7 @@ if __name__ == '__main__':
     p.add_argument('--min-steps-per-second', type=int,
                    help='Check each completed learner block and stop below this throughput, excluding compilation')
     p.add_argument('--warm-start', help='Intermediate checkpoint to continue from; total-timesteps is cumulative. Restores actor/critic weights, resets optimizer and episodes.')
-    p.add_argument('--reward-transfer', help='Reviewed JSON manifest for a rewards/goals-only warm-start migration; all mechanics and network checks remain enforced')
+    p.add_argument('--reward-transfer', help='Reviewed JSON manifest for a supported warm-start migration with unchanged policy input and action layouts')
     p.add_argument('--guardian-potion-transfer',
                    help='Reviewed JSON manifest for continuing Default Capital 2 with automatic guardian potions')
     p.add_argument('--evaluate', action='store_true',

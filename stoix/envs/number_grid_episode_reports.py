@@ -6,11 +6,12 @@ queued scenario encounters require a separate subsequent world decision.
 """
 import jax.numpy as jnp
 
-from stoix.envs.number_grid_episode_schema import GUARDIAN_WIDTH, HEADER, SCHEMA_VERSION, WIDTH
+from stoix.envs.number_grid_episode_schema import DETAILED_WIDTH, GUARDIAN_WIDTH, HEADER, SCHEMA_VERSION, WIDTH
 
 
-def empty_event():
-    return {'emit': jnp.bool_(False), 'data': jnp.zeros(WIDTH, jnp.int32)}
+def empty_event(guardian_decisions=False):
+    width = DETAILED_WIDTH if guardian_decisions else WIDTH
+    return {'emit': jnp.bool_(False), 'data': jnp.zeros(width, jnp.int32)}
 
 
 def permanent_party(state):
@@ -81,6 +82,21 @@ def episode_event(env, before, world, after, action, valid, battles):
         guardian = jnp.where(entered | finished, guardian, 0)
         emit |= entered | finished
     data = jnp.concatenate((data, guardian))
+    if env.capital_training.damage_reward:
+        rules = env.capital_training
+        fighting = valid & ~before.done & rules._guardian_contact(world)
+        entry = fighting & ~before.in_battle
+        doses = jnp.sum(world.capital_invulnerability.astype(jnp.int32) << jnp.arange(6)) if rules.auto_invulnerability else 0
+        if rules.auto_bark:
+            doses |= jnp.sum(world.capital_bark.astype(jnp.int32) << (jnp.arange(6) + 6))
+        decision = jnp.where(fighting, jnp.array([
+            jnp.where(entry, 1, 2), jnp.maximum(world.round, after.round),
+            rules.guardian_hp(world.hp[6:]), rules.guardian_hp(after.hp[6:]),
+            after.capital_guardian_damage_peak, doses, world.actor, after.last_event,
+        ], jnp.int32), 0)
+        entry_party = jnp.where(entry, jnp.stack((world_party[0], world_party[1], world.hp[:6])), 0)
+        data = jnp.concatenate((data, decision, entry_party.reshape(-1)))
+        emit |= fighting
     return {'emit': emit, 'data': data}
 
 

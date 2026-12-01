@@ -10,3 +10,6 @@ BASE_WIDTH = len(HEADER) + 24 + 30 + 6 + 6 + 6
 # then six slots each for unit IDs, levels, HP, potion armor and the HP elixir.
 GUARDIAN_WIDTH = 5 + 5*6
 WIDTH = BASE_WIDTH + GUARDIAN_WIDTH
+GUARDIAN_DECISION_FIELDS = ('guardian_stage', 'guardian_round', 'guardian_hp_before', 'guardian_hp_after',
+                            'guardian_damage_peak', 'guardian_auto_potions', 'guardian_actor', 'guardian_event')
+DETAILED_WIDTH = WIDTH + len(GUARDIAN_DECISION_FIELDS) + 3*6
