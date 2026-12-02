@@ -51,7 +51,7 @@ def empty_campaign_counts():
     return jnp.zeros(len(CAMPAIGN_FIELDS), jnp.float32)
 
 
-def campaign_events(env, before, world, after, action, valid, battle_counts):
+def campaign_events(env, before, world, after, action, valid, battle_counts, auto_potions_spent=0):
     """Measure executed events, retaining the map result before automatic combat.
 
     Map summons count as one summon, even when their entire battle finishes
@@ -123,7 +123,8 @@ def campaign_events(env, before, world, after, action, valid, battle_counts):
             before, world, action, valid)
         if env.reserve_guardian_supplies:
             entered = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
-            defensive, health, other = env.boss_reward.preparation.collected_potions(before, world, after, entered)
+            defensive, health, other = env.boss_reward.preparation.collected_potions(
+                before, world, after, entered, auto_potions_spent)
             values.update(guardian_defensive_potions_collected=defensive,
                           guardian_health_potions_collected=health, guardian_other_potions_collected=other)
     if env.bot_attack.enabled:

@@ -154,8 +154,9 @@ def load_map(name=None):
         else:
             game_map.update(name=f"NumberGrid-{game_map['size']}x{game_map['size']}-default-capital-2",
                             display_name='Default Capital 2', reward_profile='capital_map_clearance',
-                            capital_boss_reward_version=11, solo_capital_march_after=500, army_victories_only=True,
-                            capital_guardian_auto_potions=True, capital_guardian_reserve_supplies=True)
+                            capital_boss_reward_version=12, solo_capital_march_after=500, army_victories_only=True,
+                            capital_guardian_auto_potions=True, capital_guardian_reserve_supplies=True,
+                            capital_auto_hero_permanent_potions=True)
         return game_map
     if name in DRAGON_MAPS:
         # Reference maps/default.py and enemy_configs.build_blue_dragon_enemy_configs:
@@ -1457,8 +1458,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.defense_rewards.enabled:
             state = self.defense_rewards.reset(state)
         if self.boss_reward is not None:
-            if self.potion_rules.guardian_automatic and not self.reserve_guardian_supplies:
-                state = self.potion_rules.auto_hero_health(
+            if (self.potion_rules.auto_hero_permanent
+                    or (self.potion_rules.guardian_automatic and not self.reserve_guardian_supplies)):
+                state = self.potion_rules.auto_hero_potions(
                     state, self.progression.heroes[state.unit_ids[:6]], self._potion_intrinsic)
             state = self.boss_reward.reset(state)
         return state, self._timestep(state, jnp.float32(0), first=True)
@@ -2615,7 +2617,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                     stock = party.potions
                     ids = party.unit_ids[:6]
                     heroes = self.progression.heroes[ids]
-                    party = self.potion_rules.auto_hero_health(party, heroes, self._potion_intrinsic)
+                    if self.potion_rules.hero_health is not None:
+                        party = self.potion_rules.auto_hero_potions(party, heroes, self._potion_intrinsic)
                     party = self.potion_rules.equip_guardian_armor(
                         party, True, heroes, self.boss_reward.preparation.eligible[ids])
                     if self.items_enabled:
@@ -4078,11 +4081,15 @@ class NumberGrid(Summoning, NumericNumberGrid):
             next_state = self.capital_training.track_incubi(next_state)
             if self.capital_training.incubus_building_reward:
                 reward += self.capital_training.incubus_hall(state, next_state)
+        auto_potions_spent = 0
         if self.boss_reward is not None and self.potion_rules.guardian_automatic:
-            unlocked = (next_state.capital_entry_strength >= 0) if self.reserve_guardian_supplies else True
-            next_state = self.potion_rules.auto_hero_health(
+            unlocked = (self.potion_rules.auto_hero_permanent or not self.reserve_guardian_supplies
+                        or (next_state.capital_entry_strength >= 0))
+            stock = next_state.potions
+            next_state = self.potion_rules.auto_hero_potions(
                 next_state, self.progression.heroes[next_state.unit_ids[:6]], self._potion_intrinsic,
                 enabled=unlocked)
+            auto_potions_spent = stock - next_state.potions
         if self.territory_enabled:
             bumped = (~valid & visible_move & ~state.done & ~state.in_battle & (action>=0) & (action<8)
                 & jnp.all((destination>0)&(destination<self.size-1)) & self.territory.blocked(destination))
@@ -4114,7 +4121,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             next_state = self.capital_march.advance(state, world_state, next_state, decision)
         if self.boss_reward is not None:
             next_state, reward = self.boss_reward.finish(
-                state, world_state, next_state, battle_reward, counts[7], action, valid)
+                state, world_state, next_state, battle_reward, counts[7], action, valid, auto_potions_spent)
         ts = self._timestep(next_state, jnp.where(state.done, 0., reward))
         if self.capital_march is not None:
             mask = ts.extras['action_mask'] if self.mask_walls else self.action_mask(next_state)
@@ -4128,7 +4135,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
                                 'building_constructed': valid & ~state.in_battle & (action >= BUILD_START) & (action < REST),
                                 'turn_ended': rested,
                                 'campaign_events': campaign_events(self, state, world_state, next_state,
-                                    action, valid, counts[4:]),
+                                    action, valid, counts[4:], auto_potions_spent),
                                 'rest_penalty': (jnp.where(rested, self.rest_penalty(state), 0.)
                                                  if self.basic_combat else jnp.float32(0))})
         if self.episode_reports:
