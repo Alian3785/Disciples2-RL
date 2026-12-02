@@ -105,8 +105,9 @@ class GuardianPreparation:
                 & (jnp.sum(self.living(before)) >= PREPARED_FIGHTERS)
                 & (jnp.sum(self.living(world)) < PREPARED_FIGHTERS))
 
-    def acquired_doses(self, before, world, after, entered):
-        gained = after.potions - before.potions
+    def acquired_doses(self, before, world, after, entered, auto_potions_spent=0):
+        # A newly acquired dose can be drunk at the end of the same step.
+        gained = after.potions - before.potions + auto_potions_spent
         if self.reserve_supplies:
             gained += jnp.where(entered, world.guardian_entry_spent, 0)
         elif self.potions.guardian_automatic:
@@ -117,8 +118,8 @@ class GuardianPreparation:
             gained = gained.at[self.potions.guardian_armor].add(spent, mode='drop')
         return jnp.maximum(gained, 0)
 
-    def collected_potions(self, before, world, after, entered):
-        acquired = self.acquired_doses(before, world, after, entered)
+    def collected_potions(self, before, world, after, entered, auto_potions_spent=0):
+        acquired = self.acquired_doses(before, world, after, entered, auto_potions_spent)
         return jnp.sum(self.potion_categories * acquired, axis=1) * (
             (before.capital_entry_strength < 0) & ~before.done)
 
@@ -140,7 +141,7 @@ class GuardianPreparation:
         armored = entered & (jnp.sum(entering_party & self.protected(world)) >= PREPARED_FIGHTERS)
         return next_supplies, prepared, armored
 
-    def rewards(self, before, world, after, upgrades, entered, action, valid):
+    def rewards(self, before, world, after, upgrades, entered, action, valid, auto_potions_spent=0):
         promotions, evolved, supplies, joined, protected, collection = before.capital_boss_progress
         living = self.living(after)
         promoted = ((after.last_promoted >> jnp.arange(6, dtype=jnp.uint32)) & 1) != 0
@@ -151,7 +152,7 @@ class GuardianPreparation:
         next_evolved = jnp.maximum(evolved, reached)
         evolution = 1.25*((evolved < 1) & (next_evolved >= 1)) + .15*((evolved < 2) & (next_evolved >= 2))
 
-        acquired = self.acquired_doses(before, world, after, entered)
+        acquired = self.acquired_doses(before, world, after, entered, auto_potions_spent)
         next_supplies, prepared, armored = self.entry_milestones(before, world, acquired, entered)
         second_supply = (supplies < PREPARED_FIGHTERS) & (next_supplies >= PREPARED_FIGHTERS)
         materials = jnp.array([0., .20, .55, 1.25], jnp.float32)

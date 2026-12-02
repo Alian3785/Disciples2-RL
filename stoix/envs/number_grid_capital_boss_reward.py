@@ -106,12 +106,15 @@ class CapitalBossReward:
         damage = (self.direct & primary_ok) | (self.dot & secondary_ok)
         self.preparation = GuardianPreparation(env, controls, damage, self.guard.source, buildable, ancestors)
         self.reserve_supplies = env.reserve_guardian_supplies
-        manual_potions = np.asarray(env.potion_rules.manual)
-        matching_wards = (np.asarray(env.potion_rules.wards) & int(self.guard.source)) != 0
-        potion_ids = sorted((i for i, item in enumerate(env.potion_rules.items)
-                             if manual_potions[i] and (item['stat'] >= 0
+        potions = env.potion_rules
+        manual_potions = np.asarray(potions.manual)
+        matching_wards = (np.asarray(potions.wards) & int(self.guard.source)) != 0
+        potion_ids = sorted((i for i, item in enumerate(potions.items)
+                             if manual_potions[i]
+                             and not (potions.auto_hero_permanent and item['duration'] == 'permanent')
+                             and (item['stat'] >= 0
                                  or (self.reserve_supplies and matching_wards[i]))),
-                            key=lambda i: -env.potion_rules.items[i]['amount'])
+                            key=lambda i: -potions.items[i]['amount'])
         self.planned_potions = jnp.asarray(np.repeat(potion_ids, 2), jnp.int32)
 
         # Enumerate evolution paths once. The forecast filters them by all required
@@ -377,7 +380,7 @@ class CapitalBossReward:
         damage = (before.hp[slot] - hp[slot]) / jnp.maximum(1., max_hp[slot])
         return damage - .25*loss
 
-    def finish(self, before, world, after, battle_reward, upgrades, action, valid):
+    def finish(self, before, world, after, battle_reward, upgrades, action, valid, auto_potions_spent=0):
         # Always advance once per vectorized environment call. Keeping the clock
         # across resets makes refreshes fall on the same ticks for all PPO lanes.
         clock = (before.capital_boss_clock[0] + 1) % CEILING_REFRESH
@@ -397,7 +400,8 @@ class CapitalBossReward:
         previous_upgrades = before.capital_boss_progress[0]
         rewarded_upgrades = jnp.minimum(UPGRADE_REWARD_LIMIT-previous_upgrades, upgrades*permanent_party)
         entered = valid & ~before.in_battle & self.in_guard_battle(world) & ~world.summon_battle
-        progress, preparation_reward = self.preparation.rewards(before, world, after, upgrades, entered, action, valid)
+        progress, preparation_reward = self.preparation.rewards(
+            before, world, after, upgrades, entered, action, valid, auto_potions_spent)
         survived_rounds = (jnp.minimum(GUARDIAN_ROUND_LIMIT, after.capital_rounds_rewarded)
                            - jnp.minimum(GUARDIAN_ROUND_LIMIT, before.capital_rounds_rewarded))
         magic = jnp.bool_(False)

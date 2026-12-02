@@ -135,16 +135,25 @@ class PotionRules:
         self.bits = jnp.array([1 << POTIONS.index(p) for p in self.items],jnp.uint32)
         self.guardian_automatic = game_map.get('capital_guardian_auto_potions', False)
         self.reserve_guardian_supplies = bool(game_map.get('capital_guardian_reserve_supplies', False))
+        self.auto_hero_permanent = bool(game_map.get('capital_auto_hero_permanent_potions', False))
+        self.hero_health = None
         if self.guardian_automatic:
             index = {key: i for i, key in enumerate(self.keys)}
-            self.hero_health = index.get('highfather')
             armor_keys = ('invulnerability', 'bark')
             self.guardian_armor = jnp.array([index.get(key, self.count) for key in armor_keys], jnp.int32)
             self.guardian_armor_bits = jnp.pad(self.bits, (0, 1))[self.guardian_armor]
             self.guardian_armor_amounts = jnp.array([POTION_BY_KEY[key]['amount'] for key in armor_keys], jnp.int32)
             self.manual = self.manual.at[self.guardian_armor].set(False, mode='drop')
-            if self.hero_health is not None:
-                self.manual = self.manual.at[self.hero_health].set(False)
+            highfather = index.get('highfather')
+            if highfather is not None:
+                self.manual = self.manual.at[highfather].set(False)
+                if not self.auto_hero_permanent:
+                    self.hero_health = highfather
+        if self.auto_hero_permanent:
+            hero_potions = [i for i, potion in enumerate(self.items) if potion['duration'] == 'permanent']
+        else:
+            hero_potions = [] if self.hero_health is None else [self.hero_health]
+        self.hero_potions = jnp.asarray(hero_potions, jnp.int32)
         source_bits = {'ward_Fire':4,'ward_Water':8,'ward_Earth':2,'ward_Air':256}
         self.wards = jnp.array([source_bits.get(p['effect'],0) for p in self.items],jnp.uint32)
         # Python reference multiplies all distinct temporary doses before rounding.
@@ -235,22 +244,27 @@ class PotionRules:
             last_target=jnp.where(using,slot,state.last_target),
             last_damage=jnp.where(using,hp-state.hp[slot],state.last_damage))
 
-    def auto_hero_health(self, state, heroes, intrinsic, enabled=True):
-        if self.hero_health is None:
+    def auto_hero_potions(self, state, heroes, intrinsic, enabled=True):
+        if not self.hero_potions.size:
             return state
-        eligible = heroes & (state.hp[:6] > 0) & (state.potion_doses[:6, HP] == 0)
-        potion = self.hero_health
-        ready = enabled & ~state.done & ~state.in_battle & (state.potions[potion] > 0) & jnp.any(eligible)
-        slot = jnp.argmax(eligible)
+        living_heroes = heroes & (state.hp[:6] > 0)
+        unused = state.potion_doses[:6, self.stats[self.hero_potions]] == 0
+        eligible = living_heroes[:, None] & unused
+        stocked = state.potions[self.hero_potions] > 0
+        ready = enabled & ~state.done & ~state.in_battle & stocked & jnp.any(eligible, axis=0)
+        slots = jnp.argmax(eligible, axis=0)
 
         def drink(carry):
-            _, party = carry
+            remaining, party = carry
+            index = jnp.argmax(remaining)
+            potion, slot = self.hero_potions[index], slots[index]
             stats = intrinsic(party.unit_ids[slot], party.unit_levels[slot])
             max_hp = stats[HP].astype(party.hp.dtype)
-            return jnp.bool_(False), self._consume(party, potion, slot, jnp.bool_(True), max_hp, stats)
+            party = self._consume(party, potion, slot, jnp.bool_(True), max_hp, stats)
+            return remaining.at[index].set(False), party
 
         # Most batched map decisions have no fresh bottle.
-        return jax.lax.while_loop(lambda carry: carry[0], drink, (ready, state))[1]
+        return jax.lax.while_loop(lambda carry: jnp.any(carry[0]), drink, (ready, state))[1]
 
     def guardian_armor_doses(self, active, stock, heroes, specialists):
         targets = jnp.stack((specialists, heroes))
