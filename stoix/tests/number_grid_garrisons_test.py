@@ -50,7 +50,7 @@ def test_every_campaign_capital_has_its_faction_guardian(name):
     game_map = load_map(name)
     env = NumberGrid(map_config=game_map)
     g = env.garrisons
-    assert g.enabled and env.num_actions == len(action_names(game_map)) == g.end
+    assert g.enabled and env.num_actions == len(action_names(game_map)) == g.end + 6
     row = env.progression.rows[g.guardian]
     assert row['game_id'] == GUARDIANS[env.construction.faction] and row['max_hp'] == 900
     assert int(g.initial_ids[g.capital_index, GUARDIAN_SLOT]) == g.guardian
@@ -141,7 +141,7 @@ def test_five_shared_hire_actions_use_selection_independently_of_party_position(
     mask = compiled_method(env, 'action_mask')
     action = g.start
     assert g.hire_end-g.start == 5 and g.metadata['hire_count'] == 5
-    assert env.num_actions == len(action_names(env.map_config)) == g.end
+    assert env.num_actions == len(action_names(env.map_config)) == g.end + 6
     # The hero stands in the city, but the capital is selected initially.
     city_position = state.replace(position=g.positions[0])
     home = step(env, city_position, action)
@@ -316,7 +316,7 @@ def test_city_transfers_reuse_actions_and_preserve_unit(defence, dead):
     assert names[g.store_start+slot] == 'party_to_capital_0'
     assert names[g.take_start+slot] == 'capital_to_party_0'
     assert g.take_start-g.store_start == g.swap_start-g.take_start == 6
-    assert env.num_actions == len(names) == g.end
+    assert env.num_actions == len(names) == g.end + 6
     leader = next(c for c in range(6) if bool(env.progression.heroes[s.unit_ids[c]]))
     assert not bool(compiled_method(env, 'action_mask')(s)[g.store_start+leader])
     stored = step(env, s, g.store_start+slot)
@@ -473,7 +473,7 @@ def test_city_garrison_recovery_reuses_actions_and_requires_temple_and_gold(defe
     assert names[heal] == 'garrison_capital_heal_3'
     assert names[revive] == 'garrison_capital_revive_4'
     assert g.heal_start-g.hire_end == g.store_start-g.heal_start == 6
-    assert env.num_actions == len(names) == g.end
+    assert env.num_actions == len(names) == g.end + 6
     assert not bool(mask(s)[heal] | mask(s)[revive])  # no Temple
     ready = s.replace(buildings=s.buildings | env.capital.temple_bit, gold=jnp.int32(5000))
     assert bool(mask(ready)[heal] & mask(ready)[revive])

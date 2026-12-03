@@ -26,6 +26,7 @@ from stoix.envs import number_grid_hero_skills as hero_skills
 LEVEL_UP_REWARD = 2.
 BLOCKED_XP_PENALTY = .05
 BLOCKED_XP_FEATURES = 6
+LOCK_UNIT_TYPE_ACTIONS = tuple(f'lock_unit_type_{slot}' for slot in range(6))
 
 
 @lru_cache(maxsize=8)
@@ -228,6 +229,8 @@ class ProgressionRules:
         self.secondary_early = jnp.array([r['growth'].get('secondary_early', [0, 0]) for r in rows], jnp.float32)
         self.secondary_late = jnp.array([r['growth'].get('secondary_late', [0, 0]) for r in rows], jnp.float32)
         self.capital_guards = jnp.array([r['name'] in CAPITAL_GUARDS for r in rows])
+        self.lockable = jnp.array([i > 0 and not (r.get('leader') or r.get('hero'))
+                                  for i, r in enumerate(rows)]) & ~self.capital_guards
         self.secondary_sources = jnp.array([_source(r['secondary_attack_type'])+1
             if r.get('secondary_attack_type') else 0 for r in rows], jnp.uint32)
         self.sizes = jnp.array([0]+[r.get('size', 1) for r in rows[1:]], jnp.int32)
@@ -396,13 +399,25 @@ class ProgressionRules:
         levels = jnp.minimum(levels, MAX_LEVEL)
         return take_rows(self.required_levels, levels, ids)
 
+    def type_lock_available(self, state):
+        return (self.lockable[state.unit_ids[:6]] & ~state.unit_type_locked[:6]
+                & ~state.in_battle & ~state.done)
+
+    def type_locks(self, state):
+        """The active roster's locks, using the garrison row while it defends."""
+        locks = state.unit_type_locked[:6]
+        if state.garrison_type_locked.shape[0]:
+            site = jnp.maximum(state.garrison_site, 0)
+            locks = jnp.where(state.garrison_battle, state.garrison_type_locked[site], locks)
+        return locks
+
     def missing_upgrade_building(self, state, ids, levels):
         """An own-faction, permitted evolution is waiting for its building."""
         bits = self.building_bits[ids]
         allowed = (bits != 0) & ((state.blocked_buildings & bits) == 0)
         built = allowed & ((state.buildings & bits) == bits)
         return ((ids != 0) & ~self.capital_guards[ids] & self.level_up_allowed(ids, levels)
-                & ~self.dynamic[ids] & ~self.scenario_dynamic[ids]
+                & ~self.type_locks(state) & ~self.dynamic[ids] & ~self.scenario_dynamic[ids]
                 & jnp.any(allowed, axis=-1) & ~jnp.any(built, axis=-1))
 
     def blocked_xp_observation(self, state):
@@ -511,9 +526,10 @@ class ProgressionRules:
         target = jnp.where(built[:, 0], choices[:, 0], jnp.where(built[:, 1], choices[:, 1], 0))
         if self.bot_enabled:
             target = jnp.where(state.bot_autobattle & (jnp.arange(12) < 6), self.bot_targets[ids], target)
-        evolved = reached & (target != 0)
+        locked = jnp.pad(self.type_locks(state) & ~state.summon_battle & ~state.bot_autobattle, (0, 6))
+        evolved = reached & (target != 0) & ~locked
         scenario_growth = self.scenario_dynamic[ids] & (jnp.arange(12) < 6) & ~state.bot_autobattle
-        grown = reached & (self.dynamic[ids] | scenario_growth) & ~evolved
+        grown = reached & (locked | self.dynamic[ids] | scenario_growth) & ~evolved
         changed = evolved | grown
         ids = jnp.where(evolved, target, ids)
         levels = jnp.where(evolved, self.base_levels[ids], levels + grown.astype(jnp.int32))

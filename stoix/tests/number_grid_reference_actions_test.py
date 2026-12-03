@@ -106,7 +106,7 @@ def test_wolf_lord_fenrir_form_damage_mask_and_reversion_before_xp(current_game)
     start = start.replace(hp=start.hp.at[0].set(112).at[6].set(200))
     start = start.replace(enemy_initial_hp=start.hp[6:])
     mask = compiled_method(env,'action_mask')(start)
-    assert mask[FENRIR] and mask[SHOOT+5] and len(mask) == 244
+    assert mask[FENRIR] and mask[SHOOT+5] and len(mask) == env.num_actions
     transformed, _ = attack(start, jnp.int32(FENRIR),start.battle_key,jnp.zeros(env.random_size))
     assert transformed.fenrir[0] and transformed.hp[0] == 137
     assert transformed.last_event == TRANSFORMED and transformed.turn_phase[0] == 2
@@ -228,7 +228,7 @@ def test_witch_small_and_large_forms_zero_damage_recovery_and_wait(current_game)
     # Retained permanent identity and footprint are visible with the status flags.
     chex.assert_trees_all_equal(second.unit_ids, start.unit_ids)
     obs = compiled_method(env,'observation')(second)
-    assert obs.shape == (1846 + env.fog.observation_size - 5,) and int(round(float(obs[460+5*env.num_opponents])*255)) & 1
+    assert obs.shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,) and int(round(float(obs[460+5*env.num_opponents])*255)) & 1
     ending = second.replace(actor=jnp.int32(4), hp=second.hp.at[6:].set(jnp.array([1,1,1,0,1,0])))
     ended, _ = attack(ending, jnp.int32(SHOOT), ending.battle_key, rolls)
     assert not ended.in_battle and not jnp.any(ended.imp)
@@ -1162,7 +1162,7 @@ def test_cliric_post_victory_restores_forms_and_heals_before_xp(current_game):
     assert not first.imp[3] and first.weakened[3] and first.paralyzed[3]
     mask = compiled_method(env,'action_mask')(first)
     assert mask[WAIT] and mask[SHOOT] and not mask[DEFEND]
-    assert compiled_method(env,'observation')(first).shape == (1846 + env.fog.observation_size - 5,)
+    assert compiled_method(env,'observation')(first).shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,)
     bad,_ = compiled_method(env,'step')(first,jnp.int32(DEFEND))
     chex.assert_trees_all_equal(bad.hp,first.hp)
     chex.assert_trees_all_equal(bad.battle_key,first.battle_key)

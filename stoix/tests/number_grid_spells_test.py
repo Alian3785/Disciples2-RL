@@ -33,7 +33,7 @@ def test_catalog_is_exact_supported_reference_subset_and_preserves_original_text
     # DBF GspellR: Great Chronos uses infernal/death/runes; reference wrongly uses life.
     chronos = next(r for r in rows if r['id'] == 'g000ss0091')
     assert chronos['research_mana'] == [1200,0,600,600,0]
-    assert len(ACTION_NAMES) == 244 and ACTION_NAMES[195:212] == research_action_names(MAP)
+    assert len(ACTION_NAMES) == 297 and ACTION_NAMES[195:212] == research_action_names(MAP)
     assert ACTION_NAMES[212:229] == cast_action_names(MAP) == tuple('cast_'+n[6:] for n in research_action_names(MAP))
 
 
@@ -108,7 +108,7 @@ def test_research_full_step_daily_reset_independent_build_limit_and_observation(
     denied,_ = step(learned,jnp.int32(rules.start+1))
     assert denied.learned_spells == learned.learned_spells
     chex.assert_trees_all_equal(denied.mana,learned.mana)
-    assert observe(learned).shape == (1846 + env.fog.observation_size - 5,) and env.num_actions == 244
+    assert observe(learned).shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,) and env.num_actions == 250 + env.garrisons.action_count
     research = observe(learned)[:-1-env.fog.observation_size-env.casting.observation_size-env.unit_swaps.observation_size]  # casts, swaps and day follow research
     np.testing.assert_array_equal(research[-rules.count-4:-rules.count-1],[1,0,0])
     np.testing.assert_array_equal(research[-rules.count-1:], [1]+[0]*(rules.count-1)+[1])
@@ -153,7 +153,7 @@ def test_lords_free_buildings_regeneration_city_prices_and_reset(current_game):
         state,ts = compiled_method(other,'reset')(jax.random.PRNGKey(42))
         assert state.buildings == other.construction.initial_built and state.gold == 0
         assert not state.built_today and not state.spell_researched_today and state.learned_spells == 0
-        assert state.day == 1 and ts.observation.shape == (1846 + other.fog.observation_size - 5,)
+        assert state.day == 1 and ts.observation.shape == (1852 + other.fog.observation_size - 5 + other.garrisons.observation_size,)
         rows = other.progression.rows
         assert [rows[i]['key'] if i else None for i in state.unit_ids[:6].tolist()] == STARTING_PARTIES['legions'][lord]
         np.testing.assert_array_equal(ts.observation[:-1-other.fog.observation_size-other.casting.observation_size-other.unit_swaps.observation_size][-21:-18],other.construction.lord_observation)

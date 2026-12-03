@@ -27,8 +27,8 @@ def test_scenario_actions_only_include_obtainable_potions(current_game):
     assert len(POTIONS)==24 and len({p['game_id'] for p in POTIONS})==24
     # The five history columns identify permanent kinds, not a shared limit for all buffs.
     assert sorted(p['stat'] for p in POTIONS if p['duration']=='permanent')==list(range(5))
-    assert env.potion_rules.count==18 and env.num_actions==244
-    assert env.observation_size==1846 + env.fog.observation_size - 5 and compiled_method(env,'observation')(state).shape==(1846 + env.fog.observation_size - 5,)
+    assert env.potion_rules.count==18 and env.num_actions==250 + env.garrisons.action_count
+    assert env.observation_size==1852 + env.fog.observation_size - 5 + env.garrisons.observation_size and compiled_method(env,'observation')(state).shape==(1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,)
     assert state.potions[:4].tolist()==[5,5,5,10] and not jnp.any(state.potions[4:])
     assert not {'protection','bark','striking','swiftness','speed','vigor'} & set(env.potion_rules.keys)
     rules=PotionRules(dict(initial_potions={'speed':0},chests=[dict(potions={'celerity':5})]))

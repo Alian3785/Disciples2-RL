@@ -35,13 +35,17 @@ def test_reference_layout_and_the_disabled_flag():
     for roster in (CURRENT_PARTY, WARRIOR_PARTY, DEFAULT_PARTY, ['titan', None, None, None, None, None], [None]*6):
         assert sorted(swap_pairs(roster)) == list(combinations(range(6), 2))
     names = action_names(MAP)
-    assert names[-15:] == unit_swap_action_names(with_starting_party(MAP)) == tuple(
+    swaps = unit_swap_action_names(with_starting_party(MAP))
+    start = names.index(swaps[0])
+    end = start+len(swaps)
+    assert names[start:end] == swaps == tuple(
         f'swap_{a}_{b}' for a, b in swap_pairs(CURRENT_PARTY))
     # Without the flag the map has no swap actions or features at all, not even masked ones.
     off = {**MAP, 'unit_swaps': False}
-    assert action_names(off) == names[:-15] and not any(n.startswith('swap_') for n in action_names(off))
+    assert action_names(off) == names[:start] + names[end:]
     env = NumberGrid(map_config=off)
-    assert (env.num_actions, env.observation_size) == (229, 1828 + env.fog.observation_size - 5) and not hasattr(env, 'unit_swaps')
+    assert env.num_actions == 235 + env.garrisons.action_count and not hasattr(env, 'unit_swaps')
+    assert env.observation_size == 1836 + env.fog.observation_size - 5 + env.garrisons.observation_size
     with pytest.raises(ValueError, match='unit_swaps'):
         NumberGrid(map_config={**MAP, 'unit_swaps': 1})
     with pytest.raises(ValueError, match='version 42'):
@@ -89,8 +93,8 @@ def test_swaps_through_step_limit_and_rest(current_game):
     assert not usable[0, 3] and usable[1, 3]  # each pair once per turn
     obs = observe(swapped)
     assert obs.shape == (env.observation_size,)
-    obs = obs[:-env.fog.observation_size]
-    assert obs[-17] == pytest.approx(1/3) and obs[-16+index] == 1
+    obs = obs[:-env.fog.observation_size-env.garrisons.observation_size]
+    assert obs[-23] == pytest.approx(1/3) and obs[-22+index] == 1
 
     # A unit moves into an empty slot; then the formerly empty pair is open.
     moved, _ = step(swapped, jnp.int32(action[1, 4]))

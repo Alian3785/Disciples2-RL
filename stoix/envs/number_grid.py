@@ -18,7 +18,7 @@ from stoix.envs.number_grid_combat import (
 from stoix.envs.number_grid_updates import set_column, set_rows
 from stoix.envs.number_grid_capital import CapitalRules, HEAL_START, REVIVE_START, CAPITAL_ACTIONS
 from stoix.envs.number_grid_potions import PotionRules, POTION_START, merchants, scenario_potions
-from stoix.envs.number_grid_progression import ProgressionRules, BLOCKED_XP_FEATURES
+from stoix.envs.number_grid_progression import ProgressionRules, BLOCKED_XP_FEATURES, LOCK_UNIT_TYPE_ACTIONS
 from stoix.envs.number_grid_limits import MAX_HP, MAX_RESOURCE, cap_stats, add_resource
 from stoix.envs.number_grid_summoning import Summoning, COPY_ALLY, COPY_ACTIONS, advance_linked_queue
 from stoix.envs.number_grid_chests import ChestRules
@@ -204,7 +204,7 @@ def action_names(game_map):
         if game_map.get('territory') else ()) + research_action_names(game_map) + cast_action_names(game_map) + battle_item_action_names(game_map) + unit_swap_action_names(
         game_map) + rod_action_names(game_map) + thief_action_names(game_map) + attacker_spell_action_names(
         game_map) + leader_hire_names(
-        game_map) + garrison_action_names(game_map)
+        game_map) + garrison_action_names(game_map) + (LOCK_UNIT_TYPE_ACTIONS if game_map.get('unit_progression') else ())
 
 
 ACTION_NAMES = action_names(MAP)
@@ -250,6 +250,7 @@ class BattleState(NumberGridState):
     garrison_ids: jax.Array  # [cities+1, 6] reserves of each city, then the capital (its guardian included)
     garrison_levels: jax.Array
     garrison_xp: jax.Array
+    garrison_type_locked: jax.Array  # units transferred from the party keep their locked type
     garrison_hp: jax.Array  # dead defenders keep their cells at 0 HP while the settlement stays owned
     garrison_doses: jax.Array  # [cities+1, 6, 5] permanent potion kinds each garrison unit drank
     garrison_mercenary: jax.Array  # camp-hire mark of units moved in from the party
@@ -468,6 +469,7 @@ class BattleState(NumberGridState):
     unit_ids: jax.Array
     unit_levels: jax.Array
     unit_xp: jax.Array
+    unit_type_locked: jax.Array  # permanent choice for each fighter in the hero's roster
     enemy_progress: jax.Array
     battle_xp: jax.Array  # killed-unit XP totals by victim side
     last_xp: jax.Array  # actual XP shares before caps/reset
@@ -1091,7 +1093,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             self.bot.enemy if self.bot.enabled else None, self.capital if self.capital_enabled else None,
             self.potion_rules if self.has_potion_buffs else None, self._potion_intrinsic)
         if self.garrisons.end != self.num_actions:
-            raise ValueError('Garrison actions must close the action space')
+            raise ValueError('Garrison action count does not match the action space')
+        self.unit_type_lock_start = self.num_actions
+        if self.progression_enabled:
+            self.num_actions += len(LOCK_UNIT_TYPE_ACTIONS)
         self.garrison_control = self.garrisons.enabled
         self.leader_hire = LeaderHireRules(game_map, self.progression if self.progression_enabled else None,
                                            self.garrisons, leader_action)
@@ -1156,7 +1161,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.progression_enabled != (self.observation_version in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45)):
             raise ValueError('Unit progression requires observation version 9, 10, 11, 12, 13, 14, 15, 16, 17 or 18')
         if self.progression_enabled:
-            self.observation_size += 60 + BLOCKED_XP_FEATURES
+            self.observation_size += 60 + BLOCKED_XP_FEATURES + len(LOCK_UNIT_TYPE_ACTIONS)
             if self.observation_version < 25:
                 self.observation_size += 12
         if self.observation_version >= 10:
@@ -1281,6 +1286,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             garrison_ids=self.garrisons.initial_ids if self.garrison_control else jnp.zeros((0, 6), jnp.int32),
             garrison_levels=self.garrisons.initial_levels if self.garrison_control else jnp.zeros((0, 6), jnp.int32),
             garrison_xp=jnp.zeros((self.garrisons.count, 6), jnp.int32),
+            garrison_type_locked=jnp.zeros((self.garrisons.count, 6), bool),
             garrison_hp=self.garrisons.initial_hp if self.garrison_control else jnp.zeros((0, 6), jnp.int32),
             garrison_doses=jnp.zeros((self.garrisons.count, 6, 5), jnp.int32),
             garrison_mercenary=jnp.zeros((self.garrisons.count, 6), bool),
@@ -1386,6 +1392,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             unit_ids=(self.progression.initial_ids if self.progression_enabled else jnp.zeros(0, jnp.int32)),
             unit_levels=(self.progression.initial_levels if self.progression_enabled else jnp.zeros(0, jnp.int32)),
             unit_xp=(self.progression.initial_xp if self.progression_enabled else jnp.zeros(0, jnp.int32)),
+            unit_type_locked=jnp.zeros(12, bool),
             enemy_progress=(self.progression.initial_enemies if self.progression_enabled else jnp.zeros((0, 6, 2), jnp.int32)),
             battle_xp=jnp.zeros(2, jnp.int32), last_xp=jnp.zeros(12, jnp.int32), last_promoted=jnp.uint32(0),
             potions=(self.potion_rules.initial_counts if self.potions_enabled else jnp.zeros(0, jnp.int32)),
@@ -1485,7 +1492,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
 
     def _clear_roster_slots(self, state, affected):
         fields = self._empty_summon_fields(state)
-        zero = ('unit_ids', 'unit_levels', 'unit_xp', 'native_ids', 'native_levels', 'native_xp', 'summon_saved_hp',
+        zero = ('unit_ids', 'unit_levels', 'unit_xp', 'unit_type_locked',
+                'native_ids', 'native_levels', 'native_xp', 'summon_saved_hp',
                 'hp', 'copy_stats', 'copy_traits', 'copy_secondary', 'preparation', 'pending_healers',
                 'potion_doses', 'potion_bonus', 'potion_temporary', 'potion_active', 'potion_wards',
                 'equipment_bonus', 'last_poison_damage', 'last_burn_damage', 'last_water_damage',
@@ -1494,6 +1502,12 @@ class NumberGrid(Summoning, NumericNumberGrid):
         fields['summon_owner'] = jnp.full_like(state.summon_owner, -1)
         return state.replace(**{name: jnp.where(affected.reshape((12,)+(1,)*(value.ndim-1)),
             value, getattr(state, name)) for name, value in fields.items()})
+
+    def _unit_type_lock_action(self, state, action):
+        index = action - self.unit_type_lock_start
+        slot = jnp.clip(index, 0, len(LOCK_UNIT_TYPE_ACTIONS)-1)
+        valid = (index >= 0) & (action < self.num_actions) & self.progression.type_lock_available(state)[slot]
+        return slot, valid
 
     def _equipment_hero(self,state):
         heroes=self.equipment_heroes[state.unit_ids[:6]]
@@ -2288,6 +2302,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if self.army_victory_level_reward:
                 context=jnp.concatenate((context,state.army_victory_rewarded.astype(jnp.float32),
                                          jnp.asarray([state.army_battle_level_strength/100.], jnp.float32)))
+            if self.progression_enabled:
+                locked = self.progression.type_locks(state) & ~state.summon_battle
+                context = jnp.concatenate((context, locked))
             return jnp.concatenate((state.position / (self.size-1),
                                     jnp.asarray([state.number / self.number_scale,
                                                  jnp.minimum(state.step_count, self.max_steps) / self.max_steps],jnp.float32),
@@ -2423,6 +2440,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             mask = jnp.concatenate((mask, self.leader_hire.available(state)[None]))
         if self.garrisons.action_count:
             mask = jnp.concatenate((mask, self.garrisons.available(state)))
+        if self.progression_enabled:
+            mask = jnp.concatenate((mask, self.progression.type_lock_available(state)))
         if self.has_copies:
             copy = self._actor_copies(state) & controlled
             valid_copy = self._copy_targets(state)
@@ -2800,6 +2819,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.unit_swaps_enabled:
             next_state, swap_bonus = self.unit_swaps.apply(next_state, action, resting)
             bonus += swap_bonus
+        if self.progression_enabled:
+            slot, locking = self._unit_type_lock_action(state, action)
+            locked = next_state.unit_type_locked
+            next_state = next_state.replace(unit_type_locked=locked.at[slot].set(locked[slot] | locking))
         if self.script_events.enabled or self.campaign_events.enabled:
             next_state = self._reveal_hero(next_state)
         if self.script_events.enabled:
@@ -3973,6 +3996,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             index = jnp.clip(action-self.garrisons.start, 0, self.garrisons.action_count-1)
             world_valid |= ((action >= self.garrisons.start) & (action < self.garrisons.end)
                             & self.garrisons.available(state)[index])
+        if self.progression_enabled:
+            world_valid |= self._unit_type_lock_action(state, action)[1]
         controlled =((state.actor < 6) & (state.hp[state.actor] > 0) & ~state.escaped[state.actor]
                       & ~state.retreating[state.actor] & ~state.paralyzed[state.actor] & ~state.long_paralyzed[state.actor])
         target_slot = jnp.clip(action - SHOOT, 0, 5)
