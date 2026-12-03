@@ -73,7 +73,7 @@ def merchants(game_map):
     return [value for kind, value in site_entries(game_map) if kind == 'merchant']
 
 
-def scenario_potions(game_map):
+def scenario_potion_totals(game_map):
     initial = potion_counts(game_map.get('initial_potions', {}), 'initial_potions')
     chests = game_map.get('chests', [])
     if not isinstance(chests, list):
@@ -109,6 +109,11 @@ def scenario_potions(game_map):
             totals[key] = totals.get(key, 0)+count
             if totals[key] > 2**31-1:
                 raise ValueError('All obtainable potions must fit int32')
+    return totals
+
+
+def scenario_potions(game_map):
+    totals = scenario_potion_totals(game_map)
     return tuple(p for p in POTIONS if totals.get(p['key'], 0) > 0)
 
 
@@ -280,6 +285,9 @@ class PotionRules:
         living = enabled & (state.hp[:6] > 0)
         doses = self.guardian_armor_doses(state.potion_active[:6], state.potions,
                                          heroes & living, specialists & living)
+        return self.apply_guardian_armor(state, doses)
+
+    def apply_guardian_armor(self, state, doses):
         active = jnp.bitwise_or.reduce(jnp.where(doses, self.guardian_armor_bits[:, None], jnp.uint32(0)), axis=0)
         return state.replace(
             potions=state.potions.at[self.guardian_armor].add(-jnp.sum(doses, axis=1).astype(jnp.int32), mode='drop'),

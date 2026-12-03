@@ -84,7 +84,7 @@ class ProgressionRules:
                     bonuses = next(r['level_bonuses'] for r in UNITS.values()
                                    if r.get('game_id') == 'g000uu0044')
                 # Scenario portraits may specify a different stat-skill history
-                # (S103's level-4 Duke has 195 HP, without Endurance).
+                # (S103's starting Duke skips the level-4 skill).
                 omitted = ({b['level'] for b in UNITS[key].get('level_bonuses', [])}
                            - {b['level'] for b in bonuses}) if 'level_bonuses' in override else set()
                 result = dict(override, hero_skills=[s for s in skills if s['level'] not in omitted], level_bonuses=sorted(

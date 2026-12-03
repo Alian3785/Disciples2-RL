@@ -256,6 +256,7 @@ def test_reference_hero_skills(default_game):
     assert row['key'] == 'duke' and hero != plain  # the catalogue row keeps no Might
     assert [b['level'] for b in row['level_bonuses']] == [4, 5, 9, 13, 14, 15]
     assert [s['level'] for s in row['hero_skills']] == list(range(1, 16))
+    assert row['hero_skills'][3]['key'] == 'natural_armor'
     assert row['hero_skills'][8]['key'] == 'might' and row['hero_skills'][0]['key'] == 'artifact_knowledge'
     damage = lambda i, level: float(progression.stat_levels[level, i, DAMAGE])
     assert damage(hero, 8) == damage(plain, 8)

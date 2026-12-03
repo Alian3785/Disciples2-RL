@@ -17,7 +17,7 @@ LORD_LORE = {'warrior': 'artifact_knowledge', 'mage': 'sorcery_lore', 'guildmast
 LADDER = (
     (2, 'pathfinding', 'Нахождение пути: +20% движения'),
     (3, 'leadership', 'Лидерство: +1 место в отряде'),
-    (4, 'endurance', 'Выносливость: +20% HP'),
+    (4, 'natural_armor', 'Природная броня: +20 брони'),
     (5, 'strength', 'Сила: +25% урона'),
     (6, 'leadership', 'Лидерство: ещё +1 место в отряде'),
     (7, 'banner_bearer', 'Знаменосец: знамёна'),

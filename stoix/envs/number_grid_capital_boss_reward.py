@@ -103,8 +103,12 @@ class CapitalBossReward:
         primary_ok = (source_bit(p.traits[:, 1]) & self.guard.immunity) == 0
         secondary_ok = (source_bit(p.secondary_sources) & self.guard.immunity) == 0
         controls = ((self.control > 0) & primary_ok) | ((self.control_secondary > 0) & secondary_ok)
-        damage = (self.direct & primary_ok) | (self.dot & secondary_ok)
-        self.preparation = GuardianPreparation(env, controls, damage, self.guard.source, buildable, ancestors)
+        self.control_against_guard = controls
+        self.direct_against_guard = self.direct & primary_ok
+        self.dot_against_guard = self.dot & secondary_ok
+        self.preparation = GuardianPreparation(env, controls, self.direct_against_guard | self.dot_against_guard,
+                                               self.guard.source, buildable, ancestors)
+        self.guardian_potions = None
         self.reserve_supplies = env.reserve_guardian_supplies
         potions = env.potion_rules
         manual_potions = np.asarray(potions.manual)

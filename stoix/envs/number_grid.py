@@ -361,8 +361,8 @@ class BattleState(NumberGridState):
     item_weakened: jax.Array  # the debuff came from Orb of Weakening: x0.67
     saved_item_weakened: jax.Array
     lycanthrope: jax.Array  # hostile transformation; Drain Level has no random recovery
-    paralyzed: jax.Array  # finite: skip one activation
-    long_paralyzed: jax.Array  # round-age recovery checked before the target can act
+    paralyzed: jax.Array  # skip one activation, including the turn a long paralysis ends
+    long_paralyzed: jax.Array  # recovery chance grows with round age
     second_strike: jax.Array  # remaining second attack of the current Demon/Elfarcher
     poison_mode: jax.Array
     poison_damage: jax.Array
@@ -2634,17 +2634,26 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 def prepare(carry):
                     _, party = carry
                     stock = party.potions
+                    if self.spell_casting_enabled:
+                        party = self.casting.prepare_guardian(party, self.spell_research)
+                    if self.battle_items_enabled:
+                        party = self.battle_item_rules.equip_guardian_revival(self, party)
                     ids = party.unit_ids[:6]
                     heroes = self.progression.heroes[ids]
                     if self.potion_rules.hero_health is not None:
                         party = self.potion_rules.auto_hero_potions(party, heroes, self._potion_intrinsic)
-                    party = self.potion_rules.equip_guardian_armor(
-                        party, True, heroes, self.boss_reward.preparation.eligible[ids])
+                    planner = self.boss_reward.guardian_potions
+                    if planner is None:
+                        party = self.potion_rules.equip_guardian_armor(
+                            party, True, heroes, self.boss_reward.preparation.eligible[ids])
                     if self.items_enabled:
                         party = self._refresh_equipment(party, guardian_entry=True)
-                    party = self.boss_reward.equip_guardian_buffs(party)
-                    if self.items_enabled:
-                        party = self._refresh_equipment(party, guardian_entry=True)
+                    if planner is None:
+                        party = self.boss_reward.equip_guardian_buffs(party)
+                        if self.items_enabled:
+                            party = self._refresh_equipment(party, guardian_entry=True)
+                    else:
+                        party = planner.equip(party)
                     return jnp.bool_(False), party.replace(guardian_entry_spent=stock-party.potions)
 
                 _, state = jax.lax.while_loop(lambda carry: carry[0], prepare, (guard, state))
@@ -3049,10 +3058,14 @@ class NumberGrid(Summoning, NumericNumberGrid):
 
     def _prepare_disable(self,state,roll,enabled):
         # Finite effects also expire when their caster starts its next turn.
-        expired = enabled & (state.disable_source == state.actor)
-        recover = enabled & effect_breaks(state.round,state.effect_rounds[state.actor,DISABLE],roll)
-        return state.replace(paralyzed=state.paralyzed & ~expired,
-            long_paralyzed=set_rows(state.long_paralyzed,state.actor,state.long_paralyzed[state.actor] & ~recover))
+        actor = state.actor
+        expired = enabled & (state.disable_source == actor)
+        long_active = state.long_paralyzed[actor]
+        recovered = enabled & long_active & effect_breaks(state.round,state.effect_rounds[actor,DISABLE],roll)
+        paralyzed = state.paralyzed & ~expired
+        # A successful recovery still consumes this activation.
+        return state.replace(paralyzed=set_rows(paralyzed,actor,paralyzed[actor] | recovered),
+            long_paralyzed=set_rows(state.long_paralyzed,actor,long_active & ~recovered))
 
     def _cleanse(self,state,hp,wards_used,mask):
         """Cure living recipients, restoring original forms before healing."""

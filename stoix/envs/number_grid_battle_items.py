@@ -193,6 +193,7 @@ class BattleItemRules:
         self.items = scenario_battle_items(game_map)
         self.count = len(self.items)
         self.keys = tuple(item['key'] for item in self.items)
+        self.life_potion = self.keys.index('life') if 'life' in self.keys else None
         self.potions, self.equipment, self.progression = potions, items, progression
         self.kinds = {item['kind'] for item in self.items}
         self.dot_kinds = {item['dot'] for item in self.items if item['kind'] == DOT}
@@ -311,6 +312,21 @@ class BattleItemRules:
             last_event=jnp.where(using, ITEM_EQUIPPED, state.last_event))
         # Filling slot 0 while slot 1 is occupied changes the reservation order.
         return self.save_charges(state)
+
+    def equip_guardian_revival(self, env, state):
+        """Reserve available life potions in the living hero's empty battle slots."""
+        kind = self.life_potion
+        if kind is None:
+            return state
+        hero = env._equipment_hero(state)
+        slots = state.battle_items
+        copies = state.potions[self.potion_index[kind]] - jnp.count_nonzero(slots == kind)
+        empty = slots < 0
+        selected = ((hero >= 0) & (state.hp[jnp.maximum(hero, 0)] > 0)
+                    & empty & (jnp.cumsum(empty) <= copies))
+        return state.replace(battle_items=jnp.where(selected, kind, slots),
+            battle_item_charges=jnp.where(selected, self.uses[kind], state.battle_item_charges),
+            battle_item_used=state.battle_item_used & ~selected)
 
     def sync(self, env, state):
         """Return slots to inventory on the map if the hero is dead or access is lost.

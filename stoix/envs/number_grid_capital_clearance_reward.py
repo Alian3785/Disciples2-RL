@@ -6,6 +6,7 @@ import numpy as np
 from stoix.envs.number_grid_capital_boss_reward import CapitalBossReward, FAILURE_COST, STEP_COST
 from stoix.envs.number_grid_combat import ACCURACY, ARMOR, DAMAGE, INITIATIVE
 from stoix.envs.number_grid_guardian_preparation import PROTECTED_ENTRY, QUALIFIED_ENTRY, SUPPLIES
+from stoix.envs.number_grid_guardian_potions import GuardianPotions
 
 
 PROMOTIONS, PAID_MILESTONES, CLEARED_SQUADS = 0, 1, 5
@@ -33,6 +34,8 @@ class CapitalClearanceReward(CapitalBossReward):
         self.branch_bonuses = jnp.asarray([.15, .45, .90, .45], jnp.float32)
         self.building_bonuses = jnp.asarray([.10, .15, .25], jnp.float32)
         potions = env.potion_rules
+        if self.reserve_supplies and potions.guardian_automatic:
+            self.guardian_potions = GuardianPotions(self)
         armor = (potions.stats == ARMOR) & (potions.amounts > 0)
         stat_boost = (potions.stats == ACCURACY) | (potions.stats == INITIATIVE) | (potions.stats == DAMAGE)
         self.potion_pickup_bonuses = jnp.where(
