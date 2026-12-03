@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import pytest
 
 from stoix.envs.number_grid import NumberGrid, MAP, SHOOT, CONTINUE, DEFEND, REST, VICTORY, load_map
-from stoix.envs.number_grid_combat import UNITS
+from stoix.envs.number_grid_combat import ARMOR, HP, UNITS
 
 
 @pytest.fixture(scope='module')
@@ -42,7 +42,7 @@ def test_initial_experience_and_observation_contract(env):
     enemy = battle(env, 11)
     chex.assert_trees_all_equal(compiled_method(env,'unit_experience')(enemy)[6:],
         jnp.array([[1,20,70,0],[1,20,80,0]]+[[1,20,70,0]]*4))
-    assert ts.observation.shape == (1846 + env.fog.observation_size - 5,) and env.observation_size == 1846 + env.fog.observation_size - 5
+    assert ts.observation.shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,) and env.observation_size == 1852 + env.fog.observation_size - 5 + env.garrisons.observation_size
     encoded = ts.observation[160+5*env.num_opponents:220+5*env.num_opponents].reshape(12,5)
     chex.assert_trees_all_close(encoded[:4,2], jnp.array([.025,.06,.025,.02]))
     chex.assert_trees_all_equal(encoded[4:], jnp.zeros((8,5)))
@@ -373,6 +373,8 @@ def test_duke_levels_through_99_match_reference_stats_and_original_xp(env, duke_
     stats = jax.jit(env.progression.stats)(ids, levels)
     expected = jnp.array([r['stats'] for r in duke_reference[:99]], jnp.float32)
     expected = expected.at[:,1].set(jnp.minimum(expected[:,1],400))
+    # JAX grants 20 armor in place of the reference's 39 extra HP at level 4.
+    expected = expected.at[3:, HP].add(-39).at[3:, ARMOR].add(20)
     chex.assert_trees_all_equal(stats, expected)
     xp = jax.jit(env.progression.experience)(ids, levels, jnp.zeros(99,jnp.int32))
     chex.assert_trees_all_equal(xp, jnp.array([
@@ -391,7 +393,8 @@ def test_duke_levelups_need_no_building_heal_once_and_use_original_threshold(env
     for i, level in enumerate(levels+[1]):
         expected = duke_reference[level]
         assert out.unit_levels[i,1] == level+1 and out.unit_xp[i,1] == 0
-        assert out.hp[i,1] == expected['hp'] and out.last_promoted[i] == 2
+        expected_hp = expected['hp'] - (39 if level+1 >= 4 else 0)
+        assert out.hp[i,1] == expected_hp and out.last_promoted[i] == 2
         assert out.unit_ids[i,1] == env.progression.ids['duke']
         assert not out.buildings[i]
     xp = compiled_method(env,'unit_experience',batched=True)(out)
@@ -410,7 +413,7 @@ def test_duke_levelups_need_no_building_heal_once_and_use_original_threshold(env
 def test_duke_damage_cap_and_passive_armor_affect_real_attacks(env):
     s = battle(env,11)
     # Compare an ordinary terminal fighter at the 300 cap and the Duke at 400;
-    # strike a level-15 Duke with 20 armour, including defence and all bonuses.
+    # strike a level-15 Duke with 40 armour, including defence and all bonuses.
     ids = s.unit_ids.at[0].set(env.progression.ids['infernal_knight']).at[6].set(env.progression.ids['duke'])
     levels = s.unit_levels.at[:2].set(99).at[6].set(15)
     s = s.replace(unit_ids=ids,unit_levels=levels)
@@ -418,7 +421,7 @@ def test_duke_damage_cap_and_passive_armor_affect_real_attacks(env):
     guards = jnp.tile(jnp.repeat(jnp.array([False,True]),6),2)
     bonuses = jnp.tile(jnp.arange(6),4)
     actual = jax.jit(env.progression.damage)(s,actors,jnp.full(24,6),guards,bonuses)
-    expected = [240]*6 + [120]*6 + [320]*6 + [160]*6
+    expected = [180]*6 + [90]*6 + [240]*6 + [120]*6
     chex.assert_trees_all_equal(actual,jnp.array(expected))
     before = s.replace(unit_levels=s.unit_levels.at[1].set(12))
     after = s.replace(unit_levels=s.unit_levels.at[1].set(13))
@@ -438,7 +441,7 @@ def test_human_snapshot_exposes_duke_progress_and_passive_bonuses(env, human_ser
     state = state.replace(unit_levels=state.unit_levels.at[1].set(15))
     snap = game.snapshot(game.env,state,total)
     assert snap['unit_experience'][1] == [15,129,4650,0]
-    assert snap['max_hp'][1] == 374
+    assert snap['max_hp'][1] == 335
 
 
 def test_catalogue_xp_through_99_matches_installed_dbf_rows(env):

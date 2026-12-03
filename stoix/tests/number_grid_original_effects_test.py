@@ -3,8 +3,8 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from stoix.envs.number_grid import DEFEND, WAIT, SHOOT
-from stoix.envs.number_grid_effects import effect_breaks, advance_poison_queue, advance_periodic_queue, LONG, SHORT
+from stoix.envs.number_grid import DEFEND, WAIT, SHOOT, PARALYSIS_SKIP
+from stoix.envs.number_grid_effects import effect_breaks, advance_poison_queue, advance_periodic_queue, DISABLE, LONG, SHORT
 from stoix.envs.number_grid_summoning import advance_linked_queue
 from stoix.tests.number_grid_fixtures import compiled_method, hero_roster_state, enemy_roster_state
 
@@ -84,14 +84,20 @@ def battle(current_game):
     return env,state,attack
 
 
-def test_disable_recovery_preserves_action_and_finite_caster_expiry(current_game):
-    env,state,_ = battle(current_game)
+def test_disable_recovery_consumes_activation_and_finite_caster_expires(current_game):
+    env,state,attack = battle(current_game)
     state = state.replace(long_paralyzed=state.long_paralyzed.at[0].set(True),
-        effect_rounds=state.effect_rounds.at[0,3].set(2))
+        effect_rounds=state.effect_rounds.at[0,DISABLE].set(2),
+        disable_source=state.disable_source.at[0].set(6))
     prepare = compiled_method(env,'_prepare_disable')
     recovered = prepare(state,jnp.float32(.795),jnp.bool_(True))  # roll 80, age 1
     assert not recovered.long_paralyzed[0]
-    assert compiled_method(env,'action_mask')(recovered)[DEFEND]
+    assert compiled_method(env,'automatic_battle_turn')(recovered)
+    assert not compiled_method(env,'action_mask')(recovered)[DEFEND]
+    skipped,_ = attack(recovered,jnp.int32(SHOOT),state.battle_key,jnp.zeros(env.random_size))
+    assert skipped.last_event == PARALYSIS_SKIP and skipped.turn_phase[0] == 2
+    assert jnp.array_equal(skipped.hp,state.hp)
+    assert not (skipped.paralyzed[0] | skipped.long_paralyzed[0]) and skipped.disable_source[0] == -1
     remains = prepare(state,jnp.float32(.785),jnp.bool_(True))
     assert remains.long_paralyzed[0] and not compiled_method(env,'action_mask')(remains)[DEFEND]
     finite = state.replace(paralyzed=state.paralyzed.at[1].set(True),

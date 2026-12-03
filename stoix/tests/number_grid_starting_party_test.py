@@ -40,7 +40,9 @@ def test_maps_take_the_rulers_party_unless_the_roster_is_fixed():
                 resolved = with_starting_party({**game_map, 'faction': faction, 'lord_type': lord})
                 assert resolved['hero_roster'] == roster and resolved['hero_units'] == 4
                 names = action_names({**game_map, 'faction': faction, 'lord_type': lord})
-                assert names[-15:] == unit_swap_action_names(resolved)
+                swaps = unit_swap_action_names(resolved)
+                start = names.index(swaps[0])
+                assert names[start:start+len(swaps)] == swaps
     fixed = ['possessed', 'duke', 'possessed', 'cultist', 'cultist', None]
     resolved = with_starting_party({**MAP, 'lord_type': 'mage', 'hero_roster': fixed})
     assert resolved['hero_roster'] == fixed and resolved['hero_units'] == 5

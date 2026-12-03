@@ -105,7 +105,7 @@ def build(snapshot):
         # Screenshot: right column is front; a large unit occupies both bottom cells.
         hero_roster=['possessed', 'duke', 'g000uu0056', 'cultist', None, None], hero_units=4,
         hero_initial_levels=[1, 4, 2, 1, 0, 0], hero_initial_hp=[64, 195, 150, 45, 0, 0], hero_hp=195,
-        # The pictured Duke has 195 max HP, not 234: he has not taken Endurance.
+        # Preserve the pictured Duke's stat-skill history by omitting the level-4 bonus.
         hero_combat_stats=[{}, dict(level_bonuses=[b for b in UNITS['duke']['level_bonuses'] if b['level'] != 4]), {}, {}],
         hero_leadership_capacity=3,
         enemy_rosters=list(rosters), enemy_initial_levels=list(levels),

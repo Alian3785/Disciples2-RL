@@ -3963,11 +3963,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -13679,11 +13679,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -15949,11 +15949,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -17331,11 +17331,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -17511,11 +17511,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -17691,11 +17691,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -17871,11 +17871,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -19738,11 +19738,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -19918,11 +19918,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -20098,11 +20098,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -20278,11 +20278,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -21465,11 +21465,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -21645,11 +21645,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -23518,11 +23518,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -23700,11 +23700,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -23882,11 +23882,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -46710,11 +46710,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -46890,11 +46890,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -47070,11 +47070,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,
@@ -47250,11 +47250,11 @@
     "level_bonuses": [
       {
         "level": 4,
-        "name": "Выносливость: +20% HP",
-        "stat": "max_hp",
-        "multiplier": 1.2,
-        "bonus": 0,
-        "rounding": "even"
+        "name": "Природная броня: +20 брони",
+        "stat": "armor",
+        "multiplier": 1,
+        "bonus": 20,
+        "rounding": "half_up"
       },
       {
         "level": 5,

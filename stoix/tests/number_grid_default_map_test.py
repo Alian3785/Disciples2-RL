@@ -31,7 +31,9 @@ def test_default_map_layout_and_actions(default_game):
     env, state, _, _ = default_game
     names = action_names(DEFAULT)
     assert DEFAULT['size'] == 50 and len(DEFAULT['opponent_positions']) == 75
-    assert env.num_actions == len(names) == 306 and env.observation_size == 2667 + env.fog.observation_size - 11
+    assert env.num_actions == len(names) == 362
+    assert env.observation_size == 2673 + env.fog.observation_size - 11 + env.garrisons.observation_size
+    assert names[-6:] == tuple(f'lock_unit_type_{slot}' for slot in range(6))
     assert env.observation_version == 44 and state.item_charges_spent.shape == state.item_inventory.shape
     assert [s['kind'] for s in env.site_rules.sites] == [
         'merchant', 'merchant', 'trainer', 'mercenary', 'mercenary', 'spell_shop']
@@ -254,6 +256,7 @@ def test_reference_hero_skills(default_game):
     assert row['key'] == 'duke' and hero != plain  # the catalogue row keeps no Might
     assert [b['level'] for b in row['level_bonuses']] == [4, 5, 9, 13, 14, 15]
     assert [s['level'] for s in row['hero_skills']] == list(range(1, 16))
+    assert row['hero_skills'][3]['key'] == 'natural_armor'
     assert row['hero_skills'][8]['key'] == 'might' and row['hero_skills'][0]['key'] == 'artifact_knowledge'
     damage = lambda i, level: float(progression.stat_levels[level, i, DAMAGE])
     assert damage(hero, 8) == damage(plain, 8)

@@ -14,9 +14,9 @@ def test_initial_roster_leadership_and_observation(current_game):
     env, state, _, _ = current_game
     assert env.map_config['hero_roster'] == ['possessed', 'duke', 'possessed', 'cultist', None, None]
     assert int(jnp.sum(state.hp[:6] > 0)) == 4
-    assert ACTIONS == len(ACTION_NAMES) == env.num_actions == 244
-    assert env.observation_size == 1846 + env.fog.observation_size - 5
-    assert compiled_method(env, 'observation')(state).shape == (1846 + env.fog.observation_size - 5,)
+    assert ACTIONS == len(ACTION_NAMES) == env.num_actions == 250 + env.garrisons.action_count
+    assert env.observation_size == 1852 + env.fog.observation_size - 5 + env.garrisons.observation_size
+    assert compiled_method(env, 'observation')(state).shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,)
     composition = jax.jit(env.recruitment.composition)
     for level, capacity in ((1,3), (2,3), (3,4), (5,4), (6,5), (20,5)):
         s = state.replace(unit_levels=state.unit_levels.at[1].set(level))

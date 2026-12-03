@@ -113,12 +113,17 @@ class SpellResearchRules:
     def apply(self, state, action):
         index = jnp.clip(action-self.start, 0, self.count-1)
         valid = (action >= self.start) & (action < self.end) & self.available(state, index)
+        state = state.replace(last_researched_spell=jnp.int32(-1))
+        return self.learn(state, index, valid), valid.astype(jnp.float32)
+
+    def learn(self, state, index, valid):
+        """Record research after the caller has checked its availability."""
         return state.replace(
             learned_spells=state.learned_spells | jnp.where(valid, self.bits[index], jnp.uint32(0)),
             mana=state.mana-jnp.where(valid, self.costs[index], 0),
             spell_researched_today=state.spell_researched_today | valid,
-            last_researched_spell=jnp.where(valid, index, -1),
-            last_event=jnp.where(valid, SPELL_LEARNED, state.last_event)), valid.astype(jnp.float32)
+            last_researched_spell=jnp.where(valid, index, state.last_researched_spell),
+            last_event=jnp.where(valid, SPELL_LEARNED, state.last_event))
 
     def observation(self, state):
         return jnp.concatenate((knows(state.learned_spells, self.bits).astype(jnp.float32),

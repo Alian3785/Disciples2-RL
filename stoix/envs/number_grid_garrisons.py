@@ -384,6 +384,7 @@ class GarrisonRules:
             | jnp.where(valid, self.swap_bits[pair], jnp.uint32(0)))
         state = state.replace(garrison_ids=moved(state.garrison_ids), garrison_levels=moved(state.garrison_levels),
             garrison_xp=moved(state.garrison_xp), garrison_hp=moved(state.garrison_hp),
+            garrison_type_locked=moved(state.garrison_type_locked),
             garrison_doses=moved(state.garrison_doses), garrison_mercenary=moved(state.garrison_mercenary),
             garrison_swaps_today=jnp.where(resting, 0, counts),
             garrison_swaps_used=jnp.where(resting, jnp.uint32(0), used),
@@ -403,6 +404,7 @@ class GarrisonRules:
         return state.replace(garrison_ids=jnp.where(put, uid, state.garrison_ids),
             garrison_levels=jnp.where(put, level, state.garrison_levels),
             garrison_xp=jnp.where(put, 0, state.garrison_xp), garrison_hp=jnp.where(put, hp, state.garrison_hp),
+            garrison_type_locked=state.garrison_type_locked & ~put,
             garrison_doses=jnp.where(put[..., None], 0, state.garrison_doses),
             garrison_mercenary=state.garrison_mercenary & ~put,
             gold=state.gold-cost, last_service_cost=jnp.where(valid, cost, state.last_service_cost),
@@ -445,6 +447,7 @@ class GarrisonRules:
         moved = state.replace(garrison_ids=jnp.where(put, uid, state.garrison_ids),
             garrison_levels=jnp.where(put, state.unit_levels[slot], state.garrison_levels),
             garrison_xp=jnp.where(put, state.unit_xp[slot], state.garrison_xp),
+            garrison_type_locked=jnp.where(put, state.unit_type_locked[slot], state.garrison_type_locked),
             garrison_hp=jnp.where(put, jnp.maximum(state.hp[slot], 0), state.garrison_hp),
             garrison_doses=jnp.where(put[..., None], state.potion_doses[slot], state.garrison_doses),
             garrison_mercenary=jnp.where(put, state.mercenary_units[slot], state.garrison_mercenary),
@@ -455,7 +458,7 @@ class GarrisonRules:
         return env._clear_roster_slots(moved, affected)
 
     def _take(self, env, state, action, valid):
-        """Local garrison cell -> party slot, with permanent potions and mercenary mark."""
+        """Local garrison cell -> party slot, keeping permanent fighter data."""
         site = jnp.maximum(self.transfer_site(state), 0)
         cell = jnp.clip(action-self.take_start, 0, 5)
         slot = self.take_targets(state)[cell]
@@ -472,6 +475,7 @@ class GarrisonRules:
             return jnp.where(mask, jnp.asarray(value).astype(values.dtype), values)
         fields = dict(unit_ids=at(state.unit_ids, uid), unit_levels=at(state.unit_levels, level),
                       unit_xp=at(state.unit_xp, xp), native_ids=at(state.native_ids, uid),
+                      unit_type_locked=at(state.unit_type_locked, state.garrison_type_locked[site, cell]),
                       native_levels=at(state.native_levels, level), native_xp=at(state.native_xp, xp),
                       hp=at(state.hp, hp), potion_doses=at(state.potion_doses, doses),
                       mercenary_units=at(state.mercenary_units, mercenary))
@@ -480,6 +484,7 @@ class GarrisonRules:
         clear = valid & (jnp.arange(self.count)[:, None] == site) & (jnp.arange(6) == cell)
         return state.replace(**fields, garrison_ids=jnp.where(clear, 0, state.garrison_ids),
             garrison_levels=jnp.where(clear, 0, state.garrison_levels), garrison_xp=jnp.where(clear, 0, state.garrison_xp),
+            garrison_type_locked=state.garrison_type_locked & ~clear,
             garrison_hp=jnp.where(clear, 0, state.garrison_hp),
             garrison_doses=jnp.where(clear[..., None], 0, state.garrison_doses),
             garrison_mercenary=state.garrison_mercenary & ~clear,
@@ -509,6 +514,7 @@ class GarrisonRules:
                                          self.capital_index, state.selected_garrison),
             garrison_ids=jnp.where(clear, 0, state.garrison_ids), garrison_levels=jnp.where(clear, 0, state.garrison_levels),
             garrison_xp=jnp.where(clear, 0, state.garrison_xp), garrison_hp=jnp.where(clear, 0, state.garrison_hp),
+            garrison_type_locked=state.garrison_type_locked & ~clear,
             garrison_doses=jnp.where(clear[..., None], 0, state.garrison_doses),
             garrison_mercenary=state.garrison_mercenary & ~clear,
             last_event=jnp.where(jnp.any(cities), CITY_LOST, state.last_event),
@@ -617,6 +623,7 @@ class GarrisonRules:
         state = after.replace(garrison_ids=save(after.garrison_ids, ids),
             garrison_levels=save(after.garrison_levels, after.unit_levels[:6]),
             garrison_xp=save(after.garrison_xp, after.unit_xp[:6]), garrison_hp=save(after.garrison_hp, hp),
+            garrison_type_locked=save(after.garrison_type_locked, before.garrison_type_locked[g]),
             garrison_doses=save(after.garrison_doses, after.potion_doses[:6]),
             garrison_mercenary=save(after.garrison_mercenary, before.garrison_mercenary[g]),
             garrison_battle=after.garrison_battle & ~closing,

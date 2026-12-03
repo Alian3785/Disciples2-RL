@@ -27,6 +27,7 @@ MOD_STATS = ('health', 'damage', 'accuracy', 'armor', 'initiative')
 NEUTRAL = (0., 1., 1., 0., 1.)
 CAST_REWARD = .005  # reward_spell_cast; magic kills use reward_magic_enemy_defeat_multiplier=0.
 SUMMON_ENGAGE_REWARD = .05  # reward_summon_hero_battle_engage
+GUARDIAN_ARMOR_SPELL = {'mountain_clans': 'g000ss0021', 'elves': 'g000ss0101'}
 FRONT_SLOT, REAR_SLOT = 0, 3  # reference positions 7 and 10
 NEUTRAL_LAND_REGENERATION, RUIN_REGENERATION = 10, 20  # getTerrainRegenBonus, GVars REGEN_RUIN
 
@@ -67,6 +68,8 @@ class SpellCastRules:
         """Prepare spell actions, target eligibility, and costs from the campaign catalogue."""
         self.reserve_guardian_supplies = bool(game_map.get('capital_guardian_reserve_supplies', False))
         own, extras = spell_book(game_map)
+        guardian_spell = GUARDIAN_ARMOR_SPELL.get(construction.faction) if self.reserve_guardian_supplies else None
+        self.guardian_spell = next((i for i, row in enumerate(own) if row['id'] == guardian_spell), None)
         # Target shaping pays for consequences, not for casting/engaging itself.
         self.reward = 0. if game_map.get('target_rewards') is not None else CAST_REWARD
         self.summon_engage_reward = 0. if game_map.get('target_rewards') is not None else SUMMON_ENGAGE_REWARD
@@ -370,6 +373,29 @@ class SpellCastRules:
         return jnp.where(state.done, 6, jnp.where(state.in_battle, 5, code))
 
     # World transitions ---------------------------------------------------
+    def prepare_guardian(self, state, research):
+        """Research and cast the faction's armor spell as one guardian preparation."""
+        index = self.guardian_spell
+        if index is None:
+            return state
+        known = knows(state.learned_spells, self.book_bits[index])
+        cost = self.costs[index] + jnp.where(known, 0, research.costs[index])
+        limits = self.limits if isinstance(self.limits, int) else self.limits[index]
+        cast = (self.allowed[index] & self.permitted[index] & ~state.done & ~state.in_battle
+                & jnp.any((state.unit_ids[:6] != 0) & (state.hp[:6] > 0))
+                & ~self.effect_active(state.spell_effects, self.blockers[index])
+                & (state.spell_casts[index] < limits) & jnp.all(state.mana >= cost))
+        # Guardian research is automatic even without a tower or an unused daily research action.
+        state = research.learn(state, index, cast & ~known)
+        return state.replace(
+            mana=state.mana-jnp.where(cast, self.costs[index], 0),
+            spell_casts=state.spell_casts.at[index].add(cast.astype(jnp.int32)),
+            spell_effects=state.spell_effects | jnp.where(cast, self.bits[index], jnp.uint32(0)),
+            last_cast_spell=jnp.where(cast, index, state.last_cast_spell),
+            last_cast_item=jnp.where(cast, -1, state.last_cast_item),
+            last_spell_target=jnp.where(cast, -1, state.last_spell_target),
+            last_spell_amount=jnp.where(cast, 0, state.last_spell_amount))
+
     def apply(self, state, action, max_hp, cap, targets=None):
         """Apply an eligible world spell and update its costs, daily use, and target effects."""
         targets = self.targets(state) if targets is None else targets

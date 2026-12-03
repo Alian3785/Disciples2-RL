@@ -67,7 +67,7 @@ def test_screenshot_party_and_capital_potions(dungeon):
     assert int(state.garrison_ids[capital, 4]) == env.garrisons.guardian  # Ashkael, rear middle
     assert int(state.garrison_hp[capital, 4]) == 900 and int(jnp.sum(state.garrison_ids != 0)) == 1
     assert not env.territory.objective_cities
-    assert not any(s['key'] == 'endurance' for s in env.progression.rows[int(state.unit_ids[1])]['hero_skills'])
+    assert not any(s['level'] == 4 for s in env.progression.rows[int(state.unit_ids[1])]['hero_skills'])
 
 
 def test_gate_requires_key_and_living_permanent_hero(dungeon):

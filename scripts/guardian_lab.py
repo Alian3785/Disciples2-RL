@@ -110,8 +110,9 @@ RULES = {
         'ходе источника', 'DBF/EXE', 'docs/COMBAT.md (EXE 0x626AA7); number_grid.py:_prepare_disable',
         'original'),
     'long_disable': _rule(
-        'Длительный паралич: перед ходом снимается с шансом 11, 21, … 100% по возрасту в раундах',
-        'DBF/EXE', 'GVars BAT_BREAK/BAT_BMODIF, EXE 0x626CB3; number_grid_effects.py:effect_breaks', 'original'),
+        'Длительный паралич: цель пропускает ход даже при снятии; шанс снятия 11, 21, … 100% по возрасту в раундах',
+        'Оригинальная игра + DBF/EXE',
+        'Наблюдение пользователя в бою с Мизраэлем; GVars BAT_BREAK/BAT_BMODIF, EXE 0x626CB3', 'original'),
     'effect_breaks': _rule(
         'Длительный DoT после тика снимается с шансом 11, 21, … 100% по возрасту; экран берёт среднюю долю '
         'активных раундов при обновлении каждый раунд', 'DBF/EXE + приближение lab',
@@ -204,8 +205,8 @@ RULES = {
         'Лидерство: 3 места, +1 на 3-м и 6-м уровне героя, не более 5; большой боец занимает 2',
         'Python-референс', 'number_grid_recruitment.py:composition', 'reference'),
     'hero_levels': _rule(
-        'Герой: порог 150, +500 за уровень; Выносливость (HP ×1,2) на 4-м, Сила (урон ×1,25) на 5-м, '
-        'Мощь лорда-воина на 9-м', 'Python-референс', 'docs/UNITS.md#duke, docs/UNITS.md#skills', 'reference'),
+        'Герой: порог 150, +500 за уровень; Природная броня (+20 брони) на 4-м, Сила (урон ×1,25) на 5-м, '
+        'Мощь лорда-воина на 9-м', 'правила JAX', 'docs/UNITS.md#duke, docs/UNITS.md#skills', 'reference'),
     'equipment_skills': _rule(
         'Экипировка героя: знамя с 7-го, сапоги с 8-го, книга с 11-го уровня, артефакты у воина сразу; '
         'надевается самая дорогая вещь', 'Python-референс + автовыбор JAX',
@@ -1125,9 +1126,9 @@ def _shift(P, kernels):
 def markov(model):
     """Round-by-round chain over strike history, guardian disable state and remaining HP bins.
 
-    Round order: units faster than the guardian, DOT ticks, the guardian's area strike unless
-    paralysed (short) or still petrified/paralysed long, then the slower units, whose controls
-    and weakening apply to the next round. Battle items act through the alive tables.
+    Round order: units faster than the guardian, DOT ticks, the guardian's area strike if
+    the guardian began the activation without paralysis, then the slower units, whose
+    controls and weakening apply to the next round. Battle items act through the alive tables.
     """
     states = model['states']
     K = len(states)
@@ -1170,7 +1171,7 @@ def markov(model):
                         branches = [(1., None, not skip)]
                     else:
                         rec = recovery(current)
-                        branches = [(1 - rec, min(current + 1, 9), False), (rec, None, not skip)]
+                        branches = [(1 - rec, min(current + 1, 9), False), (rec, None, False)]
                     for prob, next_age, strike in branches:
                         if prob <= 0:
                             continue
