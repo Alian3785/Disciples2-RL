@@ -54,6 +54,22 @@ def test_maps_take_the_rulers_party_unless_the_roster_is_fixed():
         with_starting_party({**MAP, 'faction': 'unknown'})
 
 
+@pytest.mark.parametrize(('variant', 'faction', 'roster'), [
+    ('empire', 'empire', ['squire', None, 'g000uu0019', 'archer', None, 'acolyte']),
+    ('undead', 'undead_hordes', ['g000uu0086', 'g000uu0096', None, None, 'reference_g000uu0080', 'ghost']),
+])
+def test_capital_2_variants_start_at_level_one(variant, faction, roster):
+    base = load_map('default-capital-2')
+    game_map = load_map(f'default-capital-2-{variant}')
+    resolved = with_starting_party(game_map)
+    assert {key for key, value in game_map.items() if value != base[key]} == {
+        'faction', 'hero_roster', 'starting_mana',
+    }
+    assert resolved['faction'] == faction and resolved['hero_units'] == 4
+    assert resolved['hero_roster'] == roster
+    assert all(UNITS[key]['level'] == 1 for key in resolved['hero_roster'] if key)
+
+
 def test_new_ruler_starts_with_its_own_hero_and_allowance():
     env = NumberGrid(map_config={**MAP, 'faction': 'undead_hordes', 'lord_type': 'guildmaster'})
     state, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(0))

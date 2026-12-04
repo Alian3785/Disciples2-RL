@@ -3,6 +3,7 @@ import jax
 import jax.numpy as jnp
 
 from stoix.envs.number_grid_capital import HEAL_START, REVIVE_START
+from stoix.envs.number_grid_capital_clearance_reward import BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS
 from stoix.envs.number_grid_casting import SPELL_KILL, SUMMON
 from stoix.envs.number_grid_guardian_preparation import PREPARED_FIGHTERS, PROTECTED_ENTRY, QUALIFIED_ENTRY, SUPPLIES
 from stoix.envs.number_grid_potions import POTION_START
@@ -43,6 +44,7 @@ CAMPAIGN_FIELDS = (
     'guardian_second_protection_acquired', 'guardian_prepared_first_contact', 'guardian_protected_first_contact',
     'guardian_voluntary_departures',
     'guardian_defensive_potions_collected', 'guardian_health_potions_collected', 'guardian_other_potions_collected',
+    *BRANCH_EVOLUTION_FIELDS.values(), BRANCH_BUILDINGS_FIELD,
 )
 EPISODE_WINDOW = 100
 
@@ -113,6 +115,8 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         # Rises of the episode's peak: their per-episode sum is the most living Incubi held at once.
         values['capital_incubi'] = after.capital_incubi_peak-before.capital_incubi_peak
     if env.boss_reward is not None:
+        if getattr(env.boss_reward, 'branch_chart_flags', None):
+            values.update(env.boss_reward.branch_events(before, after))
         first_contact = (before.capital_entry_strength < 0) & (after.capital_entry_strength >= 0)
         old, new = before.capital_boss_progress, after.capital_boss_progress
         values['guardian_second_protection_acquired'] = ((old[SUPPLIES] < PREPARED_FIGHTERS)

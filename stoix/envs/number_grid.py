@@ -87,10 +87,21 @@ MAP_FILES['mirror-match'] = MAP_FILES['mirror_match']
 DRAGON_MAPS = {base+'-'+color+'-dragon': (base, objective)
                for base in ('default', 'small')
                for color, objective in (('green', 'dragon'), ('blue', 'blue_dragon'))}
+CAPITAL_2_VARIANTS = {
+    'default-capital-2-empire': (
+        'empire', 'life', ('squire', None, 'g000uu0019', 'archer', None, 'acolyte')),
+    'default-capital-2-undead': (
+        'undead_hordes', 'death', ('g000uu0086', 'g000uu0096', None, None, 'reference_g000uu0080', 'ghost')),
+}
 
 
 def load_map(name=None):
     """Named campaign (including Default/Small goals), or a standalone JSON map."""
+    if name in CAPITAL_2_VARIANTS:
+        faction, mana_kind, roster = CAPITAL_2_VARIANTS[name]
+        game_map = load_map('default-capital-2')
+        return {**game_map, 'faction': faction, 'hero_roster': list(roster),
+                'starting_mana': {mana_kind: game_map['starting_mana']['infernal']}}
     if name in ('default-capital', 'default-capital-2', 'default_capital_2'):
         # User-requested Simpler Times variant (2026-10-16): keep the map,
         # including its green dragon and its Legions warrior, and pay the
@@ -155,6 +166,7 @@ def load_map(name=None):
             game_map.update(name=f"NumberGrid-{game_map['size']}x{game_map['size']}-default-capital-2",
                             display_name='Default Capital 2', reward_profile='capital_map_clearance',
                             capital_boss_reward_version=12, solo_capital_march_after=500, army_victories_only=True,
+                            capital_faction_branch_rewards=True,
                             capital_guardian_auto_potions=True, capital_guardian_reserve_supplies=True,
                             capital_auto_hero_permanent_potions=True)
         return game_map
@@ -2826,8 +2838,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             next_state, garrison_bonus = self.garrisons.apply(self, next_state, action, resting)
             bonus += garrison_bonus  # capital garrison swaps cost as the party's
         if self.unit_swaps_enabled:
-            next_state, swap_bonus = self.unit_swaps.apply(next_state, action, resting)
-            bonus += swap_bonus
+            next_state, _ = self.unit_swaps.apply(next_state, action, resting)
         if self.progression_enabled:
             slot, locking = self._unit_type_lock_action(state, action)
             locked = next_state.unit_type_locked
@@ -4009,8 +4020,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             index = jnp.clip(action-self.garrisons.start, 0, self.garrisons.action_count-1)
             world_valid |= ((action >= self.garrisons.start) & (action < self.garrisons.end)
                             & self.garrisons.available(state)[index])
+        locking = jnp.bool_(False)
         if self.progression_enabled:
-            world_valid |= self._unit_type_lock_action(state, action)[1]
+            _, locking = self._unit_type_lock_action(state, action)
+            world_valid |= locking
         controlled =((state.actor < 6) & (state.hp[state.actor] > 0) & ~state.escaped[state.actor]
                       & ~state.retreating[state.actor] & ~state.paralyzed[state.actor] & ~state.long_paralyzed[state.actor])
         target_slot = jnp.clip(action - SHOOT, 0, 5)
@@ -4160,6 +4173,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.boss_reward is not None:
             next_state, reward = self.boss_reward.finish(
                 state, world_state, next_state, battle_reward, counts[7], action, valid, auto_potions_spent)
+        if self.unit_swaps_enabled:
+            swapped = world_state.unit_swaps_today > state.unit_swaps_today
+            reward -= jnp.where(swapped, unit_swaps.PENALTY, 0.)
+        reward -= jnp.where(valid & locking, 2 * unit_swaps.PENALTY, 0.)
         ts = self._timestep(next_state, jnp.where(state.done, 0., reward))
         if self.capital_march is not None:
             mask = ts.extras['action_mask'] if self.mask_walls else self.action_mask(next_state)
