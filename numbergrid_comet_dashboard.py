@@ -7,6 +7,11 @@ from copy import deepcopy
 import os
 from uuid import uuid4
 
+from stoix.envs.number_grid_buildings import CATALOG as BUILDING_CATALOG
+from stoix.envs.number_grid_capital_clearance_reward import (
+    BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS, FACTION_BRANCH_CHART_UNITS,
+)
+
 # Means include completed episodes only. Battle victories, hiring and potion use show the last
 # 100 episodes; the other mechanics retain their run-long means.
 RECENT_MECHANICS = frozenset(('battle_victories', 'hired_units', 'mercenaries_hired', 'potions_used'))
@@ -40,7 +45,12 @@ CAMPAIGN_CHARTS = (
     'campaign/window/capital_entry_strength_when_reached_mean',
     'campaign/window/capital_bot_heroes_defeated_mean', 'campaign/window/capital_incubi_mean',
 )
+BRANCH_BUILDINGS_CHART = f'campaign/window/{BRANCH_BUILDINGS_FIELD}_mean'
+BRANCH_UNIT_CHARTS = {unit: f'campaign/window/{field}_mean' for unit, field in BRANCH_EVOLUTION_FIELDS.items()}
 CHART_TITLES = {
+    BRANCH_BUILDINGS_CHART: 'Зданий целевых веток на эпизод — последние 100 эпизодов',
+    **{BRANCH_UNIT_CHARTS[unit]: f'{name} — доля эпизодов с эволюцией, последние 100 эпизодов'
+       for units in FACTION_BRANCH_CHART_UNITS.values() for unit, name in units.items()},
     'campaign/mean_seconds_per_million_steps': 'Секунд на 1 млн шагов — в среднем с начала запуска',
     'campaign/victory_rate': 'Доля побед на карте — с начала обучения',
     'campaign/defeat_rate': 'Доля поражений на карте — с начала обучения',
@@ -178,13 +188,19 @@ def chart_metrics(charts):
     return {metric for chart in charts for metric in ((chart,) if isinstance(chart, str) else chart[1])}
 
 
+def faction_branch_charts(game_map):
+    if not game_map.get('capital_faction_branch_rewards'):
+        return ()
+    units = FACTION_BRANCH_CHART_UNITS.get(game_map.get('faction'))
+    return tuple(BRANCH_UNIT_CHARTS[unit] for unit in units) + (BRANCH_BUILDINGS_CHART,) if units else ()
+
+
 def comet_campaign_charts(game_map=None):
     """The presence of a guardian on the map is not enough: it must be the goal."""
     game_map = game_map or {}
     if game_map.get('campaign_objective') == 'capital_guardian':
-        if game_map.get('capital_guardian_reserve_supplies'):
-            return CAMPAIGN_CHARTS[:3] + (GUARDIAN_POTION_CHART,) + CAMPAIGN_CHARTS[3:]
-        return CAMPAIGN_CHARTS
+        supplies = (GUARDIAN_POTION_CHART,) if game_map.get('capital_guardian_reserve_supplies') else ()
+        return CAMPAIGN_CHARTS[:3] + supplies + faction_branch_charts(game_map) + CAMPAIGN_CHARTS[3:]
     charts = tuple(name for name in CAMPAIGN_CHARTS if name not in CAPITAL_CHARTS)
     return charts[:3] + map_charts(game_map) + charts[3:]
 
@@ -197,6 +213,9 @@ def comet_view_name(game_map=None):
             else VIEW_NAME)
     if game_map.get('capital_guardian_reserve_supplies'):
         name = f'{name} — Сбор зелий'
+    if game_map.get('campaign_objective') == 'capital_guardian' and faction_branch_charts(game_map):
+        faction = BUILDING_CATALOG['factions'][game_map['faction']]['name']
+        name = f'{name} — {faction}'
     scope = os.environ.get('NUMBERGRID_COMET_VIEW_SCOPE')
     return f'{name} — {scope}' if scope else name
 

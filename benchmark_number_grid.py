@@ -570,7 +570,9 @@ if __name__ == '__main__':
                    help='Checkpoint interval in total transitions (default: 5,000,000); independent of summary-interval')
     p.add_argument('--select-best', action='store_true',
                    help='Opt in to evaluation and checkpoint selection: save at checkpoint boundaries, select on 128 fixed episodes, evaluate final and best on 1024 other episodes')
-    p.add_argument('--map', help='Named campaign, including default-capital-2, scroll_train, magic_train, item_train, hire_train, orc_duel, formation_train, or a saved map JSON')
+    p.add_argument('--map', help='Named campaign, including default-capital-2, default-capital-2-empire and '
+                   'default-capital-2-undead, scroll_train, magic_train, item_train, hire_train, '
+                   'orc_duel, formation_train, or a saved map JSON')
     p.add_argument('--no-unit-swaps', action='store_true',
                    help='Remove the party swap actions and features from the map (unit_swaps: false)')
     reports = p.add_mutually_exclusive_group()

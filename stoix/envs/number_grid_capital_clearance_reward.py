@@ -10,6 +10,22 @@ from stoix.envs.number_grid_guardian_potions import GuardianPotions
 
 
 PROMOTIONS, PAID_MILESTONES, CLEARED_SQUADS = 0, 1, 5
+INCUBUS_BRANCH = (('warlock',), ('demonologist',), ('incubus',))
+FACTION_REWARD_BRANCHES = {
+    'empire': (('priest', 'cleric'), ('hierophant', 'abbess'), ('patriarch', 'prophetess')),
+    'elves': (('reference_g000uu8032',), ('deva_roshi',), ('sundancer', 'sylfid')),
+    'undead_hordes': (('spectre',), (), ('shadow',)),
+    'mountain_clans': (('reference_g000uu0030',), ('reference_g000uu0032',), ('ismir_son',)),
+}
+FACTION_BRANCH_CHART_UNITS = {
+    'empire': {'prophetess': 'Прорицательница', 'patriarch': 'Патриарх'},
+    'elves': {'sundancer': 'Солнечная танцовщица', 'sylfid': 'Сильфида'},
+    'undead_hordes': {'spectre': 'Призрак', 'shadow': 'Тень'},
+    'mountain_clans': {'ismir_son': 'Сын Имира'},
+}
+BRANCH_EVOLUTION_FIELDS = {key: f'capital_{key}_evolved'
+                           for units in FACTION_BRANCH_CHART_UNITS.values() for key in units}
+BRANCH_BUILDINGS_FIELD = 'capital_branch_buildings'
 
 
 class CapitalClearanceReward(CapitalBossReward):
@@ -24,15 +40,30 @@ class CapitalClearanceReward(CapitalBossReward):
         self.clearance_bonuses = jnp.asarray([.50, .75, 1., 1.50], jnp.float32)
 
         p = self.progression
-        stages = [p.ids.get(name, 0) for name in ('warlock', 'demonologist', 'incubus')]
-        self.branch_forms = jnp.asarray(stages, jnp.int32)
+        faction = env.construction.faction
+        faction_branch = (FACTION_REWARD_BRANCHES.get(faction)
+                          if env.map_config.get('capital_faction_branch_rewards') else None)
+        branches = faction_branch or INCUBUS_BRANCH
+        forms = tuple(key for tier in branches for key in tier)
+        form_ids = [p.ids.get(key, 0) for key in forms]
+        self.branch_forms = jnp.asarray(form_ids, jnp.int32)
+        self.final_forms = jnp.arange(len(forms) - len(branches[-1]), len(forms), dtype=jnp.int32)
         targets, buildings = np.asarray(p.targets), np.asarray(p.building_bits)
         self.branch_buildings = jnp.asarray([
-            np.bitwise_or.reduce(buildings[targets == uid], initial=0) if uid else 0 for uid in stages
+            np.bitwise_or.reduce(buildings[targets == uid], initial=0) if uid else 0 for uid in form_ids
         ], jnp.uint32)
-        self.branch_flags = jnp.left_shift(jnp.int32(1), jnp.arange(4, dtype=jnp.int32))
-        self.branch_bonuses = jnp.asarray([.15, .45, .90, .45], jnp.float32)
-        self.building_bonuses = jnp.asarray([.10, .15, .25], jnp.float32)
+        # Guardian damage milestones occupy bits 4 and 5.
+        first_bit = 6 if faction_branch else 0
+        flags = tuple(1 << (first_bit + index) for index in range(len(forms) + len(branches[-1])))
+        self.branch_flags = jnp.asarray(flags, jnp.int32)
+        self.branch_bonuses = jnp.asarray(
+            [bonus for bonus, tier in zip((.15, .45, .90), branches) for _ in tier]
+            + [.45] * len(branches[-1]), jnp.float32)
+        self.building_bonuses = jnp.asarray(
+            [bonus for bonus, tier in zip((.10, .15, .25), branches) for _ in tier], jnp.float32)
+        chart_units = FACTION_BRANCH_CHART_UNITS.get(faction, {}) if faction_branch else {}
+        self.branch_chart_flags = {BRANCH_EVOLUTION_FIELDS[key]: flags[index]
+                                   for index, key in enumerate(forms) if key in chart_units}
         potions = env.potion_rules
         if self.reserve_supplies and potions.guardian_automatic:
             self.guardian_potions = GuardianPotions(self)
@@ -51,6 +82,14 @@ class CapitalClearanceReward(CapitalBossReward):
     def reset(self, state):
         return state.replace(capital_boss_progress=self.preparation.reset(state))
 
+    def new_branch_buildings(self, before, after):
+        return ((after.buildings & ~before.buildings) & self.branch_buildings) != 0
+
+    def branch_events(self, before, after):
+        paid = after.capital_boss_progress[PAID_MILESTONES] & ~before.capital_boss_progress[PAID_MILESTONES]
+        return {BRANCH_BUILDINGS_FIELD: jnp.sum(self.new_branch_buildings(before, after)),
+                **{name: (paid & flag) != 0 for name, flag in self.branch_chart_flags.items()}}
+
     def finish(self, before, world, after, battle_reward, upgrades, action, valid, auto_potions_spent=0):
         progress = before.capital_boss_progress
         permanent_party = valid & world.in_battle & ~world.summon_battle & ~world.garrison_battle & ~world.bot_autobattle
@@ -67,15 +106,15 @@ class CapitalClearanceReward(CapitalBossReward):
         forms = after.unit_ids[:6]
         living = (forms != 0) & (after.hp[:6] > 0)
         evolved = (promoted_count > 0) & promoted & living & (forms != world.unit_ids[:6])
-        new_forms = jnp.any((self.branch_forms[:, None] == forms) & evolved, axis=1)
-        second_incubus = new_forms[2] & (jnp.sum(living & (forms == self.branch_forms[2])) >= 2)
-        stages = jnp.concatenate((new_forms, second_incubus[None]))
+        matching = (self.branch_forms[:, None] == forms) & living
+        new_forms = jnp.any(matching & evolved, axis=1)
+        second_final = new_forms[self.final_forms] & (jnp.sum(matching[self.final_forms], axis=1) >= 2)
+        stages = jnp.concatenate((new_forms, second_final))
         paid = progress[PAID_MILESTONES]
         new_stages = stages & ((paid & self.branch_flags) == 0)
         branch = jnp.sum(self.branch_bonuses*new_stages)
         paid |= jnp.sum(self.branch_flags*stages)
-        built = (after.buildings & ~before.buildings) & self.branch_buildings
-        construction = jnp.sum(self.building_bonuses*(built != 0))
+        construction = jnp.sum(self.building_bonuses*self.new_branch_buildings(before, after))
 
         guardian_battle = permanent_party & self.in_guard_battle(world)
         entered = ~before.in_battle & guardian_battle

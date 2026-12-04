@@ -78,3 +78,27 @@ def test_target_reward_preservation_rejects_invalid_configuration(changes):
         if config.get('objective_enemy', 0) is None:
             config.update(objective_reward_hero_only=False, army_victory_level_objective_only=False)
         NumberGrid(map_config=config)
+
+
+def test_empire_capital_2_rewards_first_and_second_prophetess_once():
+    env = NumberGrid(map_config=load_map('default-capital-2-empire'))
+    initial, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(42))
+    rules = env.boss_reward
+    prophetess = env.progression.ids['prophetess']
+
+    def evolve(before, slot):
+        world = before.replace(in_battle=jnp.bool_(True))
+        after = before.replace(unit_ids=before.unit_ids.at[slot].set(prophetess),
+                               last_promoted=jnp.uint32(1 << slot))
+        return rules.finish(before, world, after, 0., 1, 0, True)
+
+    first, reward = evolve(initial, 0)
+    assert float(reward) == pytest.approx(-.01 + .20 + .90)
+    assert rules.branch_events(initial, first)['capital_prophetess_evolved']
+
+    second, reward = evolve(first, 3)
+    assert float(reward) == pytest.approx(-.01 + .20 + .45)
+    assert not rules.branch_events(first, second)['capital_prophetess_evolved']
+
+    _, reward = evolve(second, 5)
+    assert float(reward) == pytest.approx(-.01 + .20)

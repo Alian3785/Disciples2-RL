@@ -424,6 +424,27 @@ def test_comet_general_view_removes_guardian_panels_even_when_guardian_is_presen
     assert compact_comet_metrics(data, {'campaign_objective': 'capital_guardian'}) == data
 
 
+@pytest.mark.parametrize(('faction', 'forms'), [
+    ('empire', ('prophetess', 'patriarch')),
+    ('elves', ('sundancer', 'sylfid')),
+    ('undead_hordes', ('spectre', 'shadow')),
+    ('mountain_clans', ('ismir_son',)),
+])
+def test_comet_shows_only_the_current_capital_2_faction_branch(faction, forms):
+    from numbergrid_comet_dashboard import (
+        BRANCH_BUILDINGS_CHART, BRANCH_UNIT_CHARTS, comet_view_name, compact_comet_metrics,
+    )
+    from stoix.envs.number_grid import load_map
+
+    metrics = dict.fromkeys((*BRANCH_UNIT_CHARTS.values(), BRANCH_BUILDINGS_CHART), 0.)
+    expected = {BRANCH_UNIT_CHARTS[form] for form in forms} | {BRANCH_BUILDINGS_CHART}
+    old_map = {**load_map('default-capital'), 'faction': faction}
+    new_map = {**load_map('default-capital-2'), 'faction': faction}
+    assert compact_comet_metrics(metrics, old_map) == {}
+    assert compact_comet_metrics(metrics, new_map).keys() == expected
+    assert comet_view_name(new_map) != comet_view_name({**new_map, 'faction': 'legions'})
+
+
 def test_wandb_view_repeats_comet_sections_titles_and_axis(monkeypatch):
     """The saved W&B view shows the Comet sections, metrics and Russian titles over training_steps."""
     ws = pytest.importorskip('wandb_workspaces.workspaces')

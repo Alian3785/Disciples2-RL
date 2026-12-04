@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import pytest
 
 from stoix.envs.number_grid import MAP, REST, NumberGrid, action_names, load_map
+from stoix.envs.number_grid_capital_boss_reward import STEP_COST as CAPITAL_STEP_COST
 from stoix.envs.number_grid_lords import with_starting_party
 from stoix.envs.number_grid_unit_swaps import (
     MAX_PER_TURN, PENALTY, SLOT_FIELDS, UNITS_SWAPPED, swap_pairs, unit_swap_action_names,
@@ -136,6 +137,25 @@ def test_a_big_unit_moves_its_whole_column(current_game):
         assert swap(pair) == ([ids['possessed'], ids['titan'], 0, ids['cultist'], 0, 0],
                               [possessed_hp, titan_hp, 0, cultist_hp, 0, 0])
     assert swap((3, 5))[0] == [0, ids['possessed'], ids['titan'], 0, ids['cultist'], 0]
+
+
+def test_capital_2_keeps_formation_penalties():
+    env = NumberGrid(map_config=load_map('default-capital-2'))
+    initial, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(42))
+    step = compiled_method(env, 'step')
+
+    swapped, timestep = step(initial, jnp.int32(env.unit_swaps.start))
+    assert swapped.unit_swaps_today == 1
+    assert float(timestep.reward) == pytest.approx(-CAPITAL_STEP_COST - PENALTY)
+
+    slot = int(jnp.argmax(env.progression.type_lock_available(swapped)))
+    lock_action = jnp.int32(env.unit_type_lock_start + slot)
+    locked, timestep = step(swapped, lock_action)
+    assert locked.unit_type_locked[slot]
+    assert float(timestep.reward) == pytest.approx(-CAPITAL_STEP_COST - 2 * PENALTY)
+
+    _, timestep = step(locked, lock_action)
+    assert float(timestep.reward) == pytest.approx(-CAPITAL_STEP_COST)
 
 
 def test_default_map_and_manual_game(default_game, human_service):
