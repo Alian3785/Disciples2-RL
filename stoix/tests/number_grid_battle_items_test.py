@@ -524,7 +524,8 @@ CASES = (  # key, enemy side, target, (ally slot, hp) before use
     ('orb_of_flame', 1, 0, None), ('orb_of_vigor', 0, 0, None), ('orb_of_rage', 0, 0, None),
     ('orb_of_healing', 0, 0, (0, 10)), ('orb_of_restoration', 0, 0, (0, 10)), ('orb_of_fear', 1, 1, None),
     ('talisman_of_nightmare', 1, 1, None), ('orb_of_witches', 1, 2, None), ('orb_of_lycanthropy', 1, 1, None),
-    ('orb_of_weakening', 1, 1, None), ('elf_lord_orb', 0, 3, None), ('orb_of_life', 0, 0, (0, 0)))
+    ('orb_of_weakening', 1, 1, None), ('elf_lord_orb', 0, 3, None), ('elf_lord_talisman', 0, 3, None),
+    ('orb_of_life', 0, 0, (0, 0)))
 
 
 @pytest.fixture(scope='module')
@@ -651,8 +652,10 @@ def test_reference_item_effects(effects):
     weak = row['orb_of_weakening']
     assert after.item_weakened[weak, 7] and after.weakened[weak, 7]
     assert after.primary_override[weak, 7] == jnp.rint(env._combat_stats(base)[7, 1]*.67)
-    summon = row['elf_lord_orb']
-    assert after.unit_ids[summon, 3] == ids['g000uu8009'] and after.summon_owner[summon, 3] == 1  # the hero
+    for key in ('elf_lord_orb', 'elf_lord_talisman'):
+        summon = row[key]
+        assert after.unit_ids[summon, 3] == ids['g000uu5008']  # Gtransf: g000aa9112
+        assert after.summon_owner[summon, 3] == 1 and hp[summon, 3] == 195
     life = row['orb_of_life']
     assert hp[life, 0] == 60 and after.battle_items[life].tolist() == [-1, -1]
     # Talismans spend one charge; orbs leave the slot.

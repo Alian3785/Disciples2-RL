@@ -38,7 +38,8 @@ SUMMONS = (('squire', 'Squire', 'g000uu0001', 'Сквайр', 200),
            ('vampire', 'Vampire', 'g000uu0083', 'Вампир', 800),
            ('lich', 'Lich', 'g000uu0084', 'Лич', 800),
            ('elder_vampire', 'Elder Vampire', 'g000uu0175', 'Высший вампир', 1000),
-           ('elf_lord', 'Elf Lord', 'g000uu8009', 'Лесной лорд', 800),
+           # GItem 9012/9112 share attack g000aa9112 in Gtransf.dbf.
+           ('elf_lord', 'Elf Lord', 'g000uu5008', 'Нейтральный лорд эльфов', 800),
            ('goblin', 'Goblin', 'g000uu5017', 'Гоблин', 200),
            ('orc', 'Orc', 'g000uu5013', 'Орк', 600),
            ('lizard_man', 'Lizard Man', 'g000uu5024', 'Человек-ящер', 600))

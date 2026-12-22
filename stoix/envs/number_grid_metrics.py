@@ -125,8 +125,8 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         values['guardian_protected_first_contact'] = first_contact & (new[PROTECTED_ENTRY] > 0)
         values['guardian_voluntary_departures'] = env.boss_reward.preparation.voluntary_departure(
             before, world, action, valid)
+        entered = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
         if env.reserve_guardian_supplies:
-            entered = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
             defensive, health, other = env.boss_reward.preparation.collected_potions(
                 before, world, after, entered, auto_potions_spent)
             values.update(guardian_defensive_potions_collected=defensive,
@@ -147,14 +147,14 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         if env.capital_training.auto_bark:
             values['potions_used'] += jnp.where(world_action, jnp.sum(world.capital_bark), 0)
         if env.boss_reward is not None and env.potion_rules.guardian_automatic:
-            applied = (world.potion_active[:6] & env.potion_rules.guardian_armor_bits[:, None]) != 0
-            starts_guard = world_action & env.boss_reward.in_guard_battle(world) & ~world.summon_battle
-            hero_before = env.progression.heroes[before.unit_ids[:6]]
-            hero_after = env.progression.heroes[after.unit_ids[:6]]
-            health_before = jnp.sum(hero_before * before.potion_doses[:6, 0])
-            health_after = jnp.sum(hero_after * after.potion_doses[:6, 0])
-            values['potions_used'] += starts_guard * jnp.sum(applied)
-            values['potions_used'] += ~after.in_battle * jnp.maximum(health_after-health_before, 0)
+            # Entry preparation and automatic hero doses are separate inventory debits.
+            # The entry snapshot persists across turns, even after an instant defeat.
+            if env.reserve_guardian_supplies:
+                entry_doses = jnp.sum(world.guardian_entry_spent)
+            else:
+                newly_active = world.potion_active[:6] & ~before.potion_active[:6]
+                entry_doses = jnp.sum((newly_active & env.potion_rules.guardian_armor_bits[:, None]) != 0)
+            values['potions_used'] += jnp.where(entered, entry_doses, 0) + jnp.sum(auto_potions_spent)
     if env.map_config.get('campaign_objective') in ('dragon', 'blue_dragon'):
         # Use the map result *before* automatic combat: arrival still counts when
         # the dragon kills the party on its first automatic activation.

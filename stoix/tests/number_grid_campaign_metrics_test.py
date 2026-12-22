@@ -7,7 +7,7 @@ import pytest
 import chex
 
 from numbergrid_campaign import CampaignMetrics
-from stoix.envs.number_grid import BUILD_START, DEFEND, REST, CONTINUE
+from stoix.envs.number_grid import BUILD_START, DEFEND, REST, CONTINUE, NumberGrid, load_map
 from stoix.envs.number_grid_metrics import CAMPAIGN_FIELDS, summarize_campaign, campaign_events
 from stoix.envs.number_grid_potions import POTION_START
 from stoix.tests.number_grid_fixtures import compiled_method, hero_roster_state, enemy_roster_state
@@ -94,6 +94,33 @@ def test_potions_count_successful_doses_not_stale_events(current_game):
     assert counters(ts)['potions_used'] == 0  # empty inventory / full HP
     _, ts = step(healed, jnp.int32(REST))
     assert counters(ts)['potions_used'] == 0
+
+
+def test_capital_2_counts_each_automatic_potion_once():
+    env = NumberGrid(map_config=load_map('default-capital-2'))
+    initial, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(42))
+    index = CAMPAIGN_FIELDS.index('potions_used')
+    none = jnp.zeros_like(initial.potions)
+
+    @jax.jit
+    def used(before, world, after, automatic):
+        events = campaign_events(env, before, world, after, jnp.int32(1), jnp.bool_(True),
+                                 jnp.zeros(4, jnp.int32), auto_potions_spent=automatic)
+        return events[index]
+
+    # A permanent potion can be collected and drunk on the very same step.
+    titan = none.at[env.potion_rules.keys.index('titan')].set(1)
+    assert used(initial, initial, initial, titan) == 1
+
+    doses = dict(invulnerability=2, bark=1, accuracy=1, celerity=1, strength=1)
+    spent = jnp.array([doses.get(key, 0) for key in env.potion_rules.keys], jnp.int32)
+    before = initial.replace(potions=initial.potions + spent)
+    entry = initial.replace(in_battle=jnp.bool_(True), enemy=jnp.int32(env.objective_enemy),
+                            guardian_entry_spent=spent)
+    assert used(before, entry, entry, none) == 6
+    assert used(before, entry, entry.replace(lost=jnp.bool_(True), done=jnp.bool_(True)), none) == 6
+    assert used(entry, entry, entry, none) == 0  # entry snapshot persists during the battle
+    assert used(entry, entry, initial, titan) == 1  # only the automatic dose after combat
 
 
 def test_dragon_arrival_uses_hero_entry_before_automatic_combat(current_game):

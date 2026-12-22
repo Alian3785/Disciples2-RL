@@ -117,7 +117,7 @@ class NumberGridTracking:
                                 'mean over the last 100 completed episodes, including defeats and timeouts'),
             'window_rates': ('victory/defeat/timeout/battle win: whole logging interval; '
                              'dragon reached rate and recent means: last 100 completed episodes'),
-            'potions_used': 'successful doses on the map and in hero battle slots; completed-episode mean',
+            'potions_used': 'manual and automatic doses on the map and in battle, averaged over the last 100 completed episodes',
             'mercenaries_hired': 'successful hires from mercenary camps only; completed-episode mean',
             'trainer_uses': 'successful XP purchases for individual fighters; completed-episode mean',
             'merchant_purchases': 'successful merchant purchases of potions or items (one stock unit each); completed-episode mean',
