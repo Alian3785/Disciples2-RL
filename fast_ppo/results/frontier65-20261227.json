@@ -1,0 +1,363 @@
+{
+  "arena": "frontier",
+  "width": 48,
+  "height": 48,
+  "battles": 65,
+  "max_days": 195,
+  "decision_limit": 5000,
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "arena_signature": "8500efa4d2e3996fc20bcb4d068af5547a085b9213b31e649454c8410c7a978f",
+  "method": "PPO with evolutionary selection of policy parameters between training runs",
+  "timing": "One series, including unsuccessful launches. Steps count agent decisions during PPO rollouts and population search. Control and confirmation episodes are excluded from the step count. Summed run time includes initialization and checks. Wall time includes gaps between launches and is approximate.",
+  "start_utc": "2026-12-27T18:51:13.073662+00:00",
+  "confirmed_utc": "2026-12-27T19:03:39.492528+00:00",
+  "wall_seconds": 746.418866,
+  "wall_steps_per_second": 31731049.78029856,
+  "all_stages": {
+    "steps": 23684654194,
+    "training_seconds": 408.75641339995855,
+    "training_steps_per_second": 57943198.97514396,
+    "summed_run_seconds": 433.23877199999697,
+    "steps_per_summed_run_second": 54668824.04052278
+  },
+  "ppo": {
+    "steps": 14712644086,
+    "training_seconds": 180.63713619995906,
+    "training_steps_per_second": 81448612.37012534,
+    "summed_run_seconds": 200.00134210000033,
+    "steps_per_summed_run_second": 73562726.78732178
+  },
+  "selection": {
+    "steps": 8972010108,
+    "training_seconds": 228.1192771999995,
+    "training_steps_per_second": 39330346.02829269,
+    "summed_run_seconds": 233.23742989999664,
+    "steps_per_summed_run_second": 38467282.51055955
+  },
+  "after_63_percent": {
+    "start_stage": "10",
+    "wall_seconds": 186.509349,
+    "steps": 9646305423,
+    "training_seconds": 146.70537470002455,
+    "training_steps_per_second": 65752910.844093196,
+    "summed_run_seconds": 155.37893829999666,
+    "steps_per_summed_run_second": 62082451.640746005
+  },
+  "final_training": {
+    "initial_greedy": 0.9058837890625,
+    "steps": 62342014,
+    "seconds": 0.25109750000046915,
+    "steps_per_second": 248278115.07435766,
+    "including_controls_steps_per_second": 197785326.41435853,
+    "controls": [
+      {
+        "update": 8,
+        "train": 0.90350341796875,
+        "greedy": 0.905517578125,
+        "n": 8192
+      },
+      {
+        "update": 16,
+        "train": 0.90411376953125,
+        "greedy": 0.90576171875,
+        "n": 8192
+      }
+    ]
+  },
+  "final_holdout": {
+    "seed": 1469373510,
+    "greedy": {
+      "wins": 59263,
+      "episodes": 65536,
+      "clear_rate": 0.9042816162109375,
+      "wilson95": [
+        0.9020053986509992,
+        0.9065104417984186
+      ],
+      "wiped": 2141,
+      "timed_out": 4132,
+      "fights_won": 64.6103515625,
+      "master": 0.9731597900390625,
+      "elite": 0.9120635986328125
+    },
+    "sampled": {
+      "wins": 59193,
+      "episodes": 65536,
+      "clear_rate": 0.9032135009765625,
+      "wilson95": [
+        0.9009261530162669,
+        0.9054535821743677
+      ],
+      "wiped": 2064,
+      "timed_out": 4279,
+      "fights_won": 64.60847473144531,
+      "master": 0.9730224609375,
+      "elite": 0.9116363525390625
+    }
+  },
+  "checkpoint": "runs/frontier65_12/agent.npz",
+  "model_sha256": "95dac1bef82b9410124aa3fa5c861d74266143c265d60f888010d42f4dd4fa5e",
+  "stages": [
+    {
+      "kind": "PPO",
+      "id": "01",
+      "seed": 42,
+      "parents": [],
+      "biased_init": false,
+      "updates": 640,
+      "batch": 1536,
+      "started_at_update_1": "2026-12-27T18:51:13.477739+00:00",
+      "steps": 1977591576,
+      "seconds": 19.726354299978993,
+      "elapsed": 21.551656800002092,
+      "greedy": 0.0,
+      "sampled": 0.0,
+      "steps_per_second": 100251244.90449338
+    },
+    {
+      "kind": "PPO",
+      "id": "02",
+      "seed": 43,
+      "parents": [],
+      "biased_init": false,
+      "updates": 560,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:52:31.990524+00:00",
+      "steps": 1056660817,
+      "seconds": 15.144680600005813,
+      "elapsed": 16.251795200001652,
+      "greedy": 0.0,
+      "sampled": 0.001953125,
+      "steps_per_second": 69771086.29148602
+    },
+    {
+      "kind": "PPO",
+      "id": "03",
+      "seed": 44,
+      "parents": [],
+      "biased_init": false,
+      "updates": 1400,
+      "batch": 1536,
+      "started_at_update_1": "2026-12-27T18:52:57.570490+00:00",
+      "steps": 1807305970,
+      "seconds": 20.852889499987214,
+      "elapsed": 21.74728409999807,
+      "greedy": 0.0,
+      "sampled": 0.0,
+      "steps_per_second": 86669330.40627815
+    },
+    {
+      "kind": "PPO",
+      "id": "04",
+      "seed": 45,
+      "parents": [],
+      "biased_init": true,
+      "updates": 480,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:55:55.719457+00:00",
+      "steps": 988236333,
+      "seconds": 13.68510029999743,
+      "elapsed": 14.880749799998739,
+      "greedy": 0.0,
+      "sampled": 0.0,
+      "steps_per_second": 72212575.08797255
+    },
+    {
+      "kind": "PPO",
+      "id": "05",
+      "seed": 42,
+      "parents": [],
+      "biased_init": true,
+      "updates": 400,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:56:26.934432+00:00",
+      "steps": 777265747,
+      "seconds": 13.516106299983221,
+      "elapsed": 14.916942800002289,
+      "greedy": 0.0,
+      "sampled": 0.0,
+      "steps_per_second": 57506631.69917248
+    },
+    {
+      "kind": "PPO",
+      "id": "06",
+      "seed": 43,
+      "parents": [],
+      "biased_init": true,
+      "updates": 480,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:56:41.678398+00:00",
+      "steps": 951936110,
+      "seconds": 14.21244159998605,
+      "elapsed": 15.426628600002005,
+      "greedy": 0.0,
+      "sampled": 0.00244140625,
+      "steps_per_second": 66979069.24035729
+    },
+    {
+      "kind": "PPO",
+      "id": "07",
+      "seed": 47,
+      "parents": [
+        "02"
+      ],
+      "biased_init": false,
+      "updates": 640,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:57:21.177519+00:00",
+      "steps": 1416192915,
+      "seconds": 19.679805100007798,
+      "elapsed": 22.003797599998506,
+      "greedy": 0.0,
+      "sampled": 0.0162353515625,
+      "steps_per_second": 71961734.77345255
+    },
+    {
+      "kind": "PPO",
+      "id": "08",
+      "seed": 48,
+      "parents": [
+        "07"
+      ],
+      "biased_init": false,
+      "updates": 1000,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T18:57:49.299762+00:00",
+      "steps": 2268180914,
+      "seconds": 32.233284599995386,
+      "elapsed": 35.98998829999982,
+      "greedy": 0.0,
+      "sampled": 0.0008544921875,
+      "steps_per_second": 70367663.18255772
+    },
+    {
+      "kind": "population",
+      "id": "p01",
+      "parents": [
+        "02",
+        "04",
+        "05",
+        "06",
+        "07",
+        "08"
+      ],
+      "seed": 60,
+      "candidates_per_generation": 28,
+      "generations": 160,
+      "episodes_per_mode": 128,
+      "selection_clear_greedy": 0.6416015625,
+      "selection_clear_sampled": 0.1162109375,
+      "steps": 2114121762,
+      "seconds": 107.85911419999684,
+      "elapsed": 108.89601169999878,
+      "steps_per_second": 19600770.669040613
+    },
+    {
+      "kind": "PPO",
+      "id": "10",
+      "seed": 52,
+      "parents": [
+        "p01"
+      ],
+      "biased_init": false,
+      "updates": 360,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T19:00:27.128807+00:00",
+      "steps": 680856627,
+      "seconds": 5.1412621999952535,
+      "elapsed": 6.194978799998353,
+      "greedy": 0.5716552734375,
+      "sampled": 0.63055419921875,
+      "steps_per_second": 132429858.7612646
+    },
+    {
+      "kind": "PPO",
+      "id": "09",
+      "seed": 53,
+      "parents": [],
+      "biased_init": true,
+      "updates": 540,
+      "batch": 1024,
+      "started_at_update_1": "2026-12-27T19:00:33.142506+00:00",
+      "steps": 1147600262,
+      "seconds": 19.732740500014188,
+      "elapsed": 21.150321299999632,
+      "greedy": 0.0,
+      "sampled": 0.0,
+      "steps_per_second": 58157165.85332762
+    },
+    {
+      "kind": "population",
+      "id": "p02",
+      "parents": [
+        "10",
+        "p01"
+      ],
+      "seed": 65,
+      "candidates_per_generation": 24,
+      "generations": 140,
+      "episodes_per_mode": 192,
+      "selection_clear_greedy": 0.9036865234375,
+      "selection_clear_sampled": 0.89990234375,
+      "steps": 2511210869,
+      "seconds": 70.42267110000103,
+      "elapsed": 71.44759469999917,
+      "steps_per_second": 35659125.53123768
+    },
+    {
+      "kind": "PPO",
+      "id": "11",
+      "seed": 67,
+      "parents": [
+        "p02"
+      ],
+      "biased_init": false,
+      "updates": 400,
+      "batch": 2048,
+      "started_at_update_1": "2026-12-27T19:02:17.767234+00:00",
+      "steps": 1578474801,
+      "seconds": 6.461373700007243,
+      "elapsed": 8.566823000001023,
+      "greedy": 0.8303070068359375,
+      "sampled": 0.8752288818359375,
+      "steps_per_second": 244293996.02722722
+    },
+    {
+      "kind": "population",
+      "id": "p03",
+      "parents": [
+        "p02",
+        "11",
+        "10"
+      ],
+      "seed": 68,
+      "candidates_per_generation": 20,
+      "generations": 110,
+      "episodes_per_mode": 512,
+      "selection_clear_greedy": 0.904296875,
+      "selection_clear_sampled": 0.90704345703125,
+      "steps": 4346677477,
+      "seconds": 49.83749190000162,
+      "elapsed": 52.89382349999869,
+      "steps_per_second": 87217018.98084198
+    },
+    {
+      "kind": "PPO",
+      "id": "12",
+      "seed": 101,
+      "parents": [
+        "p03"
+      ],
+      "biased_init": false,
+      "updates": 16,
+      "batch": 2048,
+      "started_at_update_1": "2026-12-27T19:03:38.608606+00:00",
+      "steps": 62342014,
+      "seconds": 0.25109750000046915,
+      "elapsed": 1.3203757999981462,
+      "greedy": 0.9042816162109375,
+      "sampled": 0.9032135009765625,
+      "steps_per_second": 248278115.07435766
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "arena": "frontier",
+  "arena_signature": "8500efa4d2e3996fc20bcb4d068af5547a085b9213b31e649454c8410c7a978f",
+  "gpu": "NVIDIA GeForce GTX 1660 Ti",
+  "method": "Independent CUDA battles at full HP, without PPO or campaign movement. One shared set of seeds per formation. Attack a reachable target, favoring the master, then potential kills, then lower HP. Defend when blocked.",
+  "opponents": {
+    "59": {
+      "id": 59,
+      "cell": [
+        6,
+        8
+      ],
+      "roster": "---/-Q-",
+      "members": [
+        {
+          "slot": 4,
+          "key": "occultmaster",
+          "name": "Мастер оккультист"
+        }
+      ]
+    },
+    "60": {
+      "id": 60,
+      "cell": [
+        44,
+        41
+      ],
+      "roster": "vHv/-h-",
+      "members": [
+        {
+          "slot": 0,
+          "key": "g000uu0038",
+          "name": "Ветеран"
+        },
+        {
+          "slot": 1,
+          "key": "g000uu6015",
+          "name": "Король гномов нейтрал"
+        },
+        {
+          "slot": 2,
+          "key": "g000uu0038",
+          "name": "Ветеран"
+        },
+        {
+          "slot": 4,
+          "key": "g000uu6005",
+          "name": "Маг хугин"
+        }
+      ]
+    }
+  },
+  "parties": {
+    "base": "Duke VI or VII with Bethrezen's Claw between two Infernal Knights. First digit of the result key is the Duke level. Second number is the opponent id.",
+    "4M": "One Modeus in the rear",
+    "4I": "One Incubus in the rear",
+    "5M": "Two Modeus in the rear",
+    "6M": "Three Modeus in the rear",
+    "+2": "Invulnerability on the Duke and central caster. No potions for keys without this suffix."
+  },
+  "trials": 16384,
+  "seed": 12789,
+  "wins": {
+    "6_60": {
+      "4M": 21,
+      "4I": 7521,
+      "5M": 5404,
+      "4M+2": 16040,
+      "4I+2": 16280,
+      "5M+2": 16382,
+      "6M": 13763
+    },
+    "6_59": {
+      "4M": 4092,
+      "4I": 5591,
+      "5M": 16312,
+      "4M+2": 10102,
+      "4I+2": 6344,
+      "5M+2": 16381,
+      "6M": 16384
+    },
+    "7_60": {
+      "4M": 612,
+      "4I": 9352,
+      "5M": 12533,
+      "4M+2": 16283,
+      "4I+2": 16345,
+      "5M+2": 16384,
+      "6M": 16180
+    },
+    "7_59": {
+      "4M": 4812,
+      "4I": 5823,
+      "5M": 16344,
+      "4M+2": 10553,
+      "4I+2": 6504,
+      "5M+2": 16382,
+      "6M": 16384
+    }
+  },
+  "xp_projection": {
+    "assumptions": "All enemies killed in separate packets, all party members alive, both building lines ready by each promotion. No world travel or fight outcome prediction.",
+    "order": "Camps 0..58 in order, second cultist hired after victory 22. Both city guards and garrisons next. Optionally train Duke before the master and fight elite last.",
+    "available_before_elite": 35995,
+    "total": 38625,
+    "companion_thresholds": [
+      1695,
+      4150
+    ],
+    "max_form_at": {
+      "infernal_knight": [
+        36,
+        36
+      ],
+      "modeus": [
+        49,
+        53
+      ]
+    },
+    "duke_at_59": {
+      "level": 6,
+      "xp": 953
+    },
+    "duke_at_63": {
+      "level": 6,
+      "xp": 997
+    },
+    "lesson": {
+      "price": 4,
+      "amount": 1652,
+      "gold": 6608,
+      "result_xp": 2649,
+      "threshold": 2650
+    },
+    "duke_at_64_after_lesson": 7
+  }
+}

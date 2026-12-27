@@ -1,0 +1,605 @@
+{
+  "groups": [
+    {
+      "batch": 512,
+      "stats": {
+        "n": 10,
+        "seeds": [
+          150,
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158,
+          159
+        ],
+        "thresholds": {
+          "80%": {
+            "reached": 10,
+            "total": 10,
+            "median_from_launch": 0.30720784999994066,
+            "median_from_train": 0.08535734999986744
+          },
+          "90%": {
+            "reached": 5,
+            "total": 10,
+            "median_from_launch": 0.29724870000063675,
+            "median_from_train": 0.0827962999992451
+          }
+        },
+        "wins": 578956,
+        "episodes": 655360,
+        "win_rate": 0.883416748046875,
+        "stochastic": 0.8611190795898438,
+        "median_win_rate": 0.87847900390625,
+        "range_win_rate": [
+          0.8088531494140625,
+          0.958099365234375
+        ],
+        "median_launch_to_train": 0.21662675000061427,
+        "median_training": 0.12281364999944344,
+        "median_confirmation": 0.34515770000052726,
+        "median_including_control": 0.12812169999961043,
+        "median_process": 0.48655015000076673,
+        "total_steps": 217468200,
+        "mean_steps": 21746820.0,
+        "steps_per_second": 172914648.538303,
+        "map_per_second": 87025517.42691998
+      },
+      "startup_retries": 0
+    },
+    {
+      "batch": 2048,
+      "stats": {
+        "n": 10,
+        "seeds": [
+          150,
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158,
+          159
+        ],
+        "thresholds": {
+          "80%": {
+            "reached": 10,
+            "total": 10,
+            "median_from_launch": 0.30038320000039676,
+            "median_from_train": 0.0808125999992626
+          },
+          "90%": {
+            "reached": 5,
+            "total": 10,
+            "median_from_launch": 0.29213700000036624,
+            "median_from_train": 0.07433539999874483
+          }
+        },
+        "wins": 589017,
+        "episodes": 655360,
+        "win_rate": 0.8987686157226562,
+        "stochastic": 0.8814544677734375,
+        "median_win_rate": 0.895782470703125,
+        "range_win_rate": [
+          0.8153228759765625,
+          0.9614105224609375
+        ],
+        "median_launch_to_train": 0.21471920000021782,
+        "median_training": 0.13314469999750145,
+        "median_confirmation": 0.3538958500012086,
+        "median_including_control": 0.1382122499999241,
+        "median_process": 0.48870740000074875,
+        "total_steps": 872092319,
+        "mean_steps": 87209231.9,
+        "steps_per_second": 639391761.5927392,
+        "map_per_second": 316194264.3402158
+      },
+      "startup_retries": 1
+    },
+    {
+      "batch": 8192,
+      "stats": {
+        "n": 10,
+        "seeds": [
+          150,
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158,
+          159
+        ],
+        "thresholds": {
+          "80%": {
+            "reached": 10,
+            "total": 10,
+            "median_from_launch": 0.35505710000052204,
+            "median_from_train": 0.1344166500002757
+          },
+          "90%": {
+            "reached": 4,
+            "total": 10,
+            "median_from_launch": 0.3621297500003493,
+            "median_from_train": 0.13985645000047953
+          }
+        },
+        "wins": 583361,
+        "episodes": 655360,
+        "win_rate": 0.8901382446289062,
+        "stochastic": 0.87169189453125,
+        "median_win_rate": 0.8757858276367188,
+        "range_win_rate": [
+          0.8423614501953125,
+          0.962646484375
+        ],
+        "median_launch_to_train": 0.22023540000009234,
+        "median_training": 0.22342699999990145,
+        "median_confirmation": 0.44839205000062066,
+        "median_including_control": 0.2286180000000968,
+        "median_process": 0.588026100001116,
+        "total_steps": 3506598775,
+        "mean_steps": 350659877.5,
+        "steps_per_second": 1566277197.3022282,
+        "map_per_second": 781844312.8134221
+      },
+      "startup_retries": 0
+    },
+    {
+      "batch": 262144,
+      "stats": {
+        "n": 5,
+        "seeds": [
+          150,
+          151,
+          152,
+          153,
+          154
+        ],
+        "thresholds": {
+          "80%": {
+            "reached": 5,
+            "total": 5,
+            "median_from_launch": 3.399036700000579,
+            "median_from_train": 3.137984300001335
+          },
+          "90%": {
+            "reached": 1,
+            "total": 5,
+            "median_from_launch": 2.919055099999241,
+            "median_from_train": 2.676011199999266
+          }
+        },
+        "wins": 287140,
+        "episodes": 327680,
+        "win_rate": 0.87628173828125,
+        "stochastic": 0.8625030517578125,
+        "median_win_rate": 0.8699188232421875,
+        "range_win_rate": [
+          0.8556365966796875,
+          0.9261627197265625
+        ],
+        "median_launch_to_train": 0.2610523999992438,
+        "median_training": 4.5237165999969875,
+        "median_confirmation": 4.894377300000997,
+        "median_including_control": 4.529427900000883,
+        "median_process": 5.030406899999434,
+        "total_steps": 56428708639,
+        "mean_steps": 11285741727.8,
+        "steps_per_second": 2467542562.68382,
+        "map_per_second": 1233016511.648551
+      },
+      "startup_retries": 1
+    }
+  ],
+  "policy_runs": [
+    {
+      "seed": 150,
+      "win": 0.919158935546875,
+      "sampled": 0.9024200439453125,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.4149667999990925,
+      "steps": 89305435,
+      "guards": 3.3333587646484375,
+      "defeated": 5.8932952880859375,
+      "rest": 4.665557861328125,
+      "survivors": 1.931915283203125,
+      "thresholds": {
+        "80%": {
+          "update": 210,
+          "from_launch": 0.33216079999874637,
+          "from_train": 0.09534659999917494,
+          "training_seconds": 0.09335439999813389,
+          "steps": 46355324
+        },
+        "90%": {
+          "update": 294,
+          "from_launch": 0.3660115999991831,
+          "from_train": 0.12919739999961166,
+          "training_seconds": 0.12644329999784532,
+          "steps": 64538570
+        }
+      }
+    },
+    {
+      "seed": 151,
+      "win": 0.8465118408203125,
+      "sampled": 0.8372650146484375,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.3493983999996999,
+      "steps": 87512923,
+      "guards": 6.9555816650390625,
+      "defeated": 5.80316162109375,
+      "rest": 5.0668792724609375,
+      "survivors": 1.9514007568359375,
+      "thresholds": {
+        "80%": {
+          "update": 294,
+          "from_launch": 0.3111687000000529,
+          "from_train": 0.09696070000063628,
+          "training_seconds": 0.09459140000035404,
+          "steps": 62712605
+        },
+        "90%": null
+      }
+    },
+    {
+      "seed": 152,
+      "win": 0.9614105224609375,
+      "sampled": 0.9442291259765625,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.3475569000001997,
+      "steps": 86745338,
+      "guards": 5.22283935546875,
+      "defeated": 5.9560089111328125,
+      "rest": 5.6062164306640625,
+      "survivors": 2.37127685546875,
+      "thresholds": {
+        "80%": {
+          "update": 168,
+          "from_launch": 0.2708681999993132,
+          "from_train": 0.05943029999980354,
+          "training_seconds": 0.05802399999993213,
+          "steps": 36384136
+        },
+        "90%": {
+          "update": 210,
+          "from_launch": 0.2840682000005472,
+          "from_train": 0.07263030000103754,
+          "training_seconds": 0.07086199999866949,
+          "steps": 45331166
+        }
+      }
+    },
+    {
+      "seed": 153,
+      "win": 0.862060546875,
+      "sampled": 0.8326416015625,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.35167700000056357,
+      "steps": 87531933,
+      "guards": 5.6722564697265625,
+      "defeated": 5.8262481689453125,
+      "rest": 4.44012451171875,
+      "survivors": 1.8431396484375,
+      "thresholds": {
+        "80%": {
+          "update": 210,
+          "from_launch": 0.28614460000062536,
+          "from_train": 0.07091419999960635,
+          "training_seconds": 0.06900499999937892,
+          "steps": 44519112
+        },
+        "90%": null
+      }
+    },
+    {
+      "seed": 154,
+      "win": 0.872406005859375,
+      "sampled": 0.842376708984375,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.35113950000049954,
+      "steps": 87810024,
+      "guards": 7.288177490234375,
+      "defeated": 5.8386993408203125,
+      "rest": 5.119964599609375,
+      "survivors": 2.01007080078125,
+      "thresholds": {
+        "80%": {
+          "update": 252,
+          "from_launch": 0.29963780000070983,
+          "from_train": 0.08694289999948523,
+          "training_seconds": 0.08472010000332375,
+          "steps": 53650556
+        },
+        "90%": null
+      }
+    },
+    {
+      "seed": 155,
+      "win": 0.957122802734375,
+      "sampled": 0.938385009765625,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.351998400001321,
+      "steps": 86257504,
+      "guards": 4.9221343994140625,
+      "defeated": 5.950408935546875,
+      "rest": 6.0594482421875,
+      "survivors": 2.372711181640625,
+      "thresholds": {
+        "80%": {
+          "update": 210,
+          "from_launch": 0.2883179000000382,
+          "from_train": 0.07433539999874483,
+          "training_seconds": 0.07258469999942463,
+          "steps": 45126744
+        },
+        "90%": {
+          "update": 210,
+          "from_launch": 0.2883179000000382,
+          "from_train": 0.07433539999874483,
+          "training_seconds": 0.07258469999942463,
+          "steps": 45126744
+        }
+      }
+    },
+    {
+      "seed": 156,
+      "win": 0.8153228759765625,
+      "sampled": 0.8212127685546875,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.3557933000010962,
+      "steps": 87450614,
+      "guards": 4.274261474609375,
+      "defeated": 5.751129150390625,
+      "rest": 5.4301910400390625,
+      "survivors": 1.79541015625,
+      "thresholds": {
+        "80%": {
+          "update": 252,
+          "from_launch": 0.3011286000000837,
+          "from_train": 0.08779820000017935,
+          "training_seconds": 0.0856923999999708,
+          "steps": 53830279
+        },
+        "90%": null
+      }
+    },
+    {
+      "seed": 157,
+      "win": 0.8616790771484375,
+      "sampled": 0.836090087890625,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.4293078999999125,
+      "steps": 87539890,
+      "guards": 7.820526123046875,
+      "defeated": 5.81488037109375,
+      "rest": 5.0976104736328125,
+      "survivors": 1.999725341796875,
+      "thresholds": {
+        "80%": {
+          "update": 336,
+          "from_launch": 0.4023419000004651,
+          "from_train": 0.1114426000003732,
+          "training_seconds": 0.10853969999698165,
+          "steps": 70899126
+        },
+        "90%": null
+      }
+    },
+    {
+      "seed": 158,
+      "win": 0.9493255615234375,
+      "sampled": 0.9311370849609375,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.3564549000002444,
+      "steps": 86820651,
+      "guards": 5.57855224609375,
+      "defeated": 5.9424591064453125,
+      "rest": 5.797454833984375,
+      "survivors": 2.385284423828125,
+      "thresholds": {
+        "80%": {
+          "update": 210,
+          "from_launch": 0.29213700000036624,
+          "from_train": 0.07468229999903997,
+          "training_seconds": 0.07255519999671378,
+          "steps": 45272610
+        },
+        "90%": {
+          "update": 210,
+          "from_launch": 0.29213700000036624,
+          "from_train": 0.07468229999903997,
+          "training_seconds": 0.07255519999671378,
+          "steps": 45272610
+        }
+      }
+    },
+    {
+      "seed": 159,
+      "win": 0.94268798828125,
+      "sampled": 0.9287872314453125,
+      "random": 0.0,
+      "untrained": 0.0,
+      "time": 0.3677951999998186,
+      "steps": 85118007,
+      "guards": 4.783966064453125,
+      "defeated": 5.934783935546875,
+      "rest": 5.8183135986328125,
+      "survivors": 2.246734619140625,
+      "thresholds": {
+        "80%": {
+          "update": 210,
+          "from_launch": 0.30435299999953713,
+          "from_train": 0.07007549999980256,
+          "training_seconds": 0.06836780000048748,
+          "steps": 43695014
+        },
+        "90%": {
+          "update": 210,
+          "from_launch": 0.30435299999953713,
+          "from_train": 0.07007549999980256,
+          "training_seconds": 0.06836780000048748,
+          "steps": 43695014
+        }
+      }
+    }
+  ],
+  "gpu": "NVIDIA GeForce GTX 1660 Ti",
+  "parameters": {
+    "batch": 2048,
+    "updates": 420,
+    "interval": 42,
+    "control": 8192,
+    "holdout": 65536,
+    "rest_hp": 97,
+    "cast_hp": 25,
+    "epochs": 3,
+    "gamma": 0.998,
+    "gae": 1.0,
+    "clip": 0.2,
+    "vf": 0.075,
+    "entropy": 0.05,
+    "final_entropy": 0.003,
+    "grad_clip": 0.5,
+    "lr": 0.018,
+    "final_lr": 0.002,
+    "threads": 32
+  },
+  "curve": [
+    {
+      "update": 42,
+      "time": 0.015731949999462813,
+      "deploy": 0.2296441500002402,
+      "train": 0.019580078125,
+      "control": 0.13309326171875
+    },
+    {
+      "update": 84,
+      "time": 0.031221799999912037,
+      "deploy": 0.24535590000050433,
+      "train": 0.2165678478422619,
+      "control": 0.27017822265625
+    },
+    {
+      "update": 126,
+      "time": 0.045746150000013586,
+      "deploy": 0.26025865000065096,
+      "train": 0.46625511532738095,
+      "control": 0.65880126953125
+    },
+    {
+      "update": 168,
+      "time": 0.05926389999967796,
+      "deploy": 0.2742638999998235,
+      "train": 0.6248139880952381,
+      "control": 0.85032958984375
+    },
+    {
+      "update": 210,
+      "time": 0.07296485000006214,
+      "deploy": 0.28820805000032124,
+      "train": 0.7287202380952381,
+      "control": 0.859130859375
+    },
+    {
+      "update": 252,
+      "time": 0.08661839999967924,
+      "deploy": 0.3014070500003072,
+      "train": 0.7899216424851191,
+      "control": 0.88121337890625
+    },
+    {
+      "update": 294,
+      "time": 0.09903014999963489,
+      "deploy": 0.31520595000074536,
+      "train": 0.8256638299851191,
+      "control": 0.8880615234375
+    },
+    {
+      "update": 336,
+      "time": 0.11185519999980897,
+      "deploy": 0.3274064500001259,
+      "train": 0.8510602678571428,
+      "control": 0.89014892578125
+    },
+    {
+      "update": 378,
+      "time": 0.12439455000003363,
+      "deploy": 0.34006235000015295,
+      "train": 0.8674246651785714,
+      "control": 0.896240234375
+    },
+    {
+      "update": 420,
+      "time": 0.1366571999997177,
+      "deploy": 0.35237715000039316,
+      "train": 0.8775576636904762,
+      "control": 0.89801025390625
+    }
+  ],
+  "replication": {
+    "n": 10,
+    "seeds": [
+      300,
+      301,
+      302,
+      303,
+      304,
+      305,
+      306,
+      307,
+      308,
+      309
+    ],
+    "thresholds": {
+      "80%": {
+        "reached": 10,
+        "total": 10,
+        "median_from_launch": 0.29353059999903053,
+        "median_from_train": 0.07976950000011129
+      },
+      "90%": {
+        "reached": 3,
+        "total": 10,
+        "median_from_launch": 0.2861263000013423,
+        "median_from_train": 0.07370460000129242
+      }
+    },
+    "wins": 568733,
+    "episodes": 655360,
+    "win_rate": 0.8678176879882813,
+    "stochastic": 0.8497177124023437,
+    "median_win_rate": 0.8458328247070312,
+    "range_win_rate": [
+      0.8012847900390625,
+      0.9490203857421875
+    ],
+    "median_launch_to_train": 0.21494704999986425,
+    "median_training": 0.13192875000368076,
+    "median_confirmation": 0.3517084499999328,
+    "median_including_control": 0.1371219499997096,
+    "median_process": 0.4615214500008733,
+    "total_steps": 872662062,
+    "mean_steps": 87266206.2,
+    "steps_per_second": 644137193.9753394,
+    "map_per_second": 322702876.42279816
+  }
+}

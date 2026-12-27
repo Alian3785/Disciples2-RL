@@ -1,0 +1,223 @@
+"""The Legions campaign. Source numbers are the last four digits of GUnits.
+The two neutral versions of a unit can have different powers. Keep both IDs.
+No unit, leader or map is read from the previous training checkpoint.
+"""
+from collections import Counter
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT.parent / "stoix/envs/data"
+_data = json.loads((DATA/"units.json").read_text(encoding="utf-8-sig"))
+GAME = {int(v["game_id"][-4:]): k for k,v in _data.items()}
+assert len(GAME) == len(_data)
+def source(num):
+    return _data[GAME[num]]
+
+# Category 8 is a capital guardian. Subrace 11 includes the non-leader
+# mermaid, triton, kraken and sea serpent, not just WATER_ONLY leaders.
+GUARDS = {n for n in GAME if source(n)["game_data"]["UNIT_CAT"] == "8"}
+WATER = {n for n in GAME if source(n)["game_data"]["SUBRACE"] == "11" or
+         source(n)["game_data"]["WATER_ONLY"] == "T"}
+# Uther, Nidhogg, Asteroth, Bone Lord, Elven Queen, Drega Zul and
+# the quest bosses in Rise of the Elves, including their leader doubles.
+BOSSES = {n+d for n in (6001,6002,6010,6011,6017,6018,6020,6021,
+                        8001,8002,8003,8004,8006,8007,8008,8049,8050) for d in (0,100) if n+d in GAME}
+ELIGIBLE = set(GAME) - GUARDS - WATER - BOSSES
+GUARDIAN_KEY = GAME[3001]
+MERCENARY = 5017
+# Stable codes for the actor, 1..7 are the first seven levels of the Duke.
+# Everything else is allocated by game ID (including all other Legions branches).
+START = (52,53,54,166,62,63,67,64,171,68,66,65,173,172,55,56,167,57,58,59,61,69,
+         5017,60,168,169,170)
+BASES = set(ELIGIBLE) | {3001}
+assert set(START) <= BASES
+KEYS = [GAME[n] for n in (*START,*sorted(BASES-set(START)-{70}))]
+OFFER_NUMBERS = (52,62,55,69,57,MERCENARY)
+OFFERS = (8,12,22,29,25,30)
+PRICES = tuple(int(source(n)["recruit_cost"][1:5]) for n in OFFER_NUMBERS)
+assert PRICES == (50,60,80,300,100,50)
+
+# All 22 squad buildings, including both forks of the demon line. Mage
+# tower, agent guild and global temple services are outside the unit tree.
+BUILDINGS = tuple(v for v in json.loads((DATA/"buildings.json").read_text(
+    encoding="utf-8-sig"))["factions"]["legions"]["buildings"] if v["unit"] and v["branch"] in range(5))
+BY_ORIG = {v["original_id"]:i for i,v in enumerate(BUILDINGS)}
+INDEX = {v["name"]:i for i,v in enumerate(BUILDINGS)}
+REQUIRES = tuple(sum(1<<INDEX[k] for k in v["requires"]) for v in BUILDINGS)
+BLOCKS = tuple(sum(1<<INDEX[k] for k in v["blocks"]) for v in BUILDINGS)
+assert len(BUILDINGS) == 22
+def tree():
+    found=set()
+    todo=list(OFFER_NUMBERS[:5])
+    while todo:
+        n=todo.pop()
+        if n in found:
+            continue
+        found.add(n)
+        for k in source(n)["upgrades"]:
+            v=_data[k]
+            assert v["faction"]=="legions" and v["upgrade_building"] in BY_ORIG
+            assert v["size"]==source(n)["size"]
+            todo.append(int(v["game_id"][-4:]))
+    assert len(found)==26 and {source(n)["name"] for n in found} >= {v["unit"] for v in BUILDINGS}
+    return found
+PLAYABLE = tree() | {MERCENARY,70}
+TERMINAL = {n for n in PLAYABLE if not source(n)["upgrades"]}
+
+class Unit(NamedTuple):
+    key: str
+    name: str
+    level: int
+    hp: int
+    damage: int
+    accuracy: int
+    armor: int
+    initiative: int
+    role: int
+    size: int
+    exp: int
+    threshold: int
+    heal: int
+    revive: int
+    regen: int
+    secondary: int
+    chance: int
+    number: int
+    base: int
+    price: int
+
+PRICETABLE=json.loads((DATA/"training_prices.json").read_text(encoding="utf-8-sig"))
+def stat(num,level,base):
+    v=source(num)
+    growth=v["growth"]
+    def amounts(bound):
+        return max(0,min(level,bound)-v["level"]),max(0,level-max(v["level"],bound))
+    early,late=amounts(growth["threshold"])
+    def value(key,i):
+        return v[key]+growth["early"][i]*early+growth["late"][i]*late
+    def secondary(key,i):
+        return v[key]+growth["secondary_early"][i]*early+growth["secondary_late"][i]*late
+    price=0
+    if num in PLAYABLE:
+        native,bound,initial,a,b=PRICETABLE[v["game_id"].lower()]
+        first,last=amounts(bound)
+        price=initial+first*a+last*b
+    # Power adds 25% of the Duke's level-five base attack once. Heavy
+    # armour is a skill at level four. Both persist through later ranks.
+    return Unit(GAME[num], "Людоед" if num==5015 else ("Дух Фенрира" if num==190 else v["name"]),level,
+        min(9999,value("max_hp",0)),min(300,value("damage",1)+22*(num==70 and level>=5)),
+        min(100,value("accuracy",2)),min(90,value("armor",3)+20*(num==70 and level>=4)),
+        min(150,value("initiative",4)),{"melee":0,"ranged":1,"area":2,"healer":3}[v["role"]],v["size"],
+        v["exp_kill"]+early*growth["kill_early"]+late*growth["kill_late"],
+        v["exp_required"]+early*growth["required_early"]+late*growth["required_late"],
+        v["heal_gold_per_hp"],v["revive_gold"],v["regeneration"],
+        min(300,secondary("secondary_damage",0)),min(100,secondary("secondary_accuracy",1)),
+        num,base,price)
+
+def catalogue():
+    units=[Unit("","—",*([0]*18))]
+    ids={70:1}
+    indices={}
+    def append(n,level):
+        ident=len(units)
+        ids.setdefault(n,ident)
+        units.append(stat(n,level,ids[n]))
+        indices[n,level]=ident
+    for level in range(1,8):
+        append(70,level)
+    for k in KEYS:
+        v=_data[k]
+        append(int(v["game_id"][-4:]),v["level"])
+    for n in sorted(TERMINAL):
+        for level in range(8 if n==70 else source(n)["level"]+1,100):
+            append(n,level)
+    assert max(ids.values())<1024 and len(units)<65535
+    assert all(units[ids[n]].hp<1024 for n in ELIGIBLE)
+    assert all(0<u.price for u in units if u.number in PLAYABLE)
+    return tuple(units),ids,indices
+
+UNITS, NUM, LEVELS = catalogue()
+ID = {GAME[n]:i for n,i in NUM.items()}
+assert tuple(NUM[n] for n in OFFER_NUMBERS)==OFFERS
+assert tuple(UNITS[n].size for n in OFFERS)==(1,1,2,2,2,1)
+NEXT_RANK = tuple(LEVELS.get((v.number,v.level+1),0) for v in UNITS)
+LOWER = tuple(ID.get(_data[v.key]["lower_form"],0) if v.key else 0 for v in UNITS)
+TRAINING_PRICES=tuple(v.price for v in UNITS)
+TRANSITIONS = {NUM[n]:[(1<<BY_ORIG[_data[k]["upgrade_building"]],ID[k])
+                       for k in source(n)["upgrades"]] for n in PLAYABLE if n not in TERMINAL}
+assert len({m for edges in TRANSITIONS.values() for m,_ in edges})==21
+# Each item is a list of compatible occupants. Small melee fighters take
+# the front, small ranged/support the rear, large ones take a whole column.
+# Assign centre, left and right in that order. Never silently drop a fighter.
+def squad(row):
+    if not row or len({source(n)["faction"] for n in row})!=1:
+        raise ValueError(f"Mixed or empty squad {row}")
+    large,front,back=[],[],[]
+    for n in row:
+        v=UNITS[NUM[n]]
+        (large if v.size==2 else front if not v.role else back).append(NUM[n])
+    order=(1,0,2)
+    if len(large)+max(len(front),len(back))>3:
+        raise ValueError(f"Overlapping formation {row}")
+    slots=list(zip(large,order))
+    columns=order[len(large):]
+    slots+=list(zip(front,columns))
+    slots.extend((k,j+3) for k,j in zip(back,columns))
+    assert len(slots)==len(row)
+    return tuple(sorted(slots,key=lambda x:x[1]))
+
+# Armies are arranged by origin. Difficulty and map placement are separate.
+# A leader flag alone does not make a new species. Prefer the standard
+# combatant for both the neutral copies and the elven/Legions duplicates.
+def variant(n):
+    if 5100<=n<=5139: return n-100
+    if 5200<=n<=5380: return n-5200
+    if n==7050: return 50
+    if 8100<=n<8200 or 6100<=n<=6121: return n-100
+    if 105<=n<=107: return n-30
+    return n
+
+VARIANTS = {n:variant(n) for n in ELIGIBLE if n!=variant(n)}
+KINDS = {variant(n) for n in ELIGIBLE}
+assert KINDS<=ELIGIBLE
+EMPIRE_PATROLS = (
+    (23,8),(4,5,20,9,16),(19,24,10,12),(18,21,152),
+    (25,22,17),(14,15,157,150,13,153),
+)
+LEGION_PATROLS = (
+    (52,62),(74,55,71,63),(57,67,171),(70,75,56),
+    (53,58,68,72),(69,76,73),(54,65,66),
+    (59,173,64),(60,77),(61,166,172),(167,168),(169,170),
+)
+CLAN_PATROLS = (
+    (48,49,47,33),(29,43,45),(46,36,26,34),
+    (30,38,161,35),(39,40,44,160,162,28),
+    (41,164,190,31),(32,163,50),(51,165,33,27),(158,159),
+)
+HORDE_PATROLS = (
+    (86,100,78,80),(101,97,81,79),(87,96,85,82),(90,98,78,84),
+    (93,99,103),(102,91,83),(88,92,174),(94,89,175),
+    (95,177,178),(104,179,176),(180,181),
+)
+ELVEN_PATROLS = (
+    (8036,8013,8018,8022,8025),(8009,8015,8019,8027,8033),
+    (8016,8010,8032,8020),(8029,8011,8021),(8014,8012,8023,8034),
+    (8038,8028,8024),(8017,8035,8051),(8030,8039,8052),
+)
+NEUTRALS = (
+    (5001,5002),(5003,6006,6008),(5030,5031),(5017,5018),
+    (5013,5012,5014,8048),(5015,8047),(5024,5025),
+    (5032,5040,8046),(5037,5038),(5039,8045,8005),(5035,5036),
+    (5005,5011,5007,5006,5009),(5004,5010,5008),
+    (5033,6009,6013),(5034,6004,6003),(6005,6015),
+    (6007,8041,8042),(8041,8043,8044),(6012,6016),(5033,6019),
+)
+DRAGON_ROWS = ((5023,),(5020,),(5021,),(5022,),(5019,))
+MASTER_ROW = (6014,)
+ELITE_ROW = (156,3,155,151,154,7)
+CITY_GUARDS = ((1,6),(37,26))
+GARRISONS = ((2,1,11),(38,36,33,27))
+RUIN_ROWS = ((5016,5018),(8037,8026,8031))
+PATROLS = EMPIRE_PATROLS+LEGION_PATROLS+CLAN_PATROLS+HORDE_PATROLS+ELVEN_PATROLS+NEUTRALS
