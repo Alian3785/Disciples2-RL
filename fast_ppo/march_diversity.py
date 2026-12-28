@@ -35,7 +35,8 @@ def finish_score(pair):
 class Archive:
     """Preserve different army and preparation profiles even when one dominates."""
 
-    def __init__(self):
+    def __init__(self, guardian=False):
+        self.guardian = guardian
         self.cells = {}
         self.last_gain = None
         self.high = 0.0
@@ -46,7 +47,7 @@ class Archive:
         for _, w, pair in rated:
             m = pair[0]
             a, n = m["totals"], m["episodes"]
-            if m["fights_won"] < 9:
+            if m["fights_won"] < 9 and not (self.guardian and m["win_rate"]):
                 continue
             two = a["end_two_incubi"] / n >= 0.4
             kind = 2 if two else int(a["end_incubi"] / n >= 0.45)
@@ -57,9 +58,9 @@ class Archive:
             # damage source even before reaching the capital.
             key = kind, supply, int(a["big_hires"]/n>.4), int(a["hire_1"]/n>=1.5)
             value = sum(
-                q["fights_won"] * 0.4
+                (min(18.0,q["fights_won"]) if self.guardian else q["fights_won"]) * 0.4
                 + 8 * q["reached_mizrael"]
-                + 6 * q["cleared_others"]
+                + (0 if self.guardian else 6 * q["cleared_others"])
                 + 24 * q["beat_mizrael"]
                 + 100 * q["win_rate"]
                 + 9 * q["mizrael_damage"] * q["reached_mizrael"] / 900

@@ -46,7 +46,10 @@ def recount_holdout(folder,result):
     w=load_weights(folder,'agent')
     rng=raw['holdout_seed']
     n=gpu['episodes']
-    policy=actor(w)
+    recorded=folder/'actions.npy'
+    policy=np.load(recorded,allow_pickle=False) if recorded.exists() else actor(w)
+    if policy.shape!=(m.STATES,) or policy.dtype!=np.int32 or not policy.flags.c_contiguous:
+        raise ValueError("Invalid recorded action table")
     counts=samples(lib,policy,n,rng)
     totals=counts[:,:len(REF)].sum(axis=0,dtype=np.int64)
     different=[k for k,t in zip(REF,totals) if int(t)!=gpu['totals'][k]]
@@ -61,14 +64,30 @@ def recount_holdout(folder,result):
         stats["win_day_median"]=float(np.median(counts[won,5]+1))
         stats["win_actions_median"]=float(np.median(counts[won,:2].sum(1)))
         stats['win_incubi']=np.bincount(counts[won,REF.index('end_incubi')],minlength=6).tolist()
+        if result["mission"]["objective"] == "mizrael":
+            # Every one of these episodes ends with the guardian battle.
+            prior=counts[won,REF.index("defeated")]-1
+            if (np.any(counts[:,REF.index("mizrael_wins")]!=counts[:,3])
+                or np.any(prior<counts[won,REF.index("mizrael_first_wins")])
+                or np.any(counts[:,REF.index("mizrael_first_wins")] < m.MIN_WINS*counts[:,REF.index("mizrael_episodes")])):
+                raise ValueError("Invalid Mizrael victory accounting")
+            stats["other_wins_before_victory"]={
+                "min":int(prior.min()), "median":float(np.median(prior)),
+                "mean":float(prior.mean()), "max":int(prior.max()),
+                "without_full_clear":int((prior<len(m.SQUADS)-1).sum())}
+            stats["won_with_one_encounter"]=int((counts[won,REF.index("mizrael_fights")]==1).sum())
+            stats["first_contact_in_wins"]={name:float(counts[won,REF.index("mizrael_first_"+name)].mean())
+                for name in ("wins","level","units","incubi","armor","armored_incubi","protected_pair")}
+            stats["win_other_battles_histogram"]=np.bincount(prior,minlength=len(m.SQUADS)).tolist()
     result["holdout"]["greedy_breakdown"]=stats
 
 
 def summarize(folder):
-    clock=read(folder/'clock.json')
+    clock=m.configure_run(folder)
     final=read(folder/'final.json')
     signature=m.signature(train.cuda_source(m))
-    if (signature!=clock["signature"] or signature!=final["arena_signature"]
+    if (m.OBJECTIVE != final.get("objective","clear")
+        or signature!=clock["signature"] or signature!=final["arena_signature"]
         or clock["seed"]!=final["seed"] or final["budget"]!=clock["duration"]):
         raise ValueError("This job does not match the current environment")
     curve=[json.loads(line) for line in (folder/'curve.jsonl').read_text(encoding="utf-8").splitlines()]
@@ -110,11 +129,20 @@ def summarize(folder):
                 if checkpoint.is_file():
                     with np.load(checkpoint,allow_pickle=False) as data:
                         origin=str(data['parent']).removeprefix('seen_')
-            if origin.startswith('challenge_screen_') and screens.get(str(int(origin.split('_')[2])),0)>=10:
-                name='refinements'
+            if origin.startswith('challenge_screen_'):
+                style=screens.get(str(int(origin.split('_')[2])),0)
+                if 10<=style<=13: name='refinements'
+                elif style==14: name='mix'
+                elif style>=15: name='guardian_search'
             section=activities.setdefault(name,dict(when=row['elapsed'],size=0))
             section['size']+=1
     measures={k:rates([r for r in curve if r['phase']==k]) for k in ('ppo','selection','sampling')}
+    openings=[r for r in curve if r['phase']=='opening']
+    if openings:
+        if all('seconds' in r for r in openings):
+            measures['opening']=rates(openings)
+        else:
+            measures['opening']=dict(steps=sum(r['steps'] for r in openings),seconds=None,rate=None)
     steps=sum(r['steps'] for r in measures.values())
     wall=final['before_final_check']
     measures.update(steps=steps,elapsed=wall,actions_per_wall_second=round(steps/wall))
@@ -128,6 +156,10 @@ def summarize(folder):
             # Periodically reported lower bound, separate from GPU activity.
             proposals.append({k:rows[-1][k] for k in ('seed','episodes','steps','generation','style','relative_s')})
     first={}
+    for mode in ("greedy","sampled"):
+        hit=next((x for x in controls if x[mode]["win_rate"]>0),None)
+        first["first_win_"+mode]=None if hit is None else dict(
+            elapsed=hit["elapsed"],generation=hit["generation"],rate=hit[mode]["win_rate"])
     comparison=[read(q) for q in sorted(folder.glob('limits_*.json'))]
     if "extension_seconds" in clock:
         stages["extended"]=clock["extension_seconds"]
@@ -139,7 +171,9 @@ def summarize(folder):
     return dict(run=folder.name, signature=signature, seed=final['seed'], device=final['device'],
         start=final['start_utc'],finish=final['finished_utc'],budget=final['budget'],seconds=final['elapsed'],
         weights_sha256=hashlib.sha256((folder/'agent.npz').read_bytes()).hexdigest(),
-        mission=dict(battles=len(m.SQUADS),days=m.MAX_DAYS,decisions=m.LIMIT,
+        initialization=clock.get("initialization"),
+        profile=clock.get("profile","baseline"),observations=m.OBSERVATIONS,
+        mission=dict(objective=m.OBJECTIVE,battles=len(m.SQUADS),days=m.MAX_DAYS,min_wins=m.MIN_WINS,decisions=m.LIMIT,
                      species=len(m.board.KINDS),buildings=len(m.board.BUILDINGS)),
         initial_seeds=[read(q)['args']['seed'] for q in sorted(folder.glob('initial_*.json'))],
         controls=len(controls),generations=final['generations'],tuning_cycles=final['tuning_cycles'],

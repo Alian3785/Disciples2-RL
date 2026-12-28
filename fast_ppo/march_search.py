@@ -21,7 +21,7 @@ import numpy as np
 
 import march as frontier
 import train
-from cuda_driver import I, U
+from cuda_driver import Cuda, I, U, compile_module
 from march_variation import proposal_generator
 
 STAGES = ("selection", "projected", "search", "adaptive", "refine")
@@ -92,9 +92,32 @@ def compact(m):
     return ret
 
 
-def merit(m):
+def merit(m, profile="baseline"):
     t = m["totals"]
     n = m["episodes"]
+    if frontier.OBJECTIVE == "mizrael":
+        # Before the first success, prefer viable parties over suicidal
+        # first contact. Preparation saturates long before a full sweep.
+        if profile != "baseline":
+            # Use a smooth score up to the admission threshold. A mean well
+            # below the gate must not saturate the survival signal.
+            prepared = (m["fights_won"] + 0.6 * m["upgrades"]
+                        + 0.65 * m["level"] + 1.15 * m["starting_load"]
+                        + 1.4 * t["end_incubi"] / n + 1.1 * m["artifact"]
+                        + 0.6 * t["buy_invulnerability"] / n)
+            reach = (8 * t["mizrael_episodes"] + 3 * t["mizrael_first_incubi"]
+                     + 6 * t["mizrael_first_protected_pair"]) / n
+            return (360*m["win_rate"] + prepared + reach
+                    + 36 * t["mizrael_peak_damage"] / (n*900.0)
+                    - .11 * t["deaths"] / n - .006 * m["nights"])
+        progress = (min(18.0, m["fights_won"]) + 1.1*m["starting_load"]
+                    + 0.55*min(24.0, m["upgrades"]) + 1.1*m["level"]
+                    + 1.8*t["end_incubi"]/n + 0.8*m["artifact"]
+                    + 0.5*min(3.0, t["buy_invulnerability"]/n))
+        impact = t["mizrael_peak_damage"] / (n*900.0)
+        ready = (4*t["mizrael_first_protected_pair"] + 1.5*t["mizrael_first_incubi"])/n
+        return (360*m["win_rate"] + 32*impact + 4*m["reached_mizrael"] + ready
+                + progress - .12*t["deaths"]/n - .006*m["nights"])
     # Rank complete runs by overall clearance, then progress on the remaining encounters.
     return (
         m["fights_won"]
@@ -189,9 +212,17 @@ def widths(stage, level):
     return 640, 21, 5
 
 
-def objective(pair, stage, weight=0.5):
+def objective(pair, stage, weight=0.5, profile="baseline"):
     m0, m1 = pair
     diff = abs(m0["win_rate"] - m1["win_rate"])
+
+    if frontier.OBJECTIVE == "mizrael":
+        # Later stages favour actual wins over preparation. Final comparison
+        # always uses victory probabilities alone.
+        def guardian(m):
+            shaping = merit(m, profile) - 360*m["win_rate"]
+            return 500*m["win_rate"] + (0.04 if stage == 4 else 0.35 if stage == 3 else 1.)*shaping
+        return (1-weight)*guardian(m0) + weight*guardian(m1) - 75*diff
 
     def progress(m):
         q = merit(m)
@@ -217,7 +248,17 @@ def quality(pair):
     return min(q["win_rate"] for q in pair)
 
 
-def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None):
+def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard"):
+    if profile != "baseline" and mission != "mizrael":
+        raise ValueError("This search profile requires --objective mizrael")
+    warm=profile in ("portfolio","scaled","fast")
+    quick=profile=="fast"
+    scaled=profile in ("scaled","fast")
+    if warm and observations!="economy":
+        raise ValueError("The opening portfolio requires --observations economy")
+    frontier.configure_mission(mission, days, limit, min_wins, observations)
+    if mission != "clear" and from_short is not None:
+        raise ValueError("The historic short run required a full clearance")
     if from_short is not None and from_agent is not None:
         raise ValueError("Choose only one checkpoint source")
     parent_weights = None
@@ -251,8 +292,23 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
     if diverse:
         from march_diversity import Archive, finish_score, training_score
 
-        archive = Archive()
+        archive = Archive(guardian=mission=="mizrael")
     starts = (0, 123, 197, 271, 600) if diverse else STARTS
+    # Cold NVRTC builds must never consume the PPO stage or the time
+    # allocated for comparing two training settings.
+    preparation_start = clock()
+    extra = "\n" + Path(__file__).with_suffix(".cu").read_text(encoding="utf-8")
+    machine = Cuda()
+    try:
+        setup = opts("")
+        src = train.cuda_source(frontier)
+        for suffix in ("", extra):
+            compile_module(src + suffix, machine.sm,
+                           [f"-DREST_HP={setup.rest_hp}", f"-DCAST_HP={setup.cast_hp}"])
+    finally:
+        machine.close()
+    preparation = clock() - preparation_start
+    print("GPU preparation", round(preparation,3), "s before training", flush=True)
     start = clock()
     gen_base = cycle_base = 0
     previous = None
@@ -283,7 +339,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
         gen_base=max(q.get("generation",0) for q in carry)
         cycle_base=max(q.get("cycle",0) for q in carry)
     out.mkdir(parents=True, exist_ok=False)
-    print("Legions on GPU", out, "seed", seed, "budget", duration, "s", flush=True)
+    print("Legions on GPU", out, "seed", seed, "budget", duration, "s", "objective", mission, "days/decisions/min wins", days, limit, min_wins, flush=True)
     seed_rng = np.random.default_rng(seed)
     meta = dict(
         start=start,
@@ -291,10 +347,13 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
         duration=duration,
         seed=seed,
         signature=frontier.signature(train.cuda_source(frontier)),
+        objective=mission,
+        initialization="fresh" if from_agent is None and from_short is None else "resume",
+        days=frontier.MAX_DAYS,limit=frontier.LIMIT,min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
         target=0.90,
         stages=dict(zip(STAGES, starts)),
         diverse=diverse,
-        reference_seconds=1800,
+        reference_seconds=1800,preparation_seconds=preparation,
     )
     reserved = 6.00
 
@@ -375,6 +434,16 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             ),
             ("--updates 576 --entropy .021 --final-entropy .0003 --gae .986 --lr .012 --final-lr .002", {}),
         ]
+        if warm:
+            import march_priors
+            # The opening comparison and all PPO updates share the clock.
+            params=[("--updates 240 --entropy .006 --final-entropy .0003 --gae .997 --lr .003 --final-lr .0003",{})
+                    for _ in range(4)]
+            if scaled:
+                rates=(.000018,.000009) if quick else (.000025,.000009,.00005,.000012)
+                schedule="--updates 80 --control 512" if quick else "--updates 112"
+                params=[(f"{schedule} --entropy .00008 --final-entropy .00001 --gae .9995 --gamma .9999 "
+                         f"--lr {lr} --final-lr .000002 --vf .002", {}) for lr in rates]
         for j, (cfg, prior) in enumerate(params):
             if j and elapsed() > min(222, duration * 0.23):
                 break
@@ -383,7 +452,36 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             g = train.Run(p,arena=frontier)
             try:
                 begin(g, prior)
-                if prior:
+                if warm:
+                    generator=np.random.default_rng(nextseed())
+                    random_base=download(g)
+                    choices=[]
+                    draws=(nextseed(),nextseed())
+                    for h in range(32 if quick else 16):
+                        trial_start=elapsed()
+                        params0=(march_priors.focused(generator) if scaled and h%5
+                                 else march_priors.draw(generator))
+                        if quick:
+                            # Stratify the initial actor weights across opening
+                            # budgets to avoid missing sparsely drawn amounts.
+                            params0["reserve"]=5+(h*7+j)%11
+                            scale=(1.5,2.4)[j]
+                        else:
+                            scale=((1.25,1.9,1.5,2.4) if scaled else (.65,.43,.85,.55))[j]
+                        w0=march_priors.propose(random_base,params0,scale=scale)
+                        load(g,w0)
+                        pair=[g.control(a,k) for a,k in zip((1,0),draws)]
+                        score=objective(pair,0,profile=profile)
+                        choices.append((score,w0,params0))
+                        record(dict(phase="opening",actor=j,candidate=h,elapsed=elapsed(),score=score,
+                                    seconds=elapsed()-trial_start,
+                                    params=params0,scale=scale,greedy=compact(pair[0]),sampled=compact(pair[1]),
+                                    steps=sum(v["steps"] for v in pair)))
+                    _,w0,params0=max(choices,key=lambda v:v[0])
+                    load(g,w0)
+                    prior=dict(scale=scale,params=params0)
+                    save(f"initial_{j}_prior",w0)
+                elif prior:
                     feature_bias(g,j)
                 name = f"initial_{j}"
                 save_json(
@@ -398,7 +496,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
                         i, n, p.entropy * (1 - f) + p.final_entropy * f, p.lr * (1 - f) + p.final_lr * f
                     )
                     pair = [g.control(a, nextseed()) for a in (1, 0)]
-                    rank = 0.40 * merit(pair[0]) + 0.60 * merit(pair[1])
+                    rank = 0.40 * merit(pair[0], profile) + 0.60 * merit(pair[1], profile)
                     if rank > best:
                         best = rank
                         save(name + "_best", download(g))
@@ -483,6 +581,8 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
         return int(rng.integers(1 << 31))
 
     def rank_pair(pair, weight=0.5):
+        if mission == "mizrael":
+            return objective(pair, stage, weight, profile)
         if previous is not None or from_agent is not None:
             # Prioritize actual complete campaigns. Earlier shaping could
             # prefer attacking a capital even with many armies left alive.
@@ -674,6 +774,14 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
         initial_pool = [weights(q.stem) for q in sorted(out.glob("initial_*.npz"))]
         if not initial_pool:
             raise RuntimeError("The initial PPO population is empty")
+        if quick and from_agent is None:
+            # Try a lower policy temperature immediately, before the first
+            # population check. Only actor columns change, not the critic.
+            for parent in initial_pool.copy():
+                cold=parent.copy()
+                logits=cold[:,1024:].reshape(frontier.BANKS,32,16)[:,:,:9]
+                logits*=min(2.5,25./max(.01,float(logits.std())))
+                initial_pool.append(cold)
         pool = initial_pool.copy()
         champion = max(pool, key=lambda w: rank_pair(eval_pair(w, 1024)))
         quality_now = report(champion, gen)
@@ -721,6 +829,14 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             if left() < 3.0:
                 pop = 8
             candidates = pool.copy()
+            if scaled:
+                # Vary probabilities without changing argmax, including when
+                # only one action-selection mode can complete the mission.
+                child=champion.copy()
+                actor=child[:,1024:].reshape(frontier.BANKS,32,16)[:,:,:9]
+                gain=float(rng.choice([.83,1.25,1.65,2.25]))
+                actor*=min(gain,25./max(.01,float(actor.std())))
+                candidates.append(child)
             # Optional challengers are only numerical network weights. They
             # must originate from this run, match its signature and compete
             # under the same seeds and costs as every other candidate.
@@ -790,7 +906,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             )
             if stage >= 2 and not any(w is find[1] for w in pool):
                 pool[-1] = find[1]
-            if stage == 4 and gen % 3 == 0 and len(pool) > 1:
+            if mission=="clear" and stage == 4 and gen % 3 == 0 and len(pool) > 1:
                 alternative = max(
                     rated, key=lambda it: it[0] + 55 * (it[2][0]["beat_elite"] + it[2][1]["beat_elite"])
                 )
@@ -816,7 +932,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             if elapsed() > nxt and left() > 2.1:
                 contenders = [champion] + [k for k in pool[:3] if k is not champion]
                 # Compare the leaders on fresh samples to avoid selection by one lucky small batch.
-                comparison_seeds = (key(),key()) if from_agent is not None else None
+                comparison_seeds = (key(),key()) if from_agent is not None or mission=="mizrael" else None
                 ranked = [(rank_pair(eval_pair(k, 8192 if level > 0.75 else 2048, comparison_seeds)), k) for k in contenders]
                 champion = max(ranked, key=lambda x: x[0])[1]
                 quality_now = report(champion, gen)
@@ -849,7 +965,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
                     winners.append(weights(label))
                     break
             if diverse:
-                draws=(key(),key()) if from_agent is not None else None
+                draws=(key(),key()) if from_agent is not None or mission=="mizrael" else None
                 finalists = [(finish_score(eval_pair(w, 16384, draws)), w) for w in winners]
                 top = max(finalists, key=lambda t: t[0])
                 # If full victories never occurred, use progress as a tiebreaker.
@@ -866,6 +982,9 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             start_utc=meta["start_utc"],
             finished_utc=datetime.now(timezone.utc).isoformat(),
             arena_signature=meta["signature"],
+            objective=mission,
+            days=frontier.MAX_DAYS, limit=frontier.LIMIT, min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
+            initialization=meta["initialization"],
             seed=seed,
             device=g.gpu.name,
             stage=STAGES[stage],
@@ -879,9 +998,11 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None)
             sampled=val[1],
         )
         save_json("final.json", result)
+        if mission=="mizrael":
+            # Preserve exact CUDA tie breaking for paired CPU measurements.
+            np.save(out/"actions.npy",g.gpu.download(g.greedy,frontier.STATES,np.int32),allow_pickle=False)
         print("FINAL", round(end, 3), [q["win_rate"] for q in val], flush=True)
 
-    extra = "\n" + Path(__file__).with_suffix(".cu").read_text(encoding="utf-8")
     g = train.Run(p, arena=frontier,extra_cuda=extra)
     try:
         g.start()
@@ -913,6 +1034,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=202612270)
     parser.add_argument("--seconds", type=int, default=3600, help="Total time shared by all search stages.")
+    parser.add_argument("--objective", choices=frontier.OBJECTIVES, default="clear",
+                        help="Win by clearing all squads or defeating Mizrael.")
+    parser.add_argument("--days", type=int, default=360, help="Episode day limit")
+    parser.add_argument("--decisions", type=int, default=9600, help="Combined strategic and tactical action cap")
+    parser.add_argument("--min-wins", type=int, default=0, help="Previous victories needed to open the Imperial gate")
+    parser.add_argument("--observations", choices=("standard","economy"), default="standard")
+    parser.add_argument("--profile", choices=("baseline","preparation","portfolio","scaled","fast"), default="baseline",
+                        help="Population and checkpoint ranking before consistent victories")
     parser.add_argument("--output", type=Path, help="New directory for this run, created on start.")
     parser.add_argument("--from-short",type=Path,help="Continue a stopped 245-day job without resetting the wall budget")
     parser.add_argument("--from-agent",type=Path,help="Start a new time budget from the final agent of this completed run")
@@ -926,9 +1055,9 @@ def main():
     output = args.output or Path(__file__).resolve().parent / "runs" / f"march80_{stamp}"
     if output.exists():
         parser.error(f"Choose a new directory. {output} already exists.")
-    os.environ["NUMBERGRID_COMET_VIEW_SCOPE"] = os.environ.get("COMET_PROJECT_NAME", "")
+    os.environ["NUMBERGRID_COMET_VIEW_SCOPE"] = os.environ.get("COMET_PROJECT_NAME", "march80-"+args.objective)
     run(output.resolve(), args.seed, args.seconds, diverse=args.diverse,from_short=args.from_short,
-        from_agent=args.from_agent)
+        from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,observations=args.observations)
 
 
 if __name__ == "__main__":

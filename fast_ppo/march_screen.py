@@ -82,8 +82,13 @@ def samples(lib,best,n,seed):
 from functools import lru_cache
 
 @lru_cache(maxsize=1)
-def inputs():
+def _inputs(observations):
     return m.features(),m.action_mask()
+
+def inputs():
+    # A single comparison process can load checkpoints with different
+    # encodings of the same state numbers.
+    return _inputs(m.OBSERVATIONS)
 
 def actor(w,base=None,old=None):
     f,legal=inputs()
@@ -103,7 +108,41 @@ def summary(arr):
     fields=('defeated','wins','lost','nights','deaths','forced','duke_levels','end_incubi','mizrael_wins')
     return " ".join(str(round(float(d[k]),3)) for k in fields)+" #60="+str(round(float(z[len(REF)+60]),3))
 
+def guardian_values(x, exploration=False):
+    """Reward preparation early. Rank late mutations by guardian victories."""
+    impact=x[:,REF.index('mizrael_peak_damage')]/900.
+    score=x[:,3]+.025*impact-.00025*x[:,REF.index('deaths')]
+    if exploration:
+        score+=(.003*np.minimum(x[:,2],18)+.002*np.minimum(x[:,REF.index('upgrades')],24)
+                +.01*x[:,REF.index('end_incubi')]+.05*x[:,REF.index('mizrael_first_protected_pair')]
+                +.12*impact+.01*x[:,REF.index('mizrael_episodes')])
+    return score
+
 def value(x,style):
+    if m.OBJECTIVE=="mizrael":
+        v=500*guardian_values(x,style<6 or style==15)
+        if style in (20,21):
+            # Maintain a second population on the far side of the low-level
+            # rush optimum. These are selection scores, not game rewards.
+            v+=(1.3*np.minimum(x[:,2],44)+2.5*np.minimum(x[:,REF.index('upgrades')],22)
+                +9*x[:,REF.index('end_incubi')]+5*x[:,REF.index('end_knights')]
+                +2*x[:,REF.index('duke_levels')]+3*x[:,REF.index('full_formation')]
+                +6*x[:,REF.index('built_9')]+4*x[:,REF.index('built_3')]
+                -1.0*x[:,REF.index('deaths')]+.0007*x[:,REF.index('xp')]
+                -.015*x[:,5]+.15*x[:,REF.index('mizrael_peak_damage')])
+        if style in (17,18,19):
+            v+=(1.1*np.minimum(x[:,2],40)+1.55*np.minimum(x[:,REF.index('upgrades')],22)
+                +7*np.minimum(x[:,REF.index('end_incubi')],3)+3*x[:,REF.index('end_knights')]
+                +1.4*x[:,REF.index('duke_levels')]+2*x[:,REF.index('leadership_5')]
+                +3*x[:,REF.index('end_two_incubi')]-0.6*x[:,REF.index('deaths')])
+        if style==15:
+            # Seek a population that actually completes the upper promotion
+            # tiers before going to the capital. No credit for the sweep.
+            v+=(1.2*np.minimum(x[:,REF.index('upgrades')],22)
+                +4*x[:,REF.index('end_incubi')]+1.5*x[:,REF.index('end_knights')]
+                +1.25*np.minimum(x[:,REF.index('buy_invulnerability')],3)
+                -0.5*x[:,REF.index('deaths')])
+        return float(v.mean())
     v=x.mean(axis=0)
     a=dict(zip(REF,v))
     sites=v[len(REF):]
@@ -160,11 +199,94 @@ def soften(w,limit=4.5):
     head*=np.minimum(1.,limit/np.maximum(np.std(head,axis=(1,2),keepdims=True),.0001))
     return w
 
+def guardian_proposal(rng,base,style):
+    """Correlated actor mutations for overcoming the unprepared rush plateau."""
+    w=base.copy()
+    pick=lambda seq:seq[int(rng.integers(len(seq)))]
+    u=rng.random
+    keep=lambda:pick([.025,.075,.22,.52])
+    # Jointly vary early recruitment and the buildings needed to spend XP.
+    if u()<.54:
+        army=pick([(0,0,1,1,1),(0,1,1,0,1),(1,0,1,1,0),(1,0,0,1,1),(2,0,1,1,1)])
+        boost(w,5,[(15+j,{a:12.}) for j,a in enumerate(army)],keep())
+        boost(w,9,[(0,{1:10.,2:rng.uniform(8.7,11.4),0:6.,5:9. if army[0]==2 else -1.}),
+                   (22,{pick([2,3,3,3]):19.}),(19,{2:4.}),(20,{2:3.})],keep())
+    # Compare routes through early, middle and outer groups versus
+    # settlements and supply trips. The capital always remains a legal goal.
+    if u()<.64:
+        e=pick([19,19,20])
+        boost(w,1,[(1,{0:11.,1:9.,2:7.,3:5.,4:3.,5:rng.uniform(4.,12.),6:13.,7:-2.,8:1.}),
+                   (17,{7:rng.uniform(4.,15.),8:rng.uniform(2.,11.)}),
+                   (18,{7:rng.uniform(7.,19.)}),(e,{7:rng.uniform(10.,21.),8:rng.uniform(6.,20.)}),
+                   (pick([10,11,12,20]),{8:rng.uniform(1.,13.)})],keep())
+        boost(w,11,[(3,{0:9.}),(9,{0:rng.uniform(1.,10.)}),
+                    (pick([10,14,15]),{1:rng.uniform(8.,18.)}),
+                    (12,{1:rng.uniform(0.,14.)})],keep())
+        boost(w,2,[(2,{0:rng.uniform(3.,16.),5:rng.uniform(6.,17.),6:4.,7:5.})],keep())
+    if u()<.62:
+        boost(w,3,[(3,{0:7.,1:3.,2:3.,3:3.,6:-3.,8:-3.}),
+                   (19,{4:14.,5:11.}),(21,{5:11.,7:14.}),(22,{7:17.}),
+                   (25,{6:28.}),(17,{1:5.,2:6.,3:7.}),(18,{2:7.,3:9.,4:11.})],keep())
+        boost(w,7,[(7,{1:13.,2:10.,3:7.,4:5.})],keep())
+        boost(w,6,[(18,{0:12.,1:9.})],keep())
+        boost(w,4,[(15+j,{j:10.}) for j in range(6)]+[(29,{3:7.,4:6.,5:5.})],keep())
+    if u()<.33:
+        boost(w,0,[(0,{0:10.}),(17,{8:rng.uniform(3.,13.)}),
+                   (18,{8:14.}),(19,{8:17.})],keep())
+    if u()<.35:
+        boost(w,12,[(j+15,{j:12.}) for j in range(6)]+[(27,{6:-8.,7:-8.,8:-8.})],keep())
+    return w
+
 def mutation(rng,base,library,style):
     w=base.copy()
     pick=lambda seq:seq[int(rng.integers(len(seq)))]
     u=rng.random()
-    if style==9 and u<.56:
+    if m.OBJECTIVE=="mizrael" and style in (20,21) and u<.26:
+        if u<.075:
+            boost(w,9,[(0,{1:10.,2:rng.uniform(8.5,12.),0:6.}),
+                       (22,{3:22.}),(19,{2:4.}),(20,{2:3.})],.03)
+        elif u<.16:
+            boost(w,1,[(1,{0:11.,1:9.,2:7.,3:5.,4:3.,5:rng.uniform(0.,13.),6:13.,7:-6.}),
+                       (17,{7:rng.uniform(5.,17.)}),(18,{7:rng.uniform(10.,19.)}),
+                       (19,{7:rng.uniform(8.,20.)}),(20,{7:rng.uniform(6.,19.)})],.04)
+            boost(w,11,[(3,{0:11.}),(15,{1:18.}),(14,{1:7.})],.12)
+        elif u<.22:
+            w=guardian_proposal(rng,base,style)
+        else:
+            boost(w,3,[(21,{5:17.,7:16.}),(19,{4:12.,5:9.}),(25,{6:17.})],.65)
+        return w
+    if m.OBJECTIVE=="mizrael" and style in (18,19) and u<(.64 if style==18 else .25):
+        return guardian_proposal(rng, base, style)
+    if m.OBJECTIVE=="mizrael" and style in (15,16,17,19) and u<.53:
+        # Correlate candidate changes in the upgrade, travel and shopping
+        # policies. Only live, freshly trained actors supply weights.
+        g=rng.uniform(6.,22.)
+        damp=pick([.12,.32,.6,.85])
+        option=int(rng.integers(8))
+        if option in (0,1,2):
+            branch=pick([2,3,3])
+            boost(w,9,[(0,{1:g,2:g*rng.uniform(.85,1.3),0:g*.65}),
+                       (19,{2:g*.5}),(20,{2:g*.65}),(22,{branch:g*1.35})],damp)
+            if option:
+                party=pick([(0,0,1,1,1),(0,1,1,0,1),(0,1,1,1,0),(2,0,1,1,1),(1,0,0,1,1)])
+                boost(w,5,[(15+j,{a:g}) for j,a in enumerate(party)],damp)
+        elif option in (3,4):
+            boost(w,1,[(1,{0:g,1:.82*g,2:.66*g,3:.44*g,4:.23*g,5:g*.9,6:g*1.12,8:g*.35}),
+                       (17,{7:1.13*g}),(18,{7:g*rng.uniform(.4,1.3)}),
+                       (pick([19,19,20]),{7:g*rng.uniform(.5,1.7),8:g*rng.uniform(.2,1.4)})],damp)
+            boost(w,11,[(3,{0:g}),(pick([10,14,15]),{1:g*rng.uniform(1.,2.)}),
+                        (9,{0:g*.7}),(12,{1:g*rng.uniform(0.,1.4)})],damp)
+        elif option==5:
+            boost(w,3,[(21,{5:g,7:g*1.2}),(22,{7:g*1.6}),(19,{4:g}),(25,{6:g*1.4})],damp)
+            boost(w,7,[(7,{1:g,2:g*.78,3:g*.54,4:g*.44})],damp)
+        elif option==6:
+            boost(w,2,[(2,{0:g,5:g*rng.uniform(.2,1.9),6:g*.5,7:g*.8})],damp)
+            boost(w,1,[(pick([19,20,21,11,10]),{8:g*rng.uniform(.2,1.4)})],1.)
+        else:
+            boost(w,3,[(3,{6:-g}),(25,{6:g*2.7})],damp)
+            boost(w,6,[(18,{0:g,1:g*.8})],damp)
+            boost(w,4,[(15+j,{j:g}) for j in range(6)]+[(29,{3:g*.6,4:g*.5,5:g*.4})],damp)
+    elif style==9 and u<.56:
         # Explore a lesson for the leader before entering the outer ring.
         # The same operation may choose a shop, revival or a regular fight
         # instead. Training costs gold and repeated visits cost time.
@@ -264,6 +386,7 @@ def mutation(rng,base,library,style):
 def screen(run,seconds,seed,style,parent):
     t0=time.monotonic()
     rng=np.random.default_rng(seed)
+    meta=m.configure_run(run)
     lib=binary()
     if parent.startswith('seen_'):
         with np.load(run/(parent+'.npz')) as file:
@@ -281,7 +404,6 @@ def screen(run,seconds,seed,style,parent):
     calls=steps=sent=0
     history=run/f"screen_{seed}.jsonl"
     deadline=time.time()+seconds
-    meta=json.loads((run/'clock.json').read_text())
     from datetime import datetime
     deadline=min(deadline,datetime.fromisoformat(meta['start_utc']).timestamp()+meta['duration']-20)
     g=0
@@ -296,7 +418,7 @@ def screen(run,seconds,seed,style,parent):
                 cycle.append((alt,actions))
         ranked=[]
         for c in cycle:
-            n=128 if style in (6,7,8,9) else 40
+            n=128 if style in (6,7,8,9,16) else 40
             sample=samples(lib,c[1],n,key)
             calls+=n;steps+=int(sample[:,:2].sum())
             ranked.append((value(sample,style),c,sample))
@@ -308,7 +430,7 @@ def screen(run,seconds,seed,style,parent):
             if len(scores)>=5:break
         scores=[it[1] for it in scores]
         if g%5==0 or ranked[0][2][:,3].sum()>0 and g%2==0:
-            reps=1024 if style in (6,7,8,9) else 320
+            reps=1024 if style in (6,7,8,9,16) else 320
             s=samples(lib,scores[0][1],reps,int(rng.integers(1<<31)))
             calls+=reps;steps+=int(s[:,:2].sum())
             val=value(s,style)
@@ -322,8 +444,10 @@ def screen(run,seconds,seed,style,parent):
                     last=out,actor(out)
                     library.append(out)
                     # Compare lower-entropy offspring while leaving the critic intact.
-                    out[:,1024:].reshape(m.BANKS,32,16)[:,:,:9]*=float(rng.choice([1.5,2.25,4.0]))
-                    push(run,soften(out,20.),seed,sent,json.dumps(note))
+                    sharpen=m.OBJECTIVE=="mizrael" and style==16
+                    scale=rng.choice([30.,90.,180.] if sharpen else [1.5,2.25,4.0])
+                    out[:,1024:].reshape(m.BANKS,32,16)[:,:,:9]*=float(scale)
+                    push(run,soften(out,512. if sharpen else 20.),seed,sent,json.dumps(note))
                     sent+=1
                 best=max(best,val)
         g+=1

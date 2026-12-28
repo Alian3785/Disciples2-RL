@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import time
 import numpy as np
-from march_screen import m, actor, inputs, binary, read, samples, push, soften, summary, REF
+from march_screen import m, actor, inputs, binary, read, samples, push, soften, summary, REF, guardian_values
 
 PROFILE=r"""
 API void visits(const int *best,int n,u32 seed,int *cnt) {
@@ -33,10 +33,11 @@ API void visits(const int *best,int n,u32 seed,int *cnt) {
 def refine(run,seconds,seed,parent,focus):
     t0=time.time()
     rng=np.random.default_rng(seed)
+    meta=m.configure_run(run)
     lib=binary(PROFILE)
     lib.visits.argtypes=[C.c_void_p,C.c_int,C.c_uint,C.c_void_p]
     lib.visits.restype=None
-    meta=json.loads((run/'clock.json').read_text())
+    # The CPU rollout uses the same objective as the GPU.
     stop=min(t0+seconds,datetime.fromisoformat(meta['start_utc']).timestamp()+meta['duration']-19)
     def key():
         return int(rng.integers(1<<31))
@@ -79,6 +80,8 @@ def refine(run,seconds,seed,parent,focus):
             prob*=np.where(late,4.,1.)
         return present,prob/prob.sum(),visits[0]
     def outcome(x):
+        if m.OBJECTIVE=="mizrael":
+            return guardian_values(x, focus=="early")
         if focus=='early':
             return (x[:,3]+.006*x[:,2]+.08*(x[:,2]>=55)+.05*x[:,REF.index('other_clear')]
                     +.025*x[:,REF.index('mizrael_wins')]-.0008*x[:,REF.index('deaths')])

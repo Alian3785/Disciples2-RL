@@ -17,6 +17,7 @@ from replay80 import cached, ROOT, RUN
 SITE = ROOT / "march-site" / "dist"
 RESULTS = ROOT / "results"
 FOLDER = ROOT / "runs" / RUN
+REFERENCE = None
 
 
 def unpack(v, bits, count=6):
@@ -110,6 +111,10 @@ def account(events, choices):
     counters = Counter()
     distance = board.geography()["distance"]
     target = None
+    promotions = 0
+    active_foe = -1
+    peak = 0
+    guardian = arena.OBJECTIVE == "mizrael"
     for j, (s, a, amount, t) in enumerate(choices):
         delta = Counter()
         if (arena.NAV <= s < arena.EQUIP or arena.COPY <= s < arena.CAPITAL
@@ -135,8 +140,11 @@ def account(events, choices):
             elif kind == 7:
                 delta["night"] -= 4
             elif kind == 8:
-                delta["level"] += 56
+                promotions += 1
+                if not guardian or (active_foe != board.MIZRAEL and promotions <= 24):
+                    delta["level"] += 56
             elif kind == 9:
+                active_foe = actor
                 hurt = (s >> 8) & 3
                 if hurt >= 2:
                     delta["injury"] -= 128 if hurt == 3 else 64
@@ -145,10 +153,21 @@ def account(events, choices):
             elif kind == 15:
                 delta["distance"] -= 5*(1+int(distance[target,e[4]])-int(distance[target,old[4]]))
             elif kind == 16:
+                if guardian and actor == board.MIZRAEL and result <= 0:
+                    hp = board.UNITS[board.ID[board.GUARDIAN_KEY]].hp
+                    damage = hp - old[16][2][0]
+                    delta["damage"] += 256*max(0, damage-peak)//hp
+                    peak = max(peak,damage)
                 if result == 1:
-                    delta["victory"] += 256
-                    if e[7] == len(board.ENEMIES):
-                        delta["clear"] += 1024
+                    if guardian:
+                        if actor == board.MIZRAEL:
+                            delta["guardian"] += 1536
+                        elif e[7] <= 24:
+                            delta["victory"] += 96 if e[7] <= 16 else 32
+                    else:
+                        delta["victory"] += 256
+                        if e[7] == len(board.ENEMIES):
+                            delta["clear"] += 1024
                 elif result == 0:
                     delta["retreat"] -= 128
                 else:
@@ -165,7 +184,12 @@ def account(events, choices):
 
 def episode_summary(events, stats):
     order = [e[1] for e in events if e[0] == 16 and e[2] == 1]
-    if sorted(order) != list(range(len(board.ENEMIES))):
+    if arena.OBJECTIVE == "mizrael":
+        if (not order or order[-1] != board.MIZRAEL or len(set(order)) != len(order)
+            or len(order) != stats["defeated"] or stats["mizrael_wins"] != 1
+            or events[-2][:3] != [16,board.MIZRAEL,1] or events[-1][0:2] != [17,1]):
+            raise ValueError("The route must end immediately on the guardian victory")
+    elif sorted(order) != list(range(len(board.ENEMIES))):
         raise ValueError("Missing or repeated victory")
     starts = [i for i,e in enumerate(events) if e[0] == 9 and e[1] == board.MIZRAEL]
     start = starts[-1]
@@ -204,15 +228,37 @@ def episode_summary(events, stats):
                 raise ValueError(f"Bad combat potion at {t}")
     return dict(attempts=starts,damage=damage, skipped=skipped, attacks=attacks, rounds=rounds, start=start, end=last)
 
+def reference_controls(folder, duration):
+    """Same map, earlier objective. Retain the common boss metric, not its clear rate."""
+    if folder is None:
+        return None
+    samples = []
+    with (folder / "curve.jsonl").open(encoding="utf-8") as lines:
+        for line in lines:
+            point = json.loads(line)
+            if point.get("phase") != "control" or point["elapsed"] > duration:
+                continue
+            row = [round(point["elapsed"], 3)]
+            for mode in ("greedy", "sampled"):
+                row.extend(round(point[mode][k], 7) for k in ("beat_mizrael", "reached_mizrael", "mizrael_entry", "mizrael_damage"))
+            samples.append(row)
+    if not samples:
+        raise ValueError(f"No reference measurements under {folder}")
+    return dict(name=folder.name, samples=samples)
+
+
 def training(report):
-    curve = []
+    curve, contact = [], []
     for line in (FOLDER/"curve.jsonl").read_text(encoding="utf-8").splitlines():
         p = json.loads(line)
         if p["phase"] != "control":
             continue
+        control_size = p["greedy"]["episodes"]
         def rates(variant):
             return [round(p[variant][k], 7) for k in ("win_rate","beat_mizrael","reached_mizrael","cleared_others","fights_won","loss_rate","upgrades","combat_potions","deaths","hires","nights")]
         curve.append([round(p["elapsed"],3), *rates("greedy"), *rates("sampled")])
+        contact.append([round(p[v][k], 4) for v in ("greedy", "sampled")
+                        for k in ("mizrael_entry", "mizrael_damage")])
     if len(curve) != report["controls"]:
         raise ValueError("Missing controls")
     fields = ("episodes","wins","win_rate","beat_mizrael","reached_mizrael","cleared_others",
@@ -222,6 +268,11 @@ def training(report):
     for k in ("first_win","first80","first90"):
         if report[k]: stages[k] = report[k]["elapsed"]
     return dict(curve=curve, final=final, stages=stages, metrics=report["metrics"], device=report["device"],
+                objective=report["mission"].get("objective","clear"), duration=report["budget"],
+                mission=report["mission"], contact=contact, controlEpisodes=control_size,
+                reference=reference_controls(REFERENCE, report["budget"]),
+                initialization=report.get("initialization"),firstGreedy=report.get("first_win_greedy"),
+                firstSampled=report.get("first_win_sampled"), windows=report.get("windows",[]),
                 count=report["generations"], seed=report["seed"], trials=len(report["initial_seeds"]),
                 interventions=report["proposals"], diagnostics=report["holdout"], factorial=report.get("final_limits"),
                 limits=[{k:v for k,v in c.items() if k!='sha256'} for c in report.get("comparison",[])])
@@ -230,7 +281,7 @@ def training(report):
 def collect(index,mode="greedy"):
     raw = cached(FOLDER,mode,index)
     if not raw["stats"]["wins"]:
-        raise ValueError("Select an episode that actually cleared the entire map")
+        raise ValueError("Select an episode that completed the mission")
     events, choices, states = decode(raw)
     breakdown = account(events,choices)
     boss = episode_summary(events, raw["stats"])
@@ -289,13 +340,23 @@ def portable():
         html = html.replace(f.name,uri)
     if '<script src="' in html or '<link rel="stylesheet"' in html:
         raise RuntimeError("The offline file still depends on external files")
-    (RESULTS/"march80-replay.html").write_text(html, encoding="utf-8")
+    name="mizrael-replay.html" if arena.OBJECTIVE=="mizrael" else "march80-replay.html"
+    (RESULTS/name).write_text(html, encoding="utf-8")
 
 
 if __name__ == "__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("index",type=int,help="zero-based holdout index")
     cli.add_argument("--mode",choices=("greedy","sampled"),default="greedy")
-    collect(**vars(cli.parse_args()))
+    cli.add_argument("--run",type=Path,default=FOLDER,help="Local campaign directory")
+    cli.add_argument("--reference",type=Path,help="Previous clear-map run for matching boss metrics")
+    args=cli.parse_args()
+    FOLDER=args.run.resolve()
+    RUN=FOLDER.name
+    REFERENCE=args.reference
+    arena.configure_run(FOLDER)
+    if arena.OBJECTIVE=="mizrael":
+        SITE=ROOT/"mizrael-site"/"dist"
+    collect(args.index,args.mode)
     if (SITE/"app.js").is_file():
         portable()

@@ -5,11 +5,11 @@ import json
 import time
 from datetime import datetime
 import numpy as np
-from march_screen import actor, binary, read, samples, push, summary, REF
+from march_screen import actor, binary, read, samples, push, summary, REF, m, guardian_values
 
 def mix(run,seed,seconds):
     start=time.time()
-    clock=json.loads((run/'clock.json').read_text())
+    clock=m.configure_run(run)
     stop=min(start+seconds,datetime.fromisoformat(clock['start_utc']).timestamp()+clock['duration']-23)
     rng=np.random.default_rng(seed)
     lib=binary()
@@ -26,19 +26,17 @@ def mix(run,seed,seconds):
         for logfile in run.glob('screen_*.jsonl'):
             code=int(logfile.stem.split('_')[-1])
             if code==seed:continue
-            entries=logfile.read_text().splitlines()
-            for j in range(len(entries)-1,max(-1,len(entries)-4),-1):
-                file=run/f'seen_challenge_screen_{code:06d}_{j:05d}.npz'
-                if file.exists():
-                    if paths.get(code)!=file:
-                        with np.load(file,allow_pickle=False) as z:models[code]=z["weights"]
-                        paths[code]=file
-                    break
+            file=max(run.glob(f"seen_challenge_screen_{code:06d}_*.npz"),default=None)
+            if file is not None and paths.get(code)!=file:
+                with np.load(file,allow_pickle=False) as z:models[code]=z["weights"]
+                paths[code]=file
     def measure(w,n,k):
         nonlocal steps,total
         x=samples(lib,actor(w),n,k)
         total+=len(x)
         steps+=int(x[:,:2].sum())
+        if m.OBJECTIVE=="mizrael":
+            return guardian_values(x),x
         score=(x[:,3]+.002*x[:,2]+.01*x[:,REF.index('mizrael_wins')]
                +.04*x[:,REF.index('other_clear')]-.0003*x[:,REF.index('deaths')])
         return score,x

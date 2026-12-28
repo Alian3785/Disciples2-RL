@@ -38,7 +38,10 @@ def metrics(counts, n, elapsed=None, arena=game):
     a = {key:int(x) for key,x in zip(COUNTERS + arena.EXTRA_COUNTERS, counts, strict=True)}
     steps = a["map"]+a["battle"]
     goal=len(arena.SQUADS)
-    if not (goal*a["wins"] <= a["defeated"] <= (goal-1)*n+a["wins"]
+    # The guardian can be the first battle. Without a win at most the
+    # other encounters can be completed in either mission.
+    minimum = 1 if getattr(arena, "OBJECTIVE", "clear") == "mizrael" else goal
+    if not (minimum*a["wins"] <= a["defeated"] <= (goal-1)*n+a["wins"]
             and a["wins"]+a["lost"]<=n
             and n<=a["map"]<=n*arena.MAX_MAP_STEPS and a["battle"]<=n*arena.MAX_BATTLE_STEPS):
         raise RuntimeError(f"Invalid training counters {n} {a}")

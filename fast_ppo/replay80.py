@@ -48,6 +48,7 @@ def read_run(run):
     sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     if sha != report["weights_sha256"] or meta["holdout_seed"] != report["holdout"]["seed"]:
         raise ValueError("This checkpoint is not the final one in the run report.")
+    arena.configure_run(run)
     src = train.cuda_source(arena)
     if arena.signature(src) != meta["arena_signature"] or report["signature"] != meta["arena_signature"]:
         raise ValueError("The simulation does not match the recorded run.")

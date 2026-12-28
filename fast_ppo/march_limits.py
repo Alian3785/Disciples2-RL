@@ -23,12 +23,14 @@ def summarize(x):
 
 
 def compare(run,parent,n,seed):
-    short=build(245,6200)
-    long=build(360,9600)
+    m.configure_run(run)
     policy=actor(read(run,parent))
     def batch(lib):
         return samples(lib,policy,n,seed)
-    x,y=batch(short),batch(long)
+    # Each call uploads the mission into the shared DLL. Finish the first
+    # rollout before loading the settings for the second one.
+    x=batch(build(245,6200))
+    y=batch(build(360,9600))
     d=y[:,3]-x[:,3]
     delta=float(d.mean())
     width=float(1.96*d.std(ddof=1)/math.sqrt(n))
@@ -47,6 +49,7 @@ def compare(run,parent,n,seed):
 
 def factorial(run,n,seed):
     """Separate the two effects with common draws and the frozen final policy."""
+    m.configure_run(run)
     checkpoint=run/"agent.npz"
     meta=json.loads((run/"final.json").read_text(encoding="utf-8"))
     if n<2 or seed==meta["holdout_seed"]:
@@ -65,7 +68,7 @@ def factorial(run,n,seed):
             raise ValueError("Wrong length of GPU policy")
         check.update(source="cuda",different_argmax_rows=int((policy!=gpu).sum()))
         policy=gpu
-        base=samples(build(360,9600),policy,len(counters),meta["holdout_seed"])
+        base=samples(build(meta.get("days",360),meta.get("limit",9600)),policy,len(counters),meta["holdout_seed"])
         if not np.array_equal(base[:,:len(REF)],counters):
             raise ValueError("The CPU comparisons disagree with the recorded GPU episodes")
         check.update(episodes=len(counters),counters=len(REF))
@@ -113,15 +116,111 @@ def factorial(run,n,seed):
     (run/'horizon_final.json').write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print(json.dumps(result),flush=True)
 
+def sweep(run, n, seed):
+    """Measure the gate and the deadline with frozen weights and paired random streams."""
+    import train
+    settings=m.configure_run(run)
+    meta=json.loads((run/"final.json").read_text(encoding="utf-8"))
+    sig=m.signature(train.cuda_source(m))
+    if (m.OBJECTIVE!="mizrael" or not m.MIN_WINS or n<2 or seed==meta["holdout_seed"]
+            or sig!=settings["signature"] or sig!=meta["arena_signature"]):
+        raise ValueError("Use a matching gated run, n >= 2 and a fresh evaluation seed")
+    weights=run/"agent.npz"
+    policy=actor(read(run,"agent"))
+    table=run/"actions.npy"
+    if table.exists():
+        saved=np.load(table,allow_pickle=False)
+        if saved.shape!=policy.shape or saved.dtype!=np.int32 or not saved.flags.c_contiguous:
+            raise ValueError("Malformed action table")
+        policy=saved
+    if np.any((policy<0)|(policy>=9)) or not m.action_mask()[np.arange(m.STATES),policy].all():
+        raise ValueError("Illegal action in policy table")
+    days,limit,gate=m.MAX_DAYS,m.LIMIT,m.MIN_WINS
+    horizons=sorted(set((210,225,230,235,240,245,250,255,260,265,270,275,280,285,290,295,300,305,310,320,330,360,days)))
+    gates=sorted(set((20,24,26,28,29,30,31,32,33,34,35,36,37,38,40,44,48,gate)))
+    result=dict(run=run.name,episodes=n,seed=seed,mode="greedy",limit=limit,
+                original_gate=gate,original_days=days,weights_sha256=hashlib.sha256(weights.read_bytes()).hexdigest(),
+                horizons=horizons,gates=gates,rows=[])
+    # In the guardian task the limit is not an input, and only terminates
+    # play. A victory on day d also wins with any later deadline. Check
+    # the projection against a complete rollout at the regular budget.
+    reference=samples(binary(),policy,n,seed)[:,3].copy()
+    try:
+        for threshold in gates:
+            m.configure_mission("mizrael",max(horizons),limit,threshold,m.OBSERVATIONS)
+            data=samples(binary(),policy,n,seed)
+            reached=data[:,REF.index("mizrael_episodes")]>0
+            won=data[:,3]==1
+            if (np.any(won & ~reached) or np.any(data[:,REF.index("mizrael_first_wins")][reached]<threshold)
+                    or not np.array_equal(data[:,3],data[:,REF.index("mizrael_wins")])):
+                raise ValueError("Win or gate mismatch")
+            win=won[:,None] & (data[:,5,None]<np.array(horizons))
+            if threshold==gate and not np.array_equal(win[:,horizons.index(days)],reference):
+                raise ValueError("The shorter time budget changed an early decision")
+            result["rows"].append(dict(threshold=threshold,reached=int(reached.sum()),
+                wins=win.sum(0).tolist(),gained=(win & (reference==0)[:,None]).sum(0).tolist(),
+                lost=(~win & (reference==1)[:,None]).sum(0).tolist()))
+    finally:
+        m.configure_mission("mizrael",days,limit,gate,m.OBSERVATIONS)
+    path=run/f"gates_{seed}.json"
+    path.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    print(path,flush=True)
+
+
+def confirm(run, n, seed):
+    """Check milestone and final policies on one new, paired GPU sample."""
+    import train
+    from march_search import load, opts
+    settings=m.configure_run(run)
+    meta=json.loads((run/"final.json").read_text(encoding="utf-8"))
+    signature=m.signature(train.cuda_source(m))
+    if (signature!=settings["signature"] or signature!=meta["arena_signature"]
+            or not 2**31<=seed<2**32 or seed==meta['holdout_seed'] or n<=0 or n%2048):
+        raise ValueError("Use matching weights, a new high-bit seed and a multiple of 2048 episodes")
+    out=dict(run=run.name,n=n,seed=seed,signature=signature,policies={})
+    extra="\n"+Path(__file__).with_name("march_search.cu").read_text(encoding="utf-8")
+    gpu=train.Run(opts("--control 2048"),arena=m,extra_cuda=extra)
+    try:
+        # Keep individual dispatches short on Windows. The action sampler
+        # and the random battles both use the absolute episode index.
+        for stem in ("first80","first90","agent"):
+            path=run/(stem+".npz")
+            if not path.is_file() and stem!="agent": continue
+            w=read(run,stem)
+            if w.shape!=(m.BANKS,1536) or w.dtype!=np.float32 or not np.isfinite(w).all():
+                raise ValueError("Invalid checkpoint")
+            load(gpu,w)
+            result={"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+            for label,mode in (("greedy",1),("sampled",0)):
+                totals=[gpu.control(mode,seed,first=i)["totals"] for i in range(0,n,2048)]
+                result[label]={name:sum(int(d[name]) for d in totals)
+                               for name in ("wins","mizrael_episodes","mizrael_wins","lost","decision_limit")}
+            out["policies"][stem]=result
+            print(run.name,stem,*[round(100*result[label]['wins']/n,3)
+                  for label in ("greedy","sampled")],flush=True)
+    finally:
+        gpu.close()
+    (run/f"confirmation_{seed}.json").write_text(json.dumps(out,indent=2)+"\n",encoding="utf-8")
+
+
 if __name__=="__main__":
     cli=argparse.ArgumentParser()
     cli.add_argument("run",type=Path)
     cli.add_argument("parent")
     cli.add_argument("n",type=int)
     cli.add_argument("seed",type=int)
-    cli.add_argument("--factorial",action="store_true",help="Compare all four limit pairs with saved final weights")
+    switches=cli.add_mutually_exclusive_group()
+    switches.add_argument("--sweep",action="store_true",help="Paired comparison of admission thresholds and days")
+    switches.add_argument("--factorial",action="store_true",help="Compare all four limit pairs with saved final weights")
+    switches.add_argument("--confirm",action="store_true",help="Re-score milestone and final weights on the GPU")
     args=cli.parse_args()
-    if args.factorial:
+    if args.confirm:
+        if args.parent!="agent": cli.error("Use agent to confirm the final and milestone checkpoints")
+        confirm(args.run,args.n,args.seed)
+    elif args.sweep:
+        if args.parent!="agent": cli.error("The gate sweep uses agent.npz")
+        sweep(args.run,args.n,args.seed)
+    elif args.factorial:
         if args.parent!="agent": cli.error("The factorial comparison uses agent.npz")
         factorial(args.run,args.n,args.seed)
     else:

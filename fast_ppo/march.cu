@@ -16,6 +16,11 @@ D int nearest(int pos,int region_id,u32 available) {
     return start+first(available);
 }
 
+// The gate can be locked in the guardian mission. Check voluntary targeting
+// and direct contact alike. Cities and all field squads remain unchanged.
+D bool imperial_open(const Episode &ep) {
+    return ep.victories>=MIZRAEL_MIN_WINS;
+}
 // Direct attacks on city and Imperial gates require a living Duke.
 // The elite is always attackable, even by a single inexperienced unit.
 D int movement_mask(const Party &p,const Episode &ep,int mask,int bearing) {
@@ -26,7 +31,7 @@ D int movement_mask(const Party &p,const Episode &ep,int mask,int bearing) {
         int d=rotate_action[bearing*8+i];
         if(!(codes&bit(d))) continue;
         int gate=zone_at[ep.pos+delta[d]];
-        if(ep.remaining.has(gate)?!p.alive():(gate>=RUIN_FIRST && gate<MIZRAEL)) mask&=~bit(i);
+        if(ep.remaining.has(gate)?(!p.alive() || (gate==MIZRAEL && !imperial_open(ep))):(gate>=RUIN_FIRST && gate<MIZRAEL)) mask&=~bit(i);
     }
     return mask;
 }
@@ -36,11 +41,22 @@ D int enter_tile(const Party &p,Episode &ep,int dest,int &mp) {
     bool contact=ep.remaining.has(zone);
     if(zone>=RUIN_FIRST && zone<MIZRAEL && !contact) return -1;
     if(contact && zone>=CITY_FIRST && !p.alive()) return -1;
+    if(contact && zone==MIZRAEL && !imperial_open(ep)) return -1;
     if(!contact || (site_at[dest]!=zone && zone_at[ep.pos]!=zone)) {
         ep.pos=dest;
         mp=max(0,mp-p.price_mp());
     }
     return contact?zone:-1;
+}
+
+// Visible party strength, independent of how many patrols remain.
+D int experienced_allies(const Party &p, int first_slot=0) {
+    int count=0;
+    #pragma unroll
+    for(int i=0;i<6;i++) {
+        if(i>=first_slot && i!=p.leader && p.life(i) && unit_level[p.id(i)]>=4) ++count;
+    }
+    return count;
 }
 
 D int special_mask(const Party &p,const Episode &ep) {
@@ -68,14 +84,25 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
     for(int j=0;j<5;j++) if(ep.remaining.section(j)) options|=bit(j);
     if(p.bags&3) options|=32;
     if(p.bags&4) options|=64;
-    bool imperial=p.alive() && (ep.remaining.has(MIZRAEL));
+    bool imperial=p.alive() && imperial_open(ep) && (ep.remaining.has(MIZRAEL));
     if(ep.pos!=HOME || imperial) options|=128;
     int landmarks=landmark_mask(p,ep);
     if(landmarks) options|=256;
     // The party can be at home with no money and only guarded cities left.
     if(!options) return -1;
     int flags=(p.vacant()>0)+2*(p.occupied()!=p.live() && !potion_count(p,4))+
-              4*(p.veterans()>=5)+8*(p.level()>=5);
+              4*(MIZRAEL_ONLY ? experienced_allies(p)>=2 : p.veterans()>=5)
+              +8*(MIZRAEL_MIN_WINS ? imperial_open(ep) : p.level()>=(MIZRAEL_ONLY?6:5));
+    if(ECONOMY_VIEW) {
+        // Visible budget bands, the Duke's XP and the merchant's armour stock.
+        // Keep the entire goal mask: these are observations, not orders.
+        bool can_study=p.level()<3 && p.exp(p.leader)+1<unit_threshold[p.id(p.leader)];
+        bool stocked=stock_left(p,1)>0 && potion_count(p,5)<2;
+        bool funded=(!trainer_access[ep.pos] && p.gold>=1300 && can_study)
+                 || (!shop_access[ep.pos] && p.level()>=3 && p.gold>=2100 && stocked);
+        flags=(p.vacant()>0)+2*(p.occupied()!=p.live() && available(p,4)<=0)
+              +4*funded+8*imperial_open(ep);
+    }
     int a=choice<learn>(agent,r,ep,GOAL_ID+options+512*flags,-1);
     ++ep.m[M_goals];
     int target;
@@ -89,7 +116,8 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
             if(ep.capped()) return -1;
             int bits=(p.vacant()>0)+2*(p.occupied()!=p.live())+4*(p.veterans()>=5)
                      +8*(p.level()>=6)+16*(potion_count(p,5)>=2)+32*p.claw()
-                     +64*(ep.victories*5>=4*(BATTLES-1))+128*(ep.victories==BATTLES-1);
+                     +64*(MIZRAEL_ONLY ? experienced_allies(p)>=3 : ep.victories*5>=4*(BATTLES-1))
+                     +128*(MIZRAEL_ONLY ? experienced_allies(p,3)>=2 : ep.victories==BATTLES-1);
             hostile=choice<learn>(agent,r,ep,CAPITAL_ID+bits,-1)==1;
         }
         target=hostile?MIZRAEL:GATE_GOAL;
@@ -99,6 +127,12 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
         if(ep.capped()) return -1;
         bool occupied_gate=(ep.m[M_guard0] && !ep.owned(0)) || (ep.m[M_guard1] && !ep.owned(1));
         int progress=ep.owned(0)+2*ep.owned(1)+4*occupied_gate+8*(p.veterans()>=5);
+        if(ECONOMY_VIEW) {
+            progress=(p.level()>=3 && p.gold>=2100)
+                +2*(stock_left(p,1)>0 && potion_count(p,5)<2)
+                +4*(p.level()<3 && p.exp(p.leader)+1<unit_threshold[p.id(p.leader)])
+                +8*imperial_open(ep);
+        }
         int j=choice<learn>(agent,r,ep,LANDMARK_ID+landmarks+512*progress,-1);
         if(j==0) target=SHOP_GOAL;
         else if(j<=2) target=CITY_FIRST+j-1;
@@ -152,7 +186,7 @@ D void victory(int site,int g,Episode &ep,Party &p) {
         ++ep.m[M_early+region(g)];
         if(g>=DRAGONS) ++ep.m[M_dragon_wins+g-DRAGONS];
     }
-    ep.clear=ep.remaining.size()==0;
+    ep.clear=MIZRAEL_ONLY ? g==MIZRAEL : ep.remaining.size()==0;
 }
 
 template<bool learn>
@@ -247,7 +281,7 @@ D Episode play(Agent &agent,Random &r
                     new_day=true;
                     continue;
                 }
-                hurt=ep.nights+ep.remaining.size()<DAYS?p.wounded():0;
+                hurt=(MIZRAEL_ONLY || ep.nights+ep.remaining.size()<DAYS)?p.wounded():0;
                 int live=p.live();
                 depleted=(live!=p.occupied()) ? 1+int(!p.alive() || __popc(live)<=2) : 0;
             }
@@ -264,9 +298,17 @@ D Episode play(Agent &agent,Random &r
                 // Keep action 0 and all legal directions. Only exchange the
                 // two relative slots when a safer path is available.
                 int alt=(view>>7)&7;
-                if(!depleted || (imminent && nearby==target) || !(mask&bit(alt))) alt=0;
+                if((!ECONOMY_VIEW && !depleted) || (imminent && nearby==target) || !(mask&bit(alt))) alt=0;
                 if(alt && (mask&bit(alt)) && !(mask&2)) mask^=bit(alt)|2;
                 int s=mask+256*hurt+1024*imminent+(alt?2048*depleted:0);
+                if(ECONOMY_VIEW) {
+                    // Show the alternative bearing to full parties, too.
+                    // At home encode gold in place of the wound severity.
+                    // Bit zero is redundant only when the straight move is legal.
+                    s=mask+256*hurt+1024*imminent+(alt?2048:0);
+                    if(at==HOME && p.level()<3 && (mask&1))
+                        s=4096+(mask>>1)+128*min(15,p.gold/1000);
+                }
                 int a=choice<learn>(agent,r,ep,s,-1);
                 if(a==8) {
                     ++ep.rests;
@@ -362,13 +404,30 @@ D Episode play(Agent &agent,Random &r
             }
             bool buffed=p.elixirs!=0;
             ep.m[M_buffed_fights]+=buffed;
+            int previous_peak=ep.m[M_mizrael_peak_damage];
             int result=battle<learn>(g,p,agent,r,ep);
+            if(learn && MIZRAEL_ONLY && g==MIZRAEL && result<=0) {
+                // Credit only new damage records. Retreating and repeating an
+                // identical fight cannot keep generating this shaping reward.
+                int gain=ep.m[M_mizrael_peak_damage]-previous_peak;
+                agent.reward(256*gain/unit_hp[U_MIZRAEL]);
+            }
             if(result>0) {
                 victory(site,g,ep,p);
                 fought.toggle(site);
                 ep.m[M_elite_ready_wins]+=ready;
                 ep.m[M_buffed_wins]+=buffed;
-                if(learn) agent.reward(256+1024*ep.clear+56*(ep.m[M_upgrades]-before));
+                if(learn) {
+                    int promoted=ep.m[M_upgrades]-before;
+                    if(!MIZRAEL_ONLY) agent.reward(256+1024*ep.clear+56*promoted);
+                    else if(ep.clear) agent.reward(1536);
+                    else {
+                        // Bounded early preparation. No reward for sweeping
+                        // late patrols. Rewards are stored in signed Q8 on 12 bits.
+                        int bonus=ep.victories<=16 ? 96 : (ep.victories<=24 ? 32 : 0);
+                        agent.reward(bonus+56*max(0,min(promoted,24-before)));
+                    }
+                }
             } else if(result==-1) {
                 ep.lost=1;
                 ep.m[M_last_loss]=g+1;

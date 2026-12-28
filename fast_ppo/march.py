@@ -7,6 +7,27 @@ from expedition import M_COST, C_COST, OPTIONS, PATHS
 import march_map as board
 
 NAME = "march"
+OBJECTIVE = "clear"
+OBJECTIVES = ("clear", "mizrael")
+
+
+def set_objective(name):
+    """Select one mission per process, before compiling either backend."""
+    if name not in OBJECTIVES:
+        raise ValueError(f"Unknown march objective: {name}")
+    global OBJECTIVE
+    OBJECTIVE = name
+
+
+def configure_run(folder):
+    """Use the same victory condition for CPU proposals and GPU rollouts."""
+    import json
+    settings = json.loads((folder/"clock.json").read_text(encoding="utf-8"))
+    configure_mission(settings.get("objective", "clear"), settings.get("days", 360),
+                      settings.get("limit", 9600), settings.get("min_wins", 0),
+                      settings.get("observations","standard"))
+    return settings
+
 SOURCE = "march.cu"
 HEADERS = ("march_party.cuh","march_battle.cuh")
 SQUADS = board.SQUADS
@@ -14,6 +35,28 @@ SQUADS = board.SQUADS
 MAX_DAYS = 360
 LIMIT = 9600
 MAX_MAP_STEPS = MAX_BATTLE_STEPS = LIMIT
+MIN_WINS = 0
+OBSERVATIONS = "standard"
+
+
+def configure_mission(objective, days=360, limit=9600, min_wins=0, observations="standard"):
+    """Set one immutable set of mission parameters before building either backend."""
+    if not (1 <= days <= 4095 and 32 <= limit <= 32768):
+        raise ValueError("Days must be in [1,4095], decisions in [32,32768]")
+    if not 0 <= min_wins < len(SQUADS) or (objective != "mizrael" and min_wins):
+        raise ValueError("A win threshold is only supported for the Mizrael mission (0..79)")
+    global MAX_DAYS, LIMIT, MAX_MAP_STEPS, MAX_BATTLE_STEPS, MIN_WINS, OBSERVATIONS
+    if observations not in ("standard","economy") or (observations=="economy" and objective!="mizrael"):
+        raise ValueError("Economy observations require a guardian mission")
+    if observations != OBSERVATIONS:
+        OBSERVATIONS=observations
+        inputs.cache_clear()
+        _static_buffers.cache_clear()
+    set_objective(objective)
+    MAX_DAYS = days
+    LIMIT = MAX_MAP_STEPS = MAX_BATTLE_STEPS = limit
+    MIN_WINS = min_wins
+
 PATH_BYTES = 4
 COMBAT_HEAD = 0
 COMBAT_OUTPUTS = 9
@@ -80,17 +123,20 @@ def extra_metrics(a,n):
     losses=("loss_start","loss_middle","loss_heavy","loss_outer","loss_boss","loss_master",
             "loss_elite","loss_city","loss_mizrael")
     purchases=[a["buy_"+k] for k in board.WARES]
+    required = a["wins"] if OBJECTIVE == "clear" else 0
+    if OBJECTIVE == "mizrael" and a["wins"] != a["mizrael_wins"]:
+        raise RuntimeError("The Mizrael mission must finish exactly on his defeat")
     if not (a["defeated"]==sum(a[k] for k in defeated_by_kind)
             and a["lost"]==sum(a[k] for k in losses)
-            and all(a["wins"]<=a[f"city{i}"]<=a[f"guard{i}"]<=n for i in range(2))
-            and a["wins"]<=a["master_wins"]<=min(n,a["master_fights"])
-            and a["wins"]<=a["elite_wins"]<=min(n,a["elite_fights"])
+            and all(required<=a[f"city{i}"]<=a[f"guard{i}"]<=n for i in range(2))
+            and required<=a["master_wins"]<=min(n,a["master_fights"])
+            and required<=a["elite_wins"]<=min(n,a["elite_fights"])
             and a["wins"]<=a["mizrael_wins"]<=a["mizrael_half"]<=a["mizrael_episodes"]<=min(n,a["mizrael_fights"])
-            and a["wins"]<=a["other_clear"]<=n
+            and required<=a["other_clear"]<=n
             and a["mizrael_last"]<=min(a["other_clear"],a["mizrael_episodes"])
             and a["loss_mizrael"]+a["mizrael_wins"]<=a["mizrael_episodes"]
             and a["mizrael_retreats"]+a["loss_mizrael"]+a["mizrael_wins"]<=a["mizrael_fights"]
-            and a["mizrael_first_wins"]<=a["mizrael_episodes"]*(len(SQUADS)-1)
+            and MIN_WINS*a["mizrael_episodes"]<=a["mizrael_first_wins"]<=a["mizrael_episodes"]*(len(SQUADS)-1)
             and a["mizrael_first_damage"]<=a["mizrael_peak_damage"]<=board.UNITS[board.ID[board.GUARDIAN_KEY]].hp*a["mizrael_episodes"]
             and a["mizrael_first_armored_incubi"]<=min(a["mizrael_first_incubi"],a["mizrael_first_armor"])
             and a["wins_two_incubi"]<=min(a["wins"],a["end_two_incubi"])
@@ -112,7 +158,7 @@ def extra_metrics(a,n):
             and a["city_hires"]<=a["hires"] and a["city_revives"]<=a["temple_revive"]
             and a["deaths"]-a["temple_revive"]-a["potion_life"]==n+a["hires"]-a["survivors"]
             and a["ruin_income"]==sum(a[f"ruin{i}"]*q[0] for i,q in enumerate(board.RELICS))
-            and all(a["wins"]<=a[f"ruin{i}"]<=n for i in range(2))
+            and all(required<=a[f"ruin{i}"]<=n for i in range(2))
             and a["hire_5"]<=n and a["merc_wins"]<=a["hire_5"]
             and a["initial_load"]<=3*n and a["initial_recruits"]<=a["hires"]
             and a["houses"]==sum(a[f"built_{i}"] for i in range(len(board.BUILDINGS)))
@@ -185,6 +231,19 @@ def inputs():
     f[:,25]=1.-f[:,24]
     f[:,26]=(severity>0)&(contact==1)
     f[:,27]=(severity==0)
+    if OBSERVATIONS=="economy":
+        # At our own gate the primary compass direction is legal. The low
+        # seven bits hold the other directions, the next four encode gold.
+        # The capital observation is used while the Duke is below level III.
+        home=q>=4096
+        m[home]=257+2*(q[home]&127)
+        f[home,8:]=0
+        bits(f,8,m,8)
+        f[:,8:16]*=.25
+        f[home,23]=1.
+        cash=(q[home]-4096)//128
+        f[home,28]=cash/15.
+        f[home,30]=1.-cash/15.
     for start,end,phase in ((GOAL,LANDMARK,1),(LANDMARK,FIELD,2)):
         f,q,m=rows(start,end,phase)
         m[:]=np.maximum(q&511,1)
@@ -242,7 +301,8 @@ def inputs():
     bits(f,8,m,8)
     f[:,16]=q>=128
     # Destination 7 opens this menu only when both capitals are reachable.
-    # Flags encode the condition of our army, inventory and clearance milestones.
+    # In the guardian mission the last two flags describe experienced allies,
+    # otherwise they encode two clearance milestones.
     f,q,m=rows(CAPITAL,NAV,3)
     m[:]=3
     bits(f,8,q,8)
@@ -319,8 +379,17 @@ def unit_arrays():
         table("next_type"+str(j),(row[j][1] for row in pairs))
     return out
 
-@lru_cache(maxsize=1)
+# The two rollout constraints and the gate are shared read-only by all
+# episodes in a launch. Changing one setting must not force a new JIT build.
 def buffers():
+    base = _static_buffers()
+    if not MIN_WINS:
+        return base
+    return dict(base, mission_settings=np.array([MIN_WINS, MAX_DAYS, LIMIT], np.uint32))
+
+
+@lru_cache(maxsize=1)
+def _static_buffers():
     geo=board.geography()
     return dict(legal=inputs()[1],site_at=geo["site"],zone_at=geo["zone"],
                 pickups=geo["bags"],field=geo["field"],ranks=geo["ranks"],
@@ -354,6 +423,13 @@ def tables():
                GATE_GOAL=board.GOAL_COUNT-4,SHOP_GOAL=board.GOAL_COUNT-3,TRAINER_GOAL=board.GOAL_COUNT-2,
                MERC_GOAL=board.GOAL_COUNT-1, COUNTER_N=len(EXTRA_COUNTERS),
                START_INVENTORY=pack(board.INITIAL,4),START_STOCK=pack(board.STOCK,4))
+    const["MIZRAEL_ONLY"] = int(OBJECTIVE == "mizrael")
+    const["ECONOMY_VIEW"] = int(OBSERVATIONS=="economy")
+    if MIN_WINS:
+        const.pop("DAYS")
+        const.pop("TRAJECTORY")
+    else:
+        const["MIZRAEL_MIN_WINS"] = 0
     const.update({"S_"+n.upper():element(n) for n in SOURCES})
     const["U_OCCULTMASTER"]=board.ID["occultmaster"]
     const["U_SMALL_IMP"]=board.NUM[5034]
@@ -364,6 +440,9 @@ def tables():
     for name,arr in buffers().items():
         typ={1:"unsigned char",2:"unsigned short",4:"unsigned int"}[arr.itemsize]
         out.append(f'extern "C" {{ __device__ {typ} {name}[{arr.size}]; }}\n')
+    if MIN_WINS:
+        for index,key in enumerate(("MIZRAEL_MIN_WINS","DAYS","TRAJECTORY")):
+            out.append(f"#define {key} (int(mission_settings[{index}]))\n")
     def lut(name,values,typ="int"):
         items=",".join(str(int(v))+("ull" if typ=="unsigned long long" else "") for v in values)
         out.append(f"__device__ __constant__ {typ} {name}[]={{"+items+"};\n")
