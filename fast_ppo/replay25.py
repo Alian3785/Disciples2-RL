@@ -308,7 +308,7 @@ class Campaign:
                         targets=([j for j,h in enumerate(self.hp) if h] if ranged
                                  else reachable(i,self.hp,3))
 
-                        def priority(j):
+                        def priority(j, strength=strength, ranged=ranged):
                             eff=self.hp[j]+self.hp[j]*armor(j)//100
                             bonus=2000 if j==3 else 0
                             return 10000+bonus+eff if eff<=strength else (bonus if ranged else 0)-eff

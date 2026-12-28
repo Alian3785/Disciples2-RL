@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from time import perf_counter as clock
 
@@ -568,6 +569,9 @@ def run(out, seed, duration, *, diverse=False):
                     bi = int(rng.choice([0, 1, 2, 3, 4, 6, 7, 9, 11, 12]))
                     alt[bi] = orig[bi]
                     candidates.append(alt)
+            propose_child = partial(
+                propose, level=level, health=quality_now["greedy"], support=support
+            )
             while len(candidates) < pop:
                 if diverse:
                     child = archive.propose(
@@ -576,11 +580,11 @@ def run(out, seed, duration, *, diverse=False):
                         champion,
                         level,
                         elapsed(),
-                        lambda parents: propose(parents, level, quality_now["greedy"], support),
+                        propose_child,
                     )
                     candidates.append(child)
                 else:
-                    candidates.append(propose(pool, level, quality_now["greedy"], support))
+                    candidates.append(propose_child(pool))
             tick = clock()
             rated = []
             # Common random numbers for comparisons only, resampled every generation.

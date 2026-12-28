@@ -248,15 +248,21 @@ def reference_controls(folder, duration):
 
 
 def training(report):
+    curve_fields = (
+        "win_rate", "beat_mizrael", "reached_mizrael", "cleared_others", "fights_won",
+        "loss_rate", "upgrades", "combat_potions", "deaths", "hires", "nights",
+    )
+
+    def rates(row):
+        return [round(row[k], 7) for k in curve_fields]
+
     curve, contact = [], []
     for line in (FOLDER/"curve.jsonl").read_text(encoding="utf-8").splitlines():
         p = json.loads(line)
         if p["phase"] != "control":
             continue
         control_size = p["greedy"]["episodes"]
-        def rates(variant):
-            return [round(p[variant][k], 7) for k in ("win_rate","beat_mizrael","reached_mizrael","cleared_others","fights_won","loss_rate","upgrades","combat_potions","deaths","hires","nights")]
-        curve.append([round(p["elapsed"],3), *rates("greedy"), *rates("sampled")])
+        curve.append([round(p["elapsed"], 3), *rates(p["greedy"]), *rates(p["sampled"])])
         contact.append([round(p[v][k], 4) for v in ("greedy", "sampled")
                         for k in ("mizrael_entry", "mizrael_damage")])
     if len(curve) != report["controls"]:

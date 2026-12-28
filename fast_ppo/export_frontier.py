@@ -191,14 +191,15 @@ def episode_summary(events, stats):
 
 
 def training(report):
+    def rates(row):
+        return [round(row[k], 7) for k in ("win_rate", "beat_mizrael", "reached_mizrael", "cleared_others")]
+
     curve = []
     for line in (FOLDER/"curve.jsonl").read_text(encoding="utf-8").splitlines():
         p = json.loads(line)
         if p["phase"] != "control":
             continue
-        def rates(variant):
-            return [round(p[variant][k], 7) for k in ("win_rate","beat_mizrael","reached_mizrael","cleared_others")]
-        curve.append([round(p["elapsed"],3), *rates("greedy"), *rates("sampled")])
+        curve.append([round(p["elapsed"], 3), *rates(p["greedy"]), *rates(p["sampled"])])
     if len(curve) != report["controls"]:
         raise ValueError("Missing controls")
     fields = ("episodes","wins","win_rate","beat_mizrael","reached_mizrael","cleared_others",
