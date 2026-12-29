@@ -27,6 +27,20 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
     for (int j=agent.size-1;j>=0;--j) {
         int s=tok&STATE_MASK,a=(tok>>STATE_BITS)&15;
         float reward=float(int(tok)>>REWARD_SHIFT)*(1.f/256.f);
+#ifdef QUEST_VIEW
+        // Once per episode. Keep these large outcome rewards outside
+        // the compact signed twelve-bit immediate reward field.
+        if(j==agent.size-1) {
+            reward+=8.f*ep.m[M_mizrael_episodes]+64.f*ep.clear
+                   +32.f*ep.m[M_mizrael_peak_damage]/unit_hp[U_MIZRAEL];
+#ifdef STRATEGY_VIEW
+            reward+=1.25f*min(6,ep.m[M_guardian_skips]);
+#ifdef SURVIVAL_VIEW
+            reward+=2.f*ep.saved_by_dose;
+#endif // SURVIVAL_VIEW
+#endif // STRATEGY_VIEW
+        }
+#endif // QUEST_VIEW
         if(j) tok=row[(j-1)*stride];
         float v=values[s];
         adv=reward+gamma*vnext-v+gamma*gae_lambda*adv;

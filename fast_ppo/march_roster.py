@@ -1,4 +1,4 @@
-"""The Legions campaign. Source numbers are the last four digits of GUnits.
+"""Campaign rosters. Source numbers are the last four digits of GUnits.
 The two neutral versions of a unit can have different powers. Keep both IDs.
 No unit, leader or map is read from the previous training checkpoint.
 """
@@ -34,37 +34,40 @@ START = (52,53,54,166,62,63,67,64,171,68,66,65,173,172,55,56,167,57,58,59,61,69,
 BASES = set(ELIGIBLE) | {3001}
 assert set(START) <= BASES
 KEYS = [GAME[n] for n in (*START,*sorted(BASES-set(START)-{70}))]
-OFFER_NUMBERS = (52,62,55,69,57,MERCENARY)
-OFFERS = (8,12,22,29,25,30)
-PRICES = tuple(int(source(n)["recruit_cost"][1:5]) for n in OFFER_NUMBERS)
-assert PRICES == (50,60,80,300,100,50)
+# Home hires are ordered by field role. Slot 3 needs its own building.
+# The sixth option is the separate, single goblin at the mercenary camp.
+FACTIONS = {
+    "legions": (70, (52,62,55,69,57)),
+    "undead_hordes": (96, (86,78,80,92,93)),
+    "empire": (19, (1,11,6,18,8)),
+    "elves": (8009, (8014,8031,8018,8029,8025)),
+    "mountain_clans": (44, (36,29,26,43,33)),
+}
+HEROES = {hero for hero,_ in FACTIONS.values()}
+_BLUEPRINTS=json.loads((DATA/"buildings.json").read_text(encoding="utf-8-sig"))["factions"]
+MAX_HOUSES=22
 
-# All 22 squad buildings, including both forks of the demon line. Mage
-# tower, agent guild and global temple services are outside the unit tree.
-BUILDINGS = tuple(v for v in json.loads((DATA/"buildings.json").read_text(
-    encoding="utf-8-sig"))["factions"]["legions"]["buildings"] if v["unit"] and v["branch"] in range(5))
-BY_ORIG = {v["original_id"]:i for i,v in enumerate(BUILDINGS)}
-INDEX = {v["name"]:i for i,v in enumerate(BUILDINGS)}
-REQUIRES = tuple(sum(1<<INDEX[k] for k in v["requires"]) for v in BUILDINGS)
-BLOCKS = tuple(sum(1<<INDEX[k] for k in v["blocks"]) for v in BUILDINGS)
-assert len(BUILDINGS) == 22
-def tree():
-    found=set()
-    todo=list(OFFER_NUMBERS[:5])
-    while todo:
-        n=todo.pop()
-        if n in found:
-            continue
-        found.add(n)
-        for k in source(n)["upgrades"]:
-            v=_data[k]
-            assert v["faction"]=="legions" and v["upgrade_building"] in BY_ORIG
-            assert v["size"]==source(n)["size"]
-            todo.append(int(v["game_id"][-4:]))
-    assert len(found)==26 and {source(n)["name"] for n in found} >= {v["unit"] for v in BUILDINGS}
+def tree(faction):
+    hero,offers=FACTIONS[faction]
+    assert source(hero)["faction"]==faction and source(hero)["role"]=="melee"
+    found={}
+    for line,root in enumerate(offers):
+        todo=[root]
+        while todo:
+            n=todo.pop()
+            v=source(n)
+            assert v["faction"]==faction and n not in found
+            found[n]=line
+            for key in v["upgrades"]:
+                child=_data[key]
+                assert child["size"]==v["size"]
+                todo.append(int(child["game_id"][-4:]))
     return found
-PLAYABLE = tree() | {MERCENARY,70}
-TERMINAL = {n for n in PLAYABLE if not source(n)["upgrades"]}
+
+FAMILY={fac:tree(fac) for fac in FACTIONS}
+PLAYABLE=set().union(*FAMILY.values(),HEROES,{MERCENARY})
+TERMINAL={n for n in PLAYABLE if not source(n)["upgrades"]}
+
 
 class Unit(NamedTuple):
     key: str
@@ -104,11 +107,12 @@ def stat(num,level,base):
         native,bound,initial,a,b=PRICETABLE[v["game_id"].lower()]
         first,last=amounts(bound)
         price=initial+first*a+last*b
-    # Power adds 25% of the Duke's level-five base attack once. Heavy
-    # armour is a skill at level four. Both persist through later ranks.
+    # Each warrior takes natural armour at IV and power at V. The bonus
+    # applies once to the damage at V and survives later numeric ranks.
+    power=round((v["damage"]+4*growth["early"][1])/4) if num in HEROES and level>=5 else 0
     return Unit(GAME[num], "Людоед" if num==5015 else ("Дух Фенрира" if num==190 else v["name"]),level,
-        min(9999,value("max_hp",0)),min(300,value("damage",1)+22*(num==70 and level>=5)),
-        min(100,value("accuracy",2)),min(90,value("armor",3)+20*(num==70 and level>=4)),
+        min(9999,value("max_hp",0)),min(300,value("damage",1)+power),
+        min(100,value("accuracy",2)),min(90,value("armor",3)+20*(num in HEROES and level>=4)),
         min(150,value("initiative",4)),{"melee":0,"ranged":1,"area":2,"healer":3}[v["role"]],v["size"],
         v["exp_kill"]+early*growth["kill_early"]+late*growth["kill_late"],
         v["exp_required"]+early*growth["required_early"]+late*growth["required_late"],
@@ -140,14 +144,63 @@ def catalogue():
 
 UNITS, NUM, LEVELS = catalogue()
 ID = {GAME[n]:i for n,i in NUM.items()}
-assert tuple(NUM[n] for n in OFFER_NUMBERS)==OFFERS
-assert tuple(UNITS[n].size for n in OFFERS)==(1,1,2,2,2,1)
 NEXT_RANK = tuple(LEVELS.get((v.number,v.level+1),0) for v in UNITS)
 LOWER = tuple(ID.get(_data[v.key]["lower_form"],0) if v.key else 0 for v in UNITS)
 TRAINING_PRICES=tuple(v.price for v in UNITS)
-TRANSITIONS = {NUM[n]:[(1<<BY_ORIG[_data[k]["upgrade_building"]],ID[k])
-                       for k in source(n)["upgrades"]] for n in PLAYABLE if n not in TERMINAL}
-assert len({m for edges in TRANSITIONS.values() for m,_ in edges})==21
+
+class Academy:
+    """Five lines, two possible choices at a fork and one build per day."""
+    def __init__(self,faction):
+        hero,roots=FACTIONS[faction]
+        self.hero=NUM[hero]
+        self.offers=tuple(NUM[n] for n in (*roots,MERCENARY))
+        self.prices=tuple(int(source(n)["recruit_cost"][1:5]) for n in (*roots,MERCENARY))
+        self.buildings=tuple(x for x in _BLUEPRINTS[faction]["buildings"]
+                             if x["branch"] in range(5) and x["unit"])
+        assert len(self.buildings)<=MAX_HOUSES
+        idx={v["name"]:i for i,v in enumerate(self.buildings)}
+        orig={v["original_id"]:i for i,v in enumerate(self.buildings)}
+        self.requires=tuple(sum(1<<idx[k] for k in v["requires"]) for v in self.buildings)
+        self.blocks=tuple(sum(1<<idx[k] for k in v["blocks"]) for v in self.buildings)
+        self.hire_gate=orig[source(roots[3])["recruit_building"]]
+        self.transitions={}
+        self.line=[0]*len(UNITS)
+        # 0 means no building, indices 1..22 are one-based; five extra
+        # parents represent recruitment roots without prerequisites.
+        links=[[] for _ in range(MAX_HOUSES+5)]
+        links[MAX_HOUSES+3].append(self.hire_gate)
+        for n,line in FAMILY[faction].items():
+            v=source(n)
+            self.line[NUM[n]]=line+1
+            if not v["upgrades"]: continue
+            parent=(orig[v["upgrade_building"]] if n!=roots[line]
+                    else self.hire_gate if line==3 else MAX_HOUSES+line)
+            for key in v["upgrades"]:
+                house=orig[_data[key]["upgrade_building"]]
+                if parent<MAX_HOUSES:
+                    assert self.requires[house]&(1<<parent)
+                links[parent].append(house)
+                self.transitions.setdefault(NUM[n],[]).append((1<<house,ID[key]))
+        assert sorted(i for row in links for i in row)==list(range(len(self.buildings)))
+        self.options=[]
+        self.forks={}
+        for parent,row in enumerate(links):
+            assert len(row)<=2
+            # Keep the more advanced melee and support paths easy to identify.
+            row.sort()
+            if len(row)==2:
+                assert self.blocks[row[0]]&(1<<row[1]) and self.blocks[row[1]]&(1<<row[0])
+                self.forks[parent]=len(self.forks)
+            self.options.append(tuple(q+1 for q in row)+(0,)*(2-len(row)))
+        assert len(self.forks)<=10
+        self.fork_codes=[self.forks.get(i,0) for i in range(len(links))]
+        self.movement=source(hero)["movement"]
+        self.capacity=source(hero)["leadership"]-1
+        assert self.capacity==3
+
+ACADEMIES={key:Academy(key) for key in FACTIONS}
+assert ACADEMIES["legions"].offers==(8,12,22,29,25,30)
+
 # Each item is a list of compatible occupants. Small melee fighters take
 # the front, small ranged/support the rear, large ones take a whole column.
 # Assign centre, left and right in that order. Never silently drop a fighter.

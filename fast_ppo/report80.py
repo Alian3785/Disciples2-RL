@@ -31,6 +31,10 @@ def holdout(row):
               'buy_strength','buy_iron_skin','buy_invulnerability','end_incubi','end_knights',
               'deaths','full_formation','mizrael_last','loss_mizrael','ruin_income')
     return dict(**simple, wins=t["wins"], wipe_count=t["lost"],
+                guardian_party_hp=t["guardian_party_hp"]/max(1,visits),
+                guardian_party_levels=t["guardian_party_levels"]/max(1,visits),
+                guardian_skips=t["guardian_skips"]/max(1,visits),
+                guardian_dot=t["guardian_dot"]/max(1,visits),
                 timeout_count=n-t["wins"]-t["lost"], decision_count=t["decision_limit"],
                 win_given_visit=t["mizrael_wins"]/max(1,visits),
                 mizrael_kills=t['mizrael_wins'],visits=visits,means={k:t[k]/n for k in fields})
@@ -87,6 +91,7 @@ def summarize(folder):
     final=read(folder/'final.json')
     signature=m.signature(train.cuda_source(m))
     if (m.OBJECTIVE != final.get("objective","clear")
+        or m.board.FACTION!=final.get("faction","legions")
         or signature!=clock["signature"] or signature!=final["arena_signature"]
         or clock["seed"]!=final["seed"] or final["budget"]!=clock["duration"]):
         raise ValueError("This job does not match the current environment")
@@ -172,8 +177,12 @@ def summarize(folder):
         start=final['start_utc'],finish=final['finished_utc'],budget=final['budget'],seconds=final['elapsed'],
         weights_sha256=hashlib.sha256((folder/'agent.npz').read_bytes()).hexdigest(),
         initialization=clock.get("initialization"),
+        route_training={k:clock[k] for k in ("route_seconds","route_episodes","route_steps",
+                        "route_candidates","route_generations","route_selection_rate") if k in clock},
         profile=clock.get("profile","baseline"),observations=m.OBSERVATIONS,
-        mission=dict(objective=m.OBJECTIVE,battles=len(m.SQUADS),days=m.MAX_DAYS,min_wins=m.MIN_WINS,decisions=m.LIMIT,
+        mission=dict(objective=m.OBJECTIVE,faction=m.board.FACTION,hero=m.board.UNITS[m.board.ACADEMY.hero].key,
+                     warrior_regen_pct=m.WARRIOR_REGEN,offers=[m.board.UNITS[k].key for k in m.board.OFFERS],
+                     battles=len(m.SQUADS),days=m.MAX_DAYS,min_wins=m.MIN_WINS,decisions=m.LIMIT,
                      species=len(m.board.KINDS),buildings=len(m.board.BUILDINGS)),
         initial_seeds=[read(q)['args']['seed'] for q in sorted(folder.glob('initial_*.json'))],
         controls=len(controls),generations=final['generations'],tuning_cycles=final['tuning_cycles'],

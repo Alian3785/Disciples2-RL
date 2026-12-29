@@ -1,4 +1,4 @@
-"""48x48 Legions map. The map is fixed for the full training budget.
+"""48x48 faction campaign. The map is fixed for the full training budget.
 All enemy positions are assigned before sampling a single episode.
 """
 from functools import lru_cache
@@ -7,10 +7,21 @@ from frontier_map import (HOME, EMPIRE, EMPIRE_ARMOR, EMPIRE_GATE, CAPITAL, CHES
     MERCHANT, TRAINER, SHOP, COUNTER, CAMP, LESSONS, site, cell, pack,
     WIDTH, HEIGHT, N, MOVES, TURN, ARTIFACT, CITIES, BLOCKED as BASE_WALLS,
     LOOT as BASE_LOOT, INITIAL as BASE_INITIAL, POTIONS as BASE_POTIONS)
-from march_roster import (PLAYABLE, TRANSITIONS, GUARDIAN_KEY, UNITS, NUM, ID, OFFERS,
-    PRICES, KINDS, VARIANTS, GAME, LOWER, NEXT_RANK, TRAINING_PRICES, BUILDINGS, REQUIRES,
-    BLOCKS, INDEX, source, squad, PATROLS, DRAGON_ROWS, MASTER_ROW, ELITE_ROW,
+from march_roster import (PLAYABLE, GUARDIAN_KEY, UNITS, NUM, ID, ACADEMIES, FACTIONS,
+    KINDS, VARIANTS, GAME, LOWER, NEXT_RANK, TRAINING_PRICES, MAX_HOUSES,
+    source, squad, PATROLS, DRAGON_ROWS, MASTER_ROW, ELITE_ROW,
     CITY_GUARDS, GARRISONS, RUIN_ROWS, _data)
+
+def select_faction(faction):
+    """Select the active player catalogue without changing any enemy."""
+    global FACTION, ACADEMY, OFFERS, PRICES, TRANSITIONS, BUILDINGS, REQUIRES, BLOCKS
+    ACADEMY=ACADEMIES[faction]
+    FACTION=faction
+    OFFERS,PRICES=ACADEMY.offers,ACADEMY.prices
+    TRANSITIONS=ACADEMY.transitions
+    BUILDINGS,REQUIRES,BLOCKS=ACADEMY.buildings,ACADEMY.requires,ACADEMY.blocks
+
+select_faction("legions")
 POTIONS = BASE_POTIONS+("swiftness","vigor","iron_skin")
 INITIAL = BASE_INITIAL+(0,0,0)
 LOOT = tuple(q+(0,0,0) for q in BASE_LOOT)
@@ -97,6 +108,29 @@ GOAL_COUNT=len(GOALS)
 RANK_GROUPS=(*REGIONS,(len(CAMPS),len(CAMPS)+2),(len(CAMPS)+3,len(CAMPS)+5),
              (len(CAMPS)+6,len(CAMPS)+8))
 assert all(0<b-a<=32 for a,b in RANK_GROUPS) and len(PLACES)<128
+
+
+def destination_ranks(dist, preferences=None):
+    """Rank the visible destinations for each compass input.
+
+    The default policy uses distance only. An optional learned additive cost
+    for each patrol adjusts priorities within that same sector. Paths through
+    obstacles, action masks, chests and all encounter stats stay identical.
+    """
+    if preferences is not None:
+        bias=np.asarray(preferences,np.float32)
+        if bias.shape!=(REGIONS[-1][1],) or not np.isfinite(bias).all():
+            raise ValueError("Invalid patrol preference vector")
+    ranks=np.zeros((N,len(RANK_GROUPS),5),np.uint32)
+    for j,(a,b) in enumerate(RANK_GROUPS):
+        cost=dist[a:b,:N].T
+        if preferences is not None and j<len(REGIONS):
+            cost=cost+bias[a:b]
+        order=np.argsort(cost,axis=1,kind="stable")
+        rank=np.argsort(order,axis=1)
+        for i in range(5):
+            ranks[:,j,i]=(((rank&(16>>i))==0)*(1<<np.arange(b-a))).sum(1)
+    return ranks
 # Includes the approved one-cell and two-cell summoning tables for each caster.
 SUMMONERS=tuple(v.number for v in UNITS if v.number and v.level==source(v.number)["level"]
                 and source(v.number)["attack_class"]==17)
@@ -268,12 +302,7 @@ def geography():
     # Five bitsets encode the ranks of <=20 destinations. Filter the actual
     # remaining units from most significant bit to least. No scanning long
     # lists in a GPU thread. Stable sorting preserves all distance tie breaks.
-    ranks=np.zeros((N,len(RANK_GROUPS),5),np.uint32)
-    for j,(a,b) in enumerate(RANK_GROUPS):
-        order=np.argsort(dist[a:b,:N].T,axis=1,kind="stable")
-        rank=np.argsort(order,axis=1)
-        for i in range(5):
-            ranks[:,j,i]=(((rank&(16>>i))==0)*(1<<np.arange(b-a))).sum(1)
+    ranks=destination_ranks(dist)
     # Every active settlement or ruin requires a living hero.
     contacts=np.where(near==N,255,zone[np.minimum(near,N-1)])
     gates=(((contacts>=CITY_FIRST)&(contacts<=MIZRAEL))<<np.arange(8)).sum(1).astype(np.uint8)

@@ -43,10 +43,16 @@ def instrumented(source):
 
 def read_run(run):
     meta = json.loads((run / "final.json").read_text(encoding="utf-8"))
-    report = json.loads((ROOT / "results" / (run.name + ".json")).read_text(encoding="utf-8"))
     checkpoint = run / "agent.npz"
     sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    if sha != report["weights_sha256"] or meta["holdout_seed"] != report["holdout"]["seed"]:
+    if meta.get("profile") == "pure_ppo" and "weights_sha256" in meta:
+        # A standalone PPO run includes both signatures in its final metrics.
+        report = meta
+        holdout = (meta["seed"] ^ 0xE9A4F73D) | (1 << 31)
+    else:
+        report = json.loads((ROOT / "results" / (run.name + ".json")).read_text(encoding="utf-8"))
+        holdout = report["holdout"]["seed"]
+    if sha != report["weights_sha256"] or meta["holdout_seed"] != holdout:
         raise ValueError("This checkpoint is not the final one in the run report.")
     arena.configure_run(run)
     src = train.cuda_source(arena)

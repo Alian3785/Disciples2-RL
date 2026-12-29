@@ -1,4 +1,4 @@
-"""Observations, masks, training counters and CUDA inputs for the Legions march."""
+"""Observations, masks, training counters and CUDA inputs for the faction campaign."""
 from functools import lru_cache
 import hashlib
 import numpy as np
@@ -9,6 +9,8 @@ import march_map as board
 NAME = "march"
 OBJECTIVE = "clear"
 OBJECTIVES = ("clear", "mizrael")
+FACTIONS = tuple(board.FACTIONS)
+WARRIOR_REGEN = 15
 
 
 def set_objective(name):
@@ -25,8 +27,17 @@ def configure_run(folder):
     settings = json.loads((folder/"clock.json").read_text(encoding="utf-8"))
     configure_mission(settings.get("objective", "clear"), settings.get("days", 360),
                       settings.get("limit", 9600), settings.get("min_wins", 0),
-                      settings.get("observations","standard"))
+                      settings.get("observations","standard"),settings.get("faction","legions"),
+                      branch_entropy=settings.get("branch_entropy", 1.))
+    restore_navigation(settings)
     return settings
+
+
+def restore_navigation(settings):
+    if "patrol_preferences" in settings:
+        set_patrol_preferences(settings["patrol_preferences"])
+    if OBSERVATIONS=="planning":
+        set_goal_contexts(settings["goal_contexts"])
 
 SOURCE = "march.cu"
 HEADERS = ("march_party.cuh","march_battle.cuh")
@@ -37,22 +48,121 @@ LIMIT = 9600
 MAX_MAP_STEPS = MAX_BATTLE_STEPS = LIMIT
 MIN_WINS = 0
 OBSERVATIONS = "standard"
+BRANCH_ENTROPY = 1.
+# Experimental PPO profiles share the earlier encodings in this sequence.
+# Only the standalone trainer opts into uniform initialization.
+SUPPLY_VIEWS = ("supplies", "menus", "tempo")
+SURVIVAL_VIEWS = ("survival", *SUPPLY_VIEWS)
+BINARY_VIEWS = ("branches", *SURVIVAL_VIEWS)
+RESERVE_VIEWS = ("reserve", *BINARY_VIEWS)
+QUEST_VIEWS = ("quest", *RESERVE_VIEWS)
+TIMED_VIEWS = ("horizon", *QUEST_VIEWS)
+PPO_VIEWS = ("progress", *TIMED_VIEWS)
+VIEWS = ("standard","economy","campaign","planning",*PPO_VIEWS)
+ROUTED = ("campaign","planning")
+CAMPAIGN_VIEWS = (*ROUTED, *PPO_VIEWS)
+_patrol_ranks = None
+_goal_contexts = None
 
 
-def configure_mission(objective, days=360, limit=9600, min_wins=0, observations="standard"):
+def set_goal_contexts(values):
+    """Policy inputs by victory count, then thresholds for study and purchases."""
+    global _goal_contexts
+    if values is None:
+        _goal_contexts=None
+        return
+    v=np.asarray(values)
+    count=len(SQUADS)
+    if (v.shape!=(count+5,) or v.dtype.kind not in "ui" or np.any(v<0) or
+            np.any(v[:count]>10) or np.any(v[count:]>65535)):
+        raise ValueError("Invalid goal context table")
+    _goal_contexts=np.ascontiguousarray(v,dtype=np.int32)
+
+
+def set_patrol_preferences(values):
+    """Freeze the navigation parameters for subsequent PPO and replay."""
+    global _patrol_ranks
+    _patrol_ranks = None if values is None else board.destination_ranks(
+        board.geography()["distance"],values)
+
+
+def policy_source(src):
+    """Omit unused observation code before hashing and compiling either backend.
+
+    This keeps NVRTC and the CPU replay cache independent of work on an
+    optional encoding. Strip the inner blocks first. Each block must have
+    a matching, named end marker and may not nest another with the same name.
+    """
+    import re
+    def omit(source, name):
+        def fallback(match):
+            return match.group(1).partition(f"#else // {name}\n")[2]
+        return re.sub(rf"(?ms)^#ifdef {name}\n(.*?)^#endif // {name}\n", fallback, source)
+    if OBSERVATIONS != "tempo":
+        src = omit(src, "TEMPO_VIEW")
+    if OBSERVATIONS not in SUPPLY_VIEWS:
+        src = omit(src, "SUPPLY_VIEW")
+    if OBSERVATIONS not in SURVIVAL_VIEWS:
+        src = omit(src, "SURVIVAL_VIEW")
+    if OBSERVATIONS not in BINARY_VIEWS:
+        src = omit(src, "BINARY_VIEW")
+    if OBSERVATIONS not in RESERVE_VIEWS:
+        src = omit(src, "RESERVE_VIEW")
+        src = omit(src, "STRATEGY_VIEW")
+    if OBSERVATIONS not in QUEST_VIEWS:
+        src = omit(src, "QUEST_VIEW")
+    if OBSERVATIONS not in TIMED_VIEWS:
+        src = omit(src, "HORIZON_VIEW")
+    if OBSERVATIONS not in PPO_VIEWS:
+        src = omit(src, "PROGRESS_VIEW")
+    if OBSERVATIONS=="planning":
+        return src
+    src=re.sub(r"(?ms)^#ifdef PLANNING_VIEW\n.*?^#endif // PLANNING_VIEW\n","",src)
+    if OBSERVATIONS in CAMPAIGN_VIEWS:
+        return src
+    return re.sub(r"(?ms)^#ifdef CAMPAIGN_VIEW\n.*?^#endif // CAMPAIGN_VIEW\n","",src)
+
+
+def configure_mission(objective, days=360, limit=9600, min_wins=0, observations="standard", faction=None,
+                      *, branch_entropy=1.):
     """Set one immutable set of mission parameters before building either backend."""
     if not (1 <= days <= 4095 and 32 <= limit <= 32768):
         raise ValueError("Days must be in [1,4095], decisions in [32,32768]")
     if not 0 <= min_wins < len(SQUADS) or (objective != "mizrael" and min_wins):
         raise ValueError("A win threshold is only supported for the Mizrael mission (0..79)")
     global MAX_DAYS, LIMIT, MAX_MAP_STEPS, MAX_BATTLE_STEPS, MIN_WINS, OBSERVATIONS
-    if observations not in ("standard","economy") or (observations=="economy" and objective!="mizrael"):
-        raise ValueError("Economy observations require a guardian mission")
-    if observations != OBSERVATIONS:
+    global STATES, PHASES, BANKS, BRANCH_ENTROPY
+    if not 0 <= branch_entropy <= 100 or (observations not in BINARY_VIEWS and branch_entropy != 1.):
+        raise ValueError("A branch entropy multiplier in [0,100] requires a separate branch decision")
+    BRANCH_ENTROPY = branch_entropy
+    if observations not in VIEWS or (observations!="standard" and objective!="mizrael"):
+        raise ValueError("Enhanced observations require a guardian mission")
+    if faction is None:
+        faction=board.FACTION
+    if faction not in FACTIONS:
+        raise ValueError(f"Unknown faction: {faction}")
+    if observations != OBSERVATIONS or faction != board.FACTION:
+        board.select_faction(faction)
         OBSERVATIONS=observations
+        PHASES = BASE_PHASES + ((DURATION,) if observations in TIMED_VIEWS else ())
+        if observations in BINARY_VIEWS:
+            PHASES += (BRANCH,)
+        if observations in SURVIVAL_VIEWS:
+            # Keep positioning, elixir targeting and combat healing separate.
+            PHASES = tuple(sorted((*PHASES, SLOT+448*4, SLOT+448*8, SLOT+448*9)))
+        if observations == "menus":
+            # Identical legal actions and rewards to supplies. Give each
+            # location its own policy/value outputs, and separate destination
+            # decisions before and after the Imperial gate opens.
+            PHASES = tuple(sorted((*PHASES, GOAL+512*8,
+                                   *(FIELD+256*6*j for j in range(1,6)))))
+        STATES = DURATION + (256 if observations in TIMED_VIEWS else 0)
+        BANKS = len(PHASES)
         inputs.cache_clear()
         _static_buffers.cache_clear()
     set_objective(objective)
+    set_patrol_preferences(None)
+    set_goal_contexts(None)
     MAX_DAYS = days
     LIMIT = MAX_MAP_STEPS = MAX_BATTLE_STEPS = limit
     MIN_WINS = min_wins
@@ -80,11 +190,14 @@ NAV = CAPITAL+256
 EQUIP = NAV+64*7*32
 USE = EQUIP+512
 SPECIAL = USE+3200
-STATES = SPECIAL+128
-PHASES = (MOVE,GOAL,LANDMARK,FIELD,SLOT,HIRE,TONIC,SHOP,TRAINER,BUILD,COPY,CAPITAL,NAV,EQUIP,USE,SPECIAL)
+DURATION = SPECIAL+128
+BRANCH = DURATION+192
+STATES = DURATION
+BASE_PHASES = (MOVE,GOAL,LANDMARK,FIELD,SLOT,HIRE,TONIC,SHOP,TRAINER,BUILD,COPY,CAPITAL,NAV,EQUIP,USE,SPECIAL)
+PHASES = BASE_PHASES
 BANKS = len(PHASES)
 assert all(a%64==0 for a in (*PHASES,STATES))
-assert STATES<=65536
+assert DURATION+256<=65536
 
 EXTRA_COUNTERS = (
     "upgrades","houses","spent","swaps","waits","retreat_orders","escaped","retreats","forced",
@@ -106,7 +219,7 @@ EXTRA_COUNTERS = (
     "use_swiftness","use_vigor","use_iron_skin","ruin0","ruin1","ruin_income","merc_visits","equipped",
     "combat_50","combat_100","combat_200","combat_life","combat_hp","combat_user","combat_saves",
     "initial_recruits","initial_load","rankups","degraded","last_loss","damage_done","item_wins","merc_wins",
-    *(f"built_{i}" for i in range(len(board.BUILDINGS))),
+    *(f"built_{i}" for i in range(board.MAX_HOUSES)),
     "elite_ready","elite_ready_wins","buffed_fights","buffed_wins","elite_entry_count",
     "trainer_visits","lessons","training_xp","training_cost","hero_lessons",
     "empire_goals","mizrael_episodes","mizrael_fights","mizrael_wins","loss_mizrael",
@@ -115,6 +228,9 @@ EXTRA_COUNTERS = (
     "mizrael_first_accuracy_incubi","mizrael_first_protected_pair","mizrael_first_damage",
     "mizrael_peak_damage","mizrael_rounds","mizrael_half","mizrael_last","other_clear",
     "end_incubi","end_knights","end_two_incubi","wins_two_incubi",
+    "patriarch_revives","allied_summons","allied_damage_boosts","alchemist_turns",
+    "healed_by_units","guardian_party_hp","guardian_party_levels",
+    "guardian_skips","guardian_dot","guardian_hits","guardian_kills",
 )
 
 def extra_metrics(a,n):
@@ -156,12 +272,13 @@ def extra_metrics(a,n):
             and a["hero_lessons"]<=a["lessons"]<=a["training_xp"]
             and 4*a["training_xp"]<=a["training_cost"]<=7*a["training_xp"]
             and a["city_hires"]<=a["hires"] and a["city_revives"]<=a["temple_revive"]
-            and a["deaths"]-a["temple_revive"]-a["potion_life"]==n+a["hires"]-a["survivors"]
+            and a["deaths"]-a["temple_revive"]-a["potion_life"]-a["patriarch_revives"]==n+a["hires"]-a["survivors"]
             and a["ruin_income"]==sum(a[f"ruin{i}"]*q[0] for i,q in enumerate(board.RELICS))
             and all(required<=a[f"ruin{i}"]<=n for i in range(2))
             and a["hire_5"]<=n and a["merc_wins"]<=a["hire_5"]
             and a["initial_load"]<=3*n and a["initial_recruits"]<=a["hires"]
             and a["houses"]==sum(a[f"built_{i}"] for i in range(len(board.BUILDINGS)))
+            and all(a[f"built_{i}"]==0 for i in range(len(board.BUILDINGS),board.MAX_HOUSES))
             and all(a[f"built_{i}"]<=n for i in range(len(board.BUILDINGS)))
             and a["spent"]==a["shop_cost"]+a["temple_cost"]+a["hire_cost"]+a["training_cost"]+
                 sum(a[f"built_{i}"]*b["gold"] for i,b in enumerate(board.BUILDINGS))
@@ -194,7 +311,7 @@ def extra_metrics(a,n):
                 beat_master=a["master_wins"]/n,beat_elite=a["elite_wins"]/n,
                 invulnerability_used=a["use_invulnerability"]/n,houses=a["houses"]/n,upgrades=a["upgrades"]/n,beat_dragon=a["dragon_wins"]/n,
                 beat_black=a["black_wins"]/n,level=a["duke_levels"]/n,
-                hires=a["hires"]/n,revivals=(a["potion_life"]+a["temple_revive"])/n,
+                hires=a["hires"]/n,revivals=(a["potion_life"]+a["temple_revive"]+a["patriarch_revives"])/n,
                 artifact=a["artifact"]/n,waits=a["waits"]/n,swaps=a["swaps"]/n,
                 retreats=a["retreats"]/n,decision_limit=a["decision_limit"]/n)
 
@@ -231,7 +348,7 @@ def inputs():
     f[:,25]=1.-f[:,24]
     f[:,26]=(severity>0)&(contact==1)
     f[:,27]=(severity==0)
-    if OBSERVATIONS=="economy":
+    if OBSERVATIONS!="standard":
         # At our own gate the primary compass direction is legal. The low
         # seven bits hold the other directions, the next four encode gold.
         # The capital observation is used while the Duke is below level III.
@@ -244,12 +361,49 @@ def inputs():
         cash=(q[home]-4096)//128
         f[home,28]=cash/15.
         f[home,30]=1.-cash/15.
+        if OBSERVATIONS in PPO_VIEWS:
+            # A separate time signal makes it possible to distinguish waiting
+            # in an empty treasury from waiting indefinitely at the day limit.
+            f[home, 16:] = 0
+            f[home, 16 + cash] = 1.5
+            f[home, 7] = (cash % 8) / 3.
+            f[home, 6] = cash >= 8
+        if OBSERVATIONS in QUEST_VIEWS:
+            # Relative controls for the selected destination. A tile remains
+            # one PPO decision. At a blocked gate keep every legal sidestep.
+            straight = (m & 1) != 0
+            m[straight] &= np.where((detour & ~home)[straight], 259, 257).astype(m.dtype)
+            f[home, 5] = 2.
     for start,end,phase in ((GOAL,LANDMARK,1),(LANDMARK,FIELD,2)):
         f,q,m=rows(start,end,phase)
         m[:]=np.maximum(q&511,1)
         bits(f,8,m,9)
         bits(f,17,q>>9,4)
         f[:,21]=1-((q>>9)&1)
+        if OBSERVATIONS in CAMPAIGN_VIEWS and phase==1:
+            # One recovery context, four opening contexts, eleven progress
+            # bands. The final band is the reference (all zeros).
+            f[:,17:]=0
+            ctx=q>>9
+            idx=ctx<15
+            f[q[idx],17+ctx[idx]]=1
+            if OBSERVATIONS in PPO_VIEWS:
+                f[:, 1] = .5
+                f[:, 8:17] *= .25
+                f[:, 17:] *= 2.
+                f[:, 2] = ctx >= 10
+                f[:, 3] = np.maximum(0, ctx - 5) / 5.
+            if OBSERVATIONS in QUEST_VIEWS:
+                # The opening of the gate is observable even when the party
+                # needs a revival or the treasury permits a purchase.
+                f[:, 1:8] = 0
+                f[:, 1] = .25
+                f[:, 2] = (ctx >= 8) * 2.
+                f[:, 3] = (ctx < 8) * .75
+                f[:, 16:] = 0
+                f[q, 16 + ctx] = 2.
+                f[:, 4] = (m & 256) != 0
+                f[:, 4] *= .25
     f,q,m=rows(FIELD,SLOT,3)
     m[:]=1+2*(q&255)
     bits(f,8,m>>1,8)
@@ -259,6 +413,15 @@ def inputs():
     f[q,20+flags//6]=1 # field, settlement, shop, trainer, special encounter
     f[:,26]=(m&14)!=0
     f[:,27]=(m&16)!=0
+    if OBSERVATIONS in CAMPAIGN_VIEWS:
+        service=(flags//6)==1
+        f[service,16:20]=0
+        # The last category covers returning to town with no legal hire.
+        for j in range(4):
+            f[service,28+j]=(flags[service]%6)>j
+    if OBSERVATIONS in RESERVE_VIEWS:
+        f[:,3] = .5
+        f[:,20:26] *= 3.
     f,q,m=rows(SLOT,HIRE,4)
     m[:]=np.maximum(q&63,1)
     bits(f,8,m,6)
@@ -295,6 +458,21 @@ def inputs():
     bits(f,8,m>>1,7)
     f[q,15+((q>>7)&3)]=1
     f[q,19+q//512]=1
+    if OBSERVATIONS in RESERVE_VIEWS and board.FACTION == "legions":
+        # Two line-presence bits plus the most recent spellcaster building.
+        # Legal choices alone cannot distinguish the two successive forks.
+        f[:, 0] = .5
+        f[:, 15:19] *= 1.5
+        f[:, 19:29] *= 2.
+        bits(f, 29, (q >> 7) & 3, 2)
+    elif OBSERVATIONS in PPO_VIEWS and board.FACTION == "legions":
+        f[:, 15:] = 0
+        bits(f, 15, q >> 7, 5)
+        f[:,20:25] = 1 - f[:,15:20]
+    if board.FACTION!="legions":
+        # Five construction lines and a choice between two affordable
+        # successors after selecting a branching line.
+        m[(q&127)==96]=192
     f,q,m=rows(COPY,CAPITAL,1)
     # Six allies, enemy submenu, skip. Enemy list uses the second half.
     m[:]=np.where(q<128,(q&127)|128,np.maximum(1,q&63))
@@ -336,9 +514,25 @@ def inputs():
     f[:,26]=((q&2)>0)&(right==4)
     f[:,27]=((q&1)>0)&(left<4)
     f[:,28]=((q&2)>0)&(right<4)
-    f,q,m=rows(SPECIAL,STATES,7)
+    f,q,m=rows(SPECIAL,DURATION,7)
     m[:]=np.maximum(q&15,1)
     bits(f,8,q,7)
+    if OBSERVATIONS in TIMED_VIEWS:
+        f,q,m=rows(DURATION,BRANCH if OBSERVATIONS in BINARY_VIEWS else STATES,0)
+        m[:]=511
+        days=q&15
+        gold=q>>4
+        f[:,1]=days/7.5-1
+        f[:,2]=gold/7.5-1
+        f[q,3+days]=1.
+        f[q,19+np.minimum(gold,12)]=1.
+    if OBSERVATIONS in BINARY_VIEWS:
+        # A separate, symmetric decision for each fork. No initial preference
+        # for either building. Only the identity of the parent is visible.
+        f,q,m=rows(BRANCH,STATES,0)
+        m[:] = 3
+        f[:,0] = 0.
+        f[q,q % 32] = 2.
     return x,allowed
 
 def features():
@@ -371,18 +565,37 @@ def unit_arrays():
         table("unit_"+name,(sum(element(k) for k in v.get(key,())) for v in meta))
     table("unit_antitoxin",(12 in v.get("attack_class_immunities",()) or "poison" in v.get("immunities",()) for v in meta))
     table("unit_lower",board.LOWER)
+    table("unit_shatterproof",(25 in v.get("attack_class_immunities",()) for v in meta))
     table("training_price",board.TRAINING_PRICES)
     table("next_rank",board.NEXT_RANK)
     for j in range(2):
         pairs=[list(board.TRANSITIONS.get(i,()))+[(0,0)]*2 for i in range(len(u))]
         table("next_build"+str(j),(row[j][0].bit_length() for row in pairs))
-        table("next_type"+str(j),(row[j][1] for row in pairs))
+        out["next_type"+str(j)]=np.asarray([row[j][1] for row in pairs],np.uint16)
+    a=board.ACADEMY
+    # Fixed dimensions let all five armies share one compiled simulator.
+    out["army"]=np.array([a.hero,u[a.hero].hp,a.movement,a.capacity,a.hire_gate,
+                          FACTIONS.index(board.FACTION)],np.int32)
+    for name,values in (("offer",a.offers),("price",a.prices),("unit_line",a.line),
+                        ("branch_links",a.options),("fork_code",a.fork_codes)):
+        out[name]=np.asarray(values,np.int32).ravel()
+    for name,values in (("construction_cost",[v["gold"] for v in a.buildings]),
+                        ("requires_bits",a.requires),("conflicts",a.blocks)):
+        out[name]=np.zeros(board.MAX_HOUSES,np.int32)
+        out[name][:len(values)]=values
     return out
 
 # The two rollout constraints and the gate are shared read-only by all
 # episodes in a launch. Changing one setting must not force a new JIT build.
 def buffers():
     base = _static_buffers()
+    if OBSERVATIONS in BINARY_VIEWS:
+        base = dict(base, branch_entropy=np.array([BRANCH_ENTROPY], np.float32))
+    if _patrol_ranks is not None:
+        base = dict(base, ranks=_patrol_ranks)
+    if OBSERVATIONS=="planning":
+        ctx=_goal_contexts if _goal_contexts is not None else np.zeros(len(SQUADS)+5,np.int32)
+        base=dict(base,goal_contexts=ctx)
     if not MIN_WINS:
         return base
     return dict(base, mission_settings=np.array([MIN_WINS, MAX_DAYS, LIMIT], np.uint32))
@@ -423,8 +636,10 @@ def tables():
                GATE_GOAL=board.GOAL_COUNT-4,SHOP_GOAL=board.GOAL_COUNT-3,TRAINER_GOAL=board.GOAL_COUNT-2,
                MERC_GOAL=board.GOAL_COUNT-1, COUNTER_N=len(EXTRA_COUNTERS),
                START_INVENTORY=pack(board.INITIAL,4),START_STOCK=pack(board.STOCK,4))
+    const.update(MAX_HOUSES=board.MAX_HOUSES,WARRIOR_REGEN=WARRIOR_REGEN,
+                 F_LEGIONS=0, F_UNDEAD=1, F_EMPIRE=2, F_ELVES=3, F_CLANS=4)
     const["MIZRAEL_ONLY"] = int(OBJECTIVE == "mizrael")
-    const["ECONOMY_VIEW"] = int(OBSERVATIONS=="economy")
+    const["ECONOMY_VIEW"] = int(OBSERVATIONS!="standard")
     if MIN_WINS:
         const.pop("DAYS")
         const.pop("TRAJECTORY")
@@ -434,11 +649,15 @@ def tables():
     const["U_OCCULTMASTER"]=board.ID["occultmaster"]
     const["U_SMALL_IMP"]=board.NUM[5034]
     const["U_LARGE_IMP"]=board.NUM[6004]
+    const["U_FENRIR"]=board.NUM[190]
+    const["U_AIR_ELEMENTAL"]=board.NUM[6103]
     out=[f"#define FRONTIER 1\n#define POLICY_BANKS {BANKS}\n",
          "constexpr int "+", ".join(f"{k}={v}" for k,v in const.items())+";\n",
          "enum Metrics {"+", ".join("M_"+k for k in EXTRA_COUNTERS)+"};\n"]
     for name,arr in buffers().items():
-        typ={1:"unsigned char",2:"unsigned short",4:"unsigned int"}[arr.itemsize]
+        typ="int" if arr.dtype==np.int32 else {1:"unsigned char",2:"unsigned short",4:"unsigned int"}[arr.itemsize]
+        if arr.dtype==np.float32:
+            typ="float"
         out.append(f'extern "C" {{ __device__ {typ} {name}[{arr.size}]; }}\n')
     if MIN_WINS:
         for index,key in enumerate(("MIZRAEL_MIN_WINS","DAYS","TRAJECTORY")):
@@ -457,11 +676,6 @@ def tables():
     lut("city_bonus",(5+5*k.level for k in board.CITIES))
     lut("ruin_gold",(g for g,_ in board.RELICS))
     lut("ruin_loot",(i for _,i in board.RELICS))
-    lut("offer",board.OFFERS)
-    lut("price",board.PRICES)
-    lut("construction_cost",(v["gold"] for v in board.BUILDINGS))
-    lut("requires_bits",board.REQUIRES)
-    lut("conflicts",board.BLOCKS)
     # Columns in these tables are legal branches, not preselected decisions.
     lut("advance_c",(n for options in OPTIONS for n in options))
     lut("caster_house",(-1,4,5,7,6,8,10,9,11,12))
@@ -481,4 +695,26 @@ def tables():
             raise ValueError("Summon pool overflow")
         lut(f"conjure{size}",(pack(q,10) for q in pools),"unsigned long long")
         lut(f"conjure_count{size}",map(len,pools),"unsigned char")
+    if OBSERVATIONS in CAMPAIGN_VIEWS:
+        out.insert(0,"#define CAMPAIGN_VIEW 1\n")
+    if OBSERVATIONS in PPO_VIEWS:
+        out.insert(0, "#define PROGRESS_VIEW 1\n")
+    if OBSERVATIONS in TIMED_VIEWS:
+        out.insert(0, f"#define HORIZON_VIEW 1\n#define DURATION_ID {DURATION}\n")
+        lut("rest_days", (1, 2, 4, 8, 16, 24, 40, 64, 96))
+    if OBSERVATIONS in QUEST_VIEWS:
+        out.insert(0, "#define QUEST_VIEW 1\n")
+    if OBSERVATIONS in RESERVE_VIEWS:
+        out.insert(0, "#define STRATEGY_VIEW 1\n")
+        out.insert(0, "#define RESERVE_VIEW 1\n")
+    if OBSERVATIONS in BINARY_VIEWS:
+        out.insert(0, f"#define BINARY_VIEW 1\n#define BRANCH_ID {BRANCH}\n")
+    if OBSERVATIONS in SURVIVAL_VIEWS:
+        out.insert(0, "#define SURVIVAL_VIEW 1\n")
+    if OBSERVATIONS in SUPPLY_VIEWS:
+        out.insert(0, "#define SUPPLY_VIEW 1\n")
+    if OBSERVATIONS == "tempo":
+        out.insert(0, "#define TEMPO_VIEW 1\n")
+    if OBSERVATIONS=="planning":
+        out.insert(0,"#define PLANNING_VIEW 1\n")
     return "".join(out)

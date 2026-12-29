@@ -101,7 +101,14 @@ struct Agent {
         }
         return k;
     }
+#ifdef STRATEGY_VIEW
+    D void reward(int amount) {
+        int reward=(int(last)>>REWARD_SHIFT)+amount;
+        last=(last&((1u<<REWARD_SHIFT)-1u))|(u32(max(-2048,min(2047,reward)))<<REWARD_SHIFT);
+    }
+#else // STRATEGY_VIEW
     D void reward(int amount) {last+=u32(amount)<<REWARD_SHIFT;}
+#endif // STRATEGY_VIEW
     D void append(int s,int action,int reward) {
         if(size) path[(size-1)*stride]=last;
         last=u32(s)|(u32(action)<<STATE_BITS)|(u32(reward)<<REWARD_SHIFT);

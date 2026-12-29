@@ -146,6 +146,10 @@ class Run:
             w1=gen.standard_normal((32,h))*np.sqrt(2/(32+h))
             w2=gen.standard_normal((h,16))*.02/np.sqrt(h)
             w2[:,[9] if self.arena.NAME=="frontier" else [9,14]]*=20
+            if getattr(self.par, "uniform_start", False):
+                # With a random hidden layer, equal initial logits give uniform
+                # play and nonzero gradients for all legal actions.
+                w2[:, :9] = 0.
             layers.extend((w1.ravel(),w2.ravel()))
         self.initial=np.concatenate(layers).astype(np.float32)
         self.gpu.upload(self.initial,self.weights)
@@ -208,7 +212,10 @@ class Run:
 
 def cuda_source(arena):
     files = ("agent.cuh", *getattr(arena,"HEADERS",()), arena.SOURCE, "rollout.cu", "ppo.cu", "mlp.cu")
-    return arena.tables()+"\n".join((ROOT/f).read_text(encoding="utf-8") for f in files)
+    src = "\n".join((ROOT/f).read_text(encoding="utf-8") for f in files)
+    if hasattr(arena, "policy_source"):
+        src = arena.policy_source(src)
+    return arena.tables()+src
 
 
 def thresholds(logs,final,levels=(.8,.9)):

@@ -79,6 +79,15 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
             neg_entropy+=p[a]*__logf(fmaxf(p[a],1.e-20f));
         }
         float *g=dy;
+#ifdef BINARY_VIEW
+        // A fork can occur only once in several thousand decisions. Preserve
+        // exploration in both directions while the rest of the policy learns.
+#ifdef TEMPO_VIEW
+        if(s>=BRANCH_ID && s<BRANCH_ID+18) ent*=branch_entropy[0];
+#else // TEMPO_VIEW
+        if(s>=BRANCH_ID) ent*=branch_entropy[0];
+#endif // TEMPO_VIEW
+#endif // BINARY_VIEW
         #pragma unroll
         for(int k=0;k<OUTPUTS;k++) g[k]=0.f;
         #pragma unroll

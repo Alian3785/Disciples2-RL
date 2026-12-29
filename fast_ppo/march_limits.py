@@ -148,6 +148,7 @@ def sweep(run, n, seed):
     try:
         for threshold in gates:
             m.configure_mission("mizrael",max(horizons),limit,threshold,m.OBSERVATIONS)
+            m.restore_navigation(settings)
             data=samples(binary(),policy,n,seed)
             reached=data[:,REF.index("mizrael_episodes")]>0
             won=data[:,3]==1
@@ -162,6 +163,7 @@ def sweep(run, n, seed):
                 lost=(~win & (reference==1)[:,None]).sum(0).tolist()))
     finally:
         m.configure_mission("mizrael",days,limit,gate,m.OBSERVATIONS)
+        m.restore_navigation(settings)
     path=run/f"gates_{seed}.json"
     path.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print(path,flush=True)

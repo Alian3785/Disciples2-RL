@@ -47,7 +47,7 @@ API void screen(const int *best,int n,u32 seed,int *out) {
 REF=train.COUNTERS+m.EXTRA_COUNTERS
 def binary(extra=""):
     def readfile(f):
-        return (ROOT/f).read_text(encoding="utf-8")
+        return m.policy_source((ROOT/f).read_text(encoding="utf-8"))
     main=PRE+m.tables()+readfile("agent.cuh").split("// Whole warp")[0]
     main+="\n".join(readfile(f) for f in m.HEADERS)
     main+=readfile(m.SOURCE).split("D void collect(")[0]+POST+extra
@@ -82,13 +82,13 @@ def samples(lib,best,n,seed):
 from functools import lru_cache
 
 @lru_cache(maxsize=1)
-def _inputs(observations):
+def _inputs(observations, faction):
     return m.features(),m.action_mask()
 
 def inputs():
     # A single comparison process can load checkpoints with different
     # encodings of the same state numbers.
-    return _inputs(m.OBSERVATIONS)
+    return _inputs(m.OBSERVATIONS, m.board.FACTION)
 
 def actor(w,base=None,old=None):
     f,legal=inputs()

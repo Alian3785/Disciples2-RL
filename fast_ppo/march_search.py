@@ -1,4 +1,4 @@
-"""Single-process search and checkpoint fine-tuning for the 80-battle Legions map.
+"""Single-process search and checkpoint fine-tuning for the 80-battle campaign.
 
 All stages use the same environment and policy networks. The controller can
 change the proposal distribution and selection score, never the game state.
@@ -249,15 +249,20 @@ def quality(pair):
     return min(q["win_rate"] for q in pair)
 
 
-def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard"):
+def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard", faction="legions"):
     if profile != "baseline" and mission != "mizrael":
         raise ValueError("This search profile requires --objective mizrael")
     warm=profile in ("portfolio","scaled","fast")
     quick=profile=="fast"
     scaled=profile in ("scaled","fast")
-    if warm and observations!="economy":
-        raise ValueError("The opening portfolio requires --observations economy")
-    frontier.configure_mission(mission, days, limit, min_wins, observations)
+    routed = observations in frontier.ROUTED
+    if routed and not (profile=="fast" and mission=="mizrael"):
+        raise ValueError("Learned navigation uses --profile fast --objective mizrael")
+    if routed:
+        import march_routes
+    if warm and observations=="standard":
+        raise ValueError("The opening portfolio requires economy or campaign observations")
+    frontier.configure_mission(mission, days, limit, min_wins, observations, faction)
     if mission != "clear" and from_short is not None:
         raise ValueError("The historic short run required a full clearance")
     if from_short is not None and from_agent is not None:
@@ -267,6 +272,9 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         import hashlib
         final = json.loads((from_agent/"final.json").read_text(encoding="utf-8"))
         source = from_agent / "agent.npz"
+        if routed:
+            prior_meta=json.loads((from_agent/"clock.json").read_text(encoding="utf-8"))
+            frontier.restore_navigation(prior_meta)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         sig = frontier.signature(train.cuda_source(frontier))
         # The previous 360-day policy has the same heads and input layout
@@ -308,6 +316,8 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                            [f"-DREST_HP={setup.rest_hp}", f"-DCAST_HP={setup.cast_hp}"])
     finally:
         machine.close()
+    if routed and from_agent is None:
+        route_lib=march_routes.prepare()
     preparation = clock() - preparation_start
     print("GPU preparation", round(preparation,3), "s before training", flush=True)
     start = clock()
@@ -340,7 +350,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         gen_base=max(q.get("generation",0) for q in carry)
         cycle_base=max(q.get("cycle",0) for q in carry)
     out.mkdir(parents=True, exist_ok=False)
-    print("Legions on GPU", out, "seed", seed, "budget", duration, "s", "objective", mission, "days/decisions/min wins", days, limit, min_wins, flush=True)
+    print(faction, "on GPU", out, "seed", seed, "budget", duration, "s", "objective", mission, "days/decisions/min wins", days, limit, min_wins, flush=True)
     seed_rng = np.random.default_rng(seed)
     meta = dict(
         start=start,
@@ -349,6 +359,9 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         seed=seed,
         signature=frontier.signature(train.cuda_source(frontier)),
         objective=mission,
+        faction=faction,
+        hero=frontier.board.UNITS[frontier.board.ACADEMY.hero].key,
+        warrior_regen_pct=frontier.WARRIOR_REGEN,
         initialization="fresh" if from_agent is None and from_short is None else "resume",
         days=frontier.MAX_DAYS,limit=frontier.LIMIT,min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
         target=0.90,
@@ -390,6 +403,12 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
 
     def initial():
         save_json("clock.json", meta)
+        if routed:
+            allowance=min(132.,duration*.40)
+            route,route_base=march_routes.train_routes(route_lib,nextseed(),start+allowance,record,start)
+            meta.update(route,signature=frontier.signature(train.cuda_source(frontier)))
+            save_json("clock.json",meta)
+        init_start=elapsed()
         params = [
             (
                 "--updates 640 --entropy .037 --final-entropy .001 --gae .994 --lr .013 --final-lr .002 --vf .036",
@@ -446,7 +465,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                 params=[(f"{schedule} --entropy .00008 --final-entropy .00001 --gae .9995 --gamma .9999 "
                          f"--lr {lr} --final-lr .000002 --vf .002", {}) for lr in rates]
         for j, (cfg, prior) in enumerate(params):
-            if j and elapsed() > min(222, duration * 0.23):
+            if j and elapsed()-init_start > min(222, duration * 0.23):
                 break
             actor_start=elapsed()
             p = opts(cfg + " --seed " + str(nextseed()))
@@ -458,7 +477,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                     random_base=download(g)
                     choices=[]
                     draws=(nextseed(),nextseed())
-                    for h in range(32 if quick else 16):
+                    for h in range(10 if routed else 32 if quick else 16):
                         trial_start=elapsed()
                         params0=(march_priors.focused(generator) if scaled and h%5
                                  else march_priors.draw(generator))
@@ -469,16 +488,28 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                             scale=(1.5,2.4)[j]
                         else:
                             scale=((1.25,1.9,1.5,2.4) if scaled else (.65,.43,.85,.55))[j]
-                        w0=march_priors.propose(random_base,params0,scale=scale)
+                        if routed:
+                            params0=meta["route_plan"]
+                            if h>=3:
+                                dummy=np.zeros(len(meta["patrol_preferences"]),np.float32)
+                                params0,_=march_routes.variation(params0,dummy,generator)
+                            # Carry the actual winner, including the small
+                            # weights that decide ties between fallback hires.
+                            scale=(2.,3.8,6.)[(h+j)%3]
+                            w0=march_routes.propose(route_base if h<3 else random_base,params0,scale)
+                        else:
+                            if faction!="legions":
+                                params0=march_priors.native(params0,faction,generator,h)
+                            w0=march_priors.propose(random_base,params0,scale=scale)
                         load(g,w0)
                         pair=[g.control(a,k) for a,k in zip((1,0),draws)]
                         score=objective(pair,0,profile=profile)
-                        choices.append((score,w0,params0))
+                        choices.append((score,w0,params0,scale))
                         record(dict(phase="opening",actor=j,candidate=h,elapsed=elapsed(),score=score,
                                     seconds=elapsed()-trial_start,
                                     params=params0,scale=scale,greedy=compact(pair[0]),sampled=compact(pair[1]),
                                     steps=sum(v["steps"] for v in pair)))
-                    _,w0,params0=max(choices,key=lambda v:v[0])
+                    _,w0,params0,scale=max(choices,key=lambda v:v[0])
                     load(g,w0)
                     prior=dict(scale=scale,params=params0)
                     save(f"initial_{j}_prior",w0)
@@ -530,7 +561,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                             *[round(q["fights_won"], 2) for q in pair],
                             flush=True,
                         )
-                    if elapsed() > min(233, duration * 0.24) or (elapsed()-actor_start>49 and i>=63):
+                    if elapsed()-init_start > min(233, duration * 0.24) or (elapsed()-actor_start>49 and i>=63):
                         break
                 save(name, download(g))
             finally:
@@ -538,6 +569,10 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         print("Initial population ready", clock() - start, flush=True)
 
     if from_agent is not None:
+        if routed:
+            meta["patrol_preferences"]=prior_meta["patrol_preferences"]
+            if observations=="planning":
+                meta["goal_contexts"]=prior_meta["goal_contexts"]
         meta.update(continued_from=from_agent.name,parent_sha256=digest,previous_signature=final["arena_signature"],
                     new_compass_inputs=legacy,days=frontier.MAX_DAYS,limit=frontier.LIMIT,optimizer_reset=True)
         save_json("clock.json",meta)
@@ -986,7 +1021,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
             start_utc=meta["start_utc"],
             finished_utc=datetime.now(timezone.utc).isoformat(),
             arena_signature=meta["signature"],
-            objective=mission,
+            objective=mission, faction=faction, hero=meta["hero"], warrior_regen_pct=frontier.WARRIOR_REGEN,
             days=frontier.MAX_DAYS, limit=frontier.LIMIT, min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
             initialization=meta["initialization"],
             seed=seed,
@@ -1040,10 +1075,11 @@ def main():
     parser.add_argument("--seconds", type=int, default=3600, help="Total time shared by all search stages.")
     parser.add_argument("--objective", choices=frontier.OBJECTIVES, default="clear",
                         help="Win by clearing all squads or defeating Mizrael.")
+    parser.add_argument("--faction", choices=frontier.FACTIONS, default="legions")
     parser.add_argument("--days", type=int, default=360, help="Episode day limit")
     parser.add_argument("--decisions", type=int, default=9600, help="Combined strategic and tactical action cap")
     parser.add_argument("--min-wins", type=int, default=0, help="Previous victories needed to open the Imperial gate")
-    parser.add_argument("--observations", choices=("standard","economy"), default="standard")
+    parser.add_argument("--observations", choices=frontier.VIEWS, default="standard")
     parser.add_argument("--profile", choices=("baseline","preparation","portfolio","scaled","fast"), default="baseline",
                         help="Population and checkpoint ranking before consistent victories")
     parser.add_argument("--output", type=Path, help="New directory for this run, created on start.")
@@ -1061,7 +1097,7 @@ def main():
         parser.error(f"Choose a new directory. {output} already exists.")
     os.environ["NUMBERGRID_COMET_VIEW_SCOPE"] = os.environ.get("COMET_PROJECT_NAME", "march80-"+args.objective)
     run(output.resolve(), args.seed, args.seconds, diverse=args.diverse,from_short=args.from_short,
-        from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,observations=args.observations)
+        from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,observations=args.observations,faction=args.faction)
 
 
 if __name__ == "__main__":

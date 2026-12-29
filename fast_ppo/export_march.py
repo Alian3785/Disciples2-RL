@@ -34,7 +34,7 @@ def decode(raw):
     masks = arena.action_mask()
     x = arena.features()
     words = raw["moves"].view(np.int32).tolist()
-    mp, wins = 20, 0
+    mp, wins = board.ACADEMY.movement, 0
     rows = raw["rows"].tolist()
     for offset, row in enumerate(rows):
         meta = row[0]
@@ -53,7 +53,8 @@ def decode(raw):
             if rows[offset+1][0] & 255 != 24 and not (a < arena.GOAL and b == 8):
                 continue
             if a < arena.GOAL and b == 8:
-                kind, mp = 35, 0
+                # The simulator uses 35 for a warrior taking wolf form.
+                kind, mp = 36, 0
             status, combat, other = events[-1][8:16], events[-1][16], events[-1][17:]
         else:
             codes = unpack(row[1],16,3) + unpack(row[16],16,3)
@@ -69,9 +70,9 @@ def decode(raw):
             if kind == 15:
                 mp = b
             if kind == 9:
-                hero = next(j for j,k in enumerate(codes) if board.UNITS[k].base == 1)
+                hero = next(j for j,k in enumerate(codes) if board.UNITS[k].base == board.ACADEMY.hero)
                 level = board.UNITS[codes[hero]].level
-                maximum = (19 + level + 4*(level >= 2)) if hp[hero] else 20
+                maximum = board.ACADEMY.movement + (level - 1 + 4*(level >= 2) if hp[hero] else 0)
                 mp = max(0, mp - (maximum+1)//2)
             if kind == 16 and b == 1:
                 wins += 1
@@ -128,7 +129,12 @@ def account(events, choices):
             kind, actor, result = e[:3]
             if kind == 1:
                 served = {1: (8, 9, 10), 2: range(12,21), 3: range(12,21), 4: (), 5: (22,23), 6: (25,26,27,28,31), 7: (25,26,27,28,31)}
-                if any(unit in served[actor] for unit in old[12]):
+                if board.FACTION == "legions":
+                    applies = any(unit in served[actor] for unit in old[12])
+                else:
+                    applies = any(board.ACADEMY.line[board.UNITS[k].base] == actor and
+                                  board.TRANSITIONS.get(k) for k in old[12])
+                if applies:
                     delta["building"] += 48
             elif kind == 2:
                 target = result
@@ -194,12 +200,14 @@ def episode_summary(events, stats):
     starts = [i for i,e in enumerate(events) if e[0] == 9 and e[1] == board.MIZRAEL]
     start = starts[-1]
     last = next(i for i in range(start,len(events)) if events[i][0] == 16)
-    damage = [0]*6
+    damage, periodic = [0]*6, 0
     skipped, attacks, rounds = [], [], []
     for i in range(start+1, last):
         e, p = events[i], events[i-1]
         if e[0] == 11:
             damage[e[1]] += p[16][2][0]-e[16][2][0]
+        if e[0] == 28:
+            periodic += p[16][2][0]-e[16][2][0]
         if e[0] == 25:
             skipped.append(i)
         if e[0] == 12:
@@ -207,7 +215,7 @@ def episode_summary(events, stats):
         if e[0] == 10:
             rounds.append(i)
     counts = Counter(e[0] for e in events)
-    if (sum(damage) != board.UNITS[board.ID[board.GUARDIAN_KEY]].hp or counts[9] != stats["battle_count"]
+    if (sum(damage)+periodic != board.UNITS[board.ID[board.GUARDIAN_KEY]].hp or counts[9] != stats["battle_count"]
         or sum(e[0]==10 for j in starts for e in events[j:next(i for i in range(j,len(events)) if events[i][0]==16)]) != stats["mizrael_rounds"] or counts[8] != stats["upgrades"]
         or counts[18] != stats["purchases"] or counts[4] != stats["hires"]
         or counts[30] != sum(stats["combat_"+k] for k in ("50","100","200","life"))
@@ -226,7 +234,7 @@ def episode_summary(events, stats):
             if (events[t-1][17][hand]!=item or e[17][hand] or
                 events[t-1][10][item-1]!=e[10][item-1]+1):
                 raise ValueError(f"Bad combat potion at {t}")
-    return dict(attempts=starts,damage=damage, skipped=skipped, attacks=attacks, rounds=rounds, start=start, end=last)
+    return dict(attempts=starts,damage=damage,periodic=periodic, skipped=skipped, attacks=attacks, rounds=rounds, start=start, end=last)
 
 def reference_controls(folder, duration):
     """Same map, earlier objective. Retain the common boss metric, not its clear rate."""
@@ -284,7 +292,7 @@ def training(report):
                 limits=[{k:v for k,v in c.items() if k!='sha256'} for c in report.get("comparison",[])])
 
 
-def collect(index,mode="greedy"):
+def collect(index,mode="greedy", *, output=None, extra=None):
     raw = cached(FOLDER,mode,index)
     if not raw["stats"]["wins"]:
         raise ValueError("Select an episode that completed the mission")
@@ -323,8 +331,15 @@ def collect(index,mode="greedy"):
                 cities=[k.name for k in board.CITIES], items=board.CHESTS, home=board.HOME,
                 hire=board.OFFERS, hireCost=board.PRICES, price=board.COSTS, moves=board.MOVES,
                 units={i:view(i) for i in sorted(used)})
+    if extra:
+        data.update(extra)
+    if output is None:
+        # Older single-faction clients have no wolf-form event.
+        for event in events:
+            if event[0] == 36:
+                event[0] = 35
     record = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",",":")).replace("</", "<\\/")
-    (SITE/"data.js").write_text("window.FRONTIER="+record+";\n", encoding="utf-8")
+    (output or SITE/"data.js").write_text("window.FRONTIER="+record+";\n", encoding="utf-8")
     print(f"{len(events)} frames, {len(choices)} decisions, {len(states)} distinct observations, {len(record)} chars")
     print("Shared damage:", boss["damage"], " lost turns:",len(boss["skipped"]), "reward:",breakdown)
     print("Frames:",Counter(row[0] for row in events))

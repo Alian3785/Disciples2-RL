@@ -17,17 +17,18 @@ struct Six {
 };
 D int byte(Six x,int i){return x.get(i);}
 D Six put(Six x,int i,int value,int){x.set(i,value);return x;}
-D bool duke(int k){return unit_base[k]==1;}
+D bool leader_unit(int k){return unit_base[k]==army[0];}
+D int faction(){return army[5];}
 D int col(int slot){return slot<3?slot:slot-3;}
-D int leader_capacity(int level){return 3+int(level>=3)+int(level>=6);}
+D int leader_capacity(int level){return army[3]+int(level>=3)+int(level>=6);}
 
 struct Party {
-    Six units{1ull<<16,0},hp{150ull<<16,0};
+    Six units{u64(army[0])<<16,0},hp{u64(army[1])<<16,0};
     u64 front_xp=0,back_xp=0;
     int leader=1, load=0, gold=400, bags=(1<<N_BAGS)-1, stock=START_STOCK;
     u64 inv=START_INVENTORY, elixirs=0;  // 4 bits per bottle count, 8 flags per fighter
     int hands=0, equipped_today=0;
-    int melee=0,caster=0,spire=0,pit=0,shrine=0,built=0;
+    int melee=0,caster=0,spire=0,pit=0,shrine=0,built=0,lines=0;
     int swaps=0,used=0;
     D int hand(int i) const {return (hands>>(4*i))&15;}
     D int id(int i) const {return units.get(i);}
@@ -38,7 +39,7 @@ struct Party {
     D bool alive() const {return life(leader)>0;}
     D bool claw() const {return !(bags&4) && alive();}
     D int price_mp() const {return alive()?2:4;}
-    D int moves() const {return alive()?20+(level()-1)+4*(level()>=2):20;}
+    D int moves() const {return alive()?army[2]+(level()-1)+4*(level()>=2):army[2];}
     D int exp(int i) const {return ((i<3?front_xp:back_xp)>>(16*col(i)))&65535;}
     D void set_xp(int i,int amount) {
         if(i<3) front_xp=put(front_xp,i,amount,16);
@@ -74,7 +75,7 @@ struct Party {
         units=put(units,slot,k,8);
         hp=put(hp,slot,health,10);
         set_xp(slot,experience);
-        if(duke(k)) leader=slot;
+        if(leader_unit(k)) leader=slot;
     }
     D void exchange(int a,int b) {
         int id_a=id(a), hp_a=life(a), xp_a=exp(a);
@@ -100,7 +101,7 @@ struct Party {
         #pragma unroll
         for(int i=0;i<6;i++) {
             int h=life(i), k=id(i), cap=unit_hp[k];
-            int pct=unit_regen[k]+15+settlement_bonus;
+            int pct=unit_regen[k]+WARRIOR_REGEN+settlement_bonus;
             if(h) hp=put(hp,i,min(cap,h+cap*pct/100),10);
         }
     }
@@ -127,6 +128,15 @@ static_assert(CAMPS>64 && CAMPS<=128);
 
 struct Episode : BasicCounters {
     int m[COUNTER_N]={};
+#ifdef TEMPO_VIEW
+    int goals_since_win=0;
+#endif // TEMPO_VIEW
+#ifdef SURVIVAL_VIEW
+    int saved_by_dose=0;
+#endif // SURVIVAL_VIEW
+#ifdef SUPPLY_VIEW
+    int unused_doses=0;
+#endif // SUPPLY_VIEW
     Sites remaining{~0ull,~0ull>>(128-CAMPS)};
     u64 ruin_hp0=enemy_health[RUIN_FIRST],ruin_hp1=enemy_health[RUIN_FIRST+1];
     int pos=HOME;
@@ -234,13 +244,91 @@ D int building_mask(const Party &p) {
     return legal;
 }
 
+// Each line stores the last purchased building (one-based). Root
+// prerequisites in another line, e.g. for werewolves, are still checked.
+D int parent_house(const Party &p,int line) {
+    int code=(p.lines>>(5*line))&31;
+    return code?code-1:MAX_HOUSES+line;
+}
+D int branch_mask(const Party &p,int parent) {
+    int a=branch_links[2*parent]-1,c=branch_links[2*parent+1]-1;
+    return int(can_build(p,a))+2*int(can_build(p,c));
+}
+template<bool learn>
+D void construct_native(Party &p,Agent &agent,Random &r,Episode &ep) {
+    int mask=0;
+    #pragma unroll
+    for(int j=0;j<5;j++) if(branch_mask(p,parent_house(p,j))) mask|=bit(j);
+    if(!mask) return;
+    int a=choice<learn>(agent,r,ep,BUILD_ID+mask+128*(p.melee+4*p.caster),-1);
+    if(!a || a>5) return;
+    int line=a-1,parent=parent_house(p,line),options=branch_mask(p,parent);
+    if(!options) return;
+    int path=first(options);
+    if(options==3) {
+        if(ep.capped()) return;
+        path=choice<learn>(agent,r,ep,BUILD_ID+96+512*fork_code[parent],-1)-6;
+        if(unsigned(path)>1) return;
+    }
+    int n=branch_links[2*parent+path]-1;
+    if(!can_build(p,n)) return;
+    p.lines=(p.lines&~(31<<(5*line))) | ((n+1)<<(5*line));
+    if(line==0) p.melee=min(3,p.melee+1);
+    if(line==1) p.caster=min(9,p.caster+1);
+    p.shrine|=n==army[4];
+    p.built|=bit(n);
+    p.gold-=construction_cost[n];
+    ep.m[M_spent]+=construction_cost[n];
+    bool applicable=false;
+    #pragma unroll
+    for(int i=0;i<6;i++) {
+        int k=p.id(i);
+        applicable|=unit_line[unit_base[k]]==a && next_build0[k];
+    }
+    if(learn && applicable) agent.reward(48);
+    ++ep.m[M_houses];
+    ++ep.m[M_built_0+n];
+    EVENT(1,a,n);
+}
+
 template<bool learn>
 D void construct(Party &p,Agent &agent,Random &r,Episode &ep) {
+    if(faction()!=F_LEGIONS) {construct_native<learn>(p,agent,r,ep);return;}
     int legal_build=building_mask(p);
     if(!legal_build) return;
+#ifdef BINARY_VIEW
+    // Choose a line, then a successor only where both buildings are legal.
+    int options=legal_build;
+    if(options&4) legal_build=(legal_build&~4)|2;
+    if(options&64) legal_build=(legal_build&~64)|32;
+#endif // BINARY_VIEW
+#ifdef PROGRESS_VIEW
+    // Identify the five development lines actually represented in this party.
+    int lines=0;
+    #pragma unroll
+    for(int i=0;i<6;i++) {
+        int line=unit_line[unit_base[p.id(i)]];
+        if(line) lines|=bit(line-1);
+    }
+    int s=BUILD_ID+legal_build+128*lines;
+#ifdef STRATEGY_VIEW
+    s=BUILD_ID+legal_build+128*((lines&3)+4*p.caster);
+#endif // STRATEGY_VIEW
+#else // PROGRESS_VIEW
     int s=BUILD_ID+legal_build+128*(p.melee+4*p.caster);
+#endif // PROGRESS_VIEW
     int a=choice<learn>(agent,r,ep,s,-1);
     if(a==0) return;
+#ifdef BINARY_VIEW
+    if(a==2 || a==6) {
+        int choices=(options>>(a-1))&3;
+        if(choices==3) {
+            if(ep.capped()) return;
+            int parent=a==2?p.caster:10+p.pit;
+            a+=choice<learn>(agent,r,ep,BRANCH_ID+parent,-1);
+        } else if(choices==2) ++a;
+    }
+#endif // BINARY_VIEW
     int n=house(p,a);
     if(!can_build(p,n)) return;
     if(a==1) ++p.melee;
@@ -258,7 +346,11 @@ D void construct(Party &p,Agent &agent,Random &r,Episode &ep) {
         applicable|=(a==1 && k>=8 && k<=10) || ((a==2 || a==3) && k>=12 && k<=20)
                     || (a==5 && (k==22 || k==23)) || (a>=6 && ((k>=25 && k<=28)||k==31));
     }
+#ifdef PROGRESS_VIEW
+    if(learn) agent.reward(applicable ? 72 : -16);
+#else // PROGRESS_VIEW
     if(learn && applicable) agent.reward(48);
+#endif // PROGRESS_VIEW
     ++ep.m[M_houses];
     ++ep.m[M_built_0+n];
     EVENT(1,a,n);
@@ -467,6 +559,13 @@ D bool lesson(Party &p,Episode &ep,int i) {
     return true;
 }
 
+// A hint only: the action mask still contains all living eligible units.
+D bool priority_ally(int k) {
+    int n=unit_number[k];
+    return n==65 || n==79 || n==174 || n==179 || n==151 || n==150 ||
+           n==8034 || n==8035 || n==159;
+}
+
 // Distinct temporary modifiers stack. Permanent iron skin is bit 6.
 // A repeated dose of a given kind is illegal until the next rest.
 D int buff_targets(const Party &p,int kind) {
@@ -518,6 +617,11 @@ struct Services {
               | ((ep.city()<0 && p.swaps<3)<<8);
         int place=(access||merc_access[ep.pos])?1:(shop_access[ep.pos]?2:(trainer_access[ep.pos]?3:(ep.near_empire()?5:(ep.near_boss()?4:0))));
         flags=(worst_fraction<45)+(worst_fraction<75)+3*(!p.alive())+6*place;
+#ifdef CAMPAIGN_VIEW
+        // Service states distinguish the actual leadership already spent.
+        // Never suppress a legal hire, including in an occupied city.
+        if(place==1) flags=6+(hires && p.alive()?p.load:5);
+#endif // CAMPAIGN_VIEW
     }
 };
 
@@ -554,18 +658,60 @@ D void manage(Party &p,Agent &agent,Random &r,Episode &ep) {
                 EVENT(5,i,j);
             }
         } else if(a==7 && menu.lessons) {
+#ifdef TEMPO_VIEW
+            // Choose between two nonempty level ranges, then a party slot.
+            // All affordable lessons remain available, including rank-ups.
+            int low=0, eligible=menu.lessons&63;
+            for(int i=0;i<6;i++) if(unit_level[p.id(i)]<4) low|=bit(i);
+            low&=eligible;
+            if(low && low!=eligible) {
+                int tier=choice<learn>(agent,r,ep,BRANCH_ID+24,-1);
+                if(ep.capped()) return;
+                eligible=tier?(eligible&~low):low;
+            }
+            int slot=choice<learn>(agent,r,ep,TRAINER_ID+eligible+64*int(!(eligible&low)),-1);
+#else // TEMPO_VIEW
             int slot=choice<learn>(agent,r,ep,TRAINER_ID+menu.lessons,-1);
+#endif // TEMPO_VIEW
+#ifdef PROGRESS_VIEW
+            int amount=lesson_amount(p,slot);
+#ifdef QUEST_VIEW
+            // Only initial training XP earns a small, bounded bonus.
+            int credit=min(amount,max(0,600-ep.m[M_training_xp]));
+            if(lesson(p,ep,slot) && learn) agent.reward(credit/4);
+#else // QUEST_VIEW
+            if(lesson(p,ep,slot) && learn) agent.reward(min(160,amount/2));
+#endif // QUEST_VIEW
+#else // PROGRESS_VIEW
             lesson(p,ep,slot);
+#endif // PROGRESS_VIEW
         } else if(a==7 && menu.trade) {
             int j=choice<learn>(agent,r,ep,shop_state(p),-1);
+#ifdef PROGRESS_VIEW
+#ifdef SUPPLY_VIEW
+            // The merchant has finite stock. No reward for repeat visits.
+            if(buy(p,ep,j) && learn) agent.reward(12+shop_price[j]/10+320*(shop_item[j]==4));
+#else // SUPPLY_VIEW
+            if(buy(p,ep,j) && learn) agent.reward(12+shop_price[j]/10);
+#endif // SUPPLY_VIEW
+#else // PROGRESS_VIEW
             buy(p,ep,j);
+#endif // PROGRESS_VIEW
         } else if(a==7) {
             int casters=0;
             #pragma unroll
-            for(int i=0;i<6;i++) casters+=unit_base[p.id(i)]>=12 && unit_base[p.id(i)]<=21;
+            for(int i=0;i<6;i++) casters+=unit_line[unit_base[p.id(i)]]==2;
             int context=p.load+6*int(casters>0);
             int j=(menu.hires&(menu.hires-1))?choice<learn>(agent,r,ep,HIRE_ID+menu.hires+64*context,-1):first(menu.hires);
+#ifdef PROGRESS_VIEW
+#ifdef HORIZON_VIEW
+            if(enlist(p,ep,j) && learn) agent.reward(384);
+#else // HORIZON_VIEW
+            if(enlist(p,ep,j) && learn) agent.reward(192*unit_size[offer[j]]);
+#endif // HORIZON_VIEW
+#else // PROGRESS_VIEW
             if(enlist(p,ep,j) && learn) agent.reward(768);
+#endif // PROGRESS_VIEW
         } else if(a==6) {
             int flags=(p.veterans()>=5)+2*int(p.level()>=4)+4*int(p.claw())+8*int(ep.near_empire());
             int kind=(menu.tonics&(menu.tonics-1))?
@@ -573,13 +719,29 @@ D void manage(Party &p,Agent &agent,Random &r,Episode &ep) {
             if(ep.capped()) return;
             int targets=buff_targets(p,kind);
             int hint=(targets&bit(p.leader))?p.leader:first(targets);
+#ifdef PROGRESS_VIEW
+            hint=p.leader;
+#else // PROGRESS_VIEW
             if(kind<=1 && ep.near_empire()) {
                 #pragma unroll
-                for(int i=5;i>=0;i--) if((targets&bit(i)) && unit_base[p.id(i)]==19) hint=i;
+                for(int i=5;i>=0;i--) if((targets&bit(i)) && priority_ally(p.id(i))) hint=i;
             }
+#endif // PROGRESS_VIEW
             int phase=(!kind && ep.near_empire())?8:(kind==4?7:kind==5?6:kind==6?4:4+kind);
             int slot=slot_choice<learn>(agent,r,ep,targets,hint,phase);
+#ifdef STRATEGY_VIEW
+            // Temporary effects expire at night, including unused doses.
+#ifdef SUPPLY_VIEW
+            if(drink(p,ep,kind,slot) && learn && kind<6) {
+                ++ep.unused_doses;
+                agent.reward(-48);
+            }
+#else // SUPPLY_VIEW
+            if(drink(p,ep,kind,slot) && learn && kind<6) agent.reward(-48);
+#endif // SUPPLY_VIEW
+#else // STRATEGY_VIEW
             drink(p,ep,kind,slot);
+#endif // STRATEGY_VIEW
         } else {
             if(a==5) {
                 int options=(menu.paid!=0)+2*(menu.raise!=0);

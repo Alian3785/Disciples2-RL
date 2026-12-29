@@ -1,0 +1,216 @@
+{
+  "run": "pure_ppo_undead_202612401_300s",
+  "seed": 202612401,
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "objective": "mizrael",
+  "rule": {
+    "days": 300,
+    "limit": 6200,
+    "min_wins": 33,
+    "faction": "undead_hordes",
+    "warrior_regen_pct": 15,
+    "observations": "campaign"
+  },
+  "schedule": "linear decay during the first 90% of the budget",
+  "ppo": {
+    "arena": "march",
+    "batch": 1024,
+    "interval": 16,
+    "control": 2048,
+    "stop_at": null,
+    "stop_train": 0.0,
+    "holdout": 65536,
+    "rest_hp": 96,
+    "cast_hp": 80,
+    "epochs": 4,
+    "gamma": 0.9997,
+    "gae": 0.997,
+    "clip": 0.2,
+    "vf": 0.025,
+    "entropy": 0.016,
+    "final_entropy": 0.0002,
+    "grad_clip": 0.5,
+    "lr": 0.007,
+    "final_lr": 0.00015,
+    "threads": 32,
+    "seed": 202612401
+  },
+  "start": "2026-12-28T18:19:19.432818+00:00",
+  "finish": "2026-12-28T18:24:19.616204+00:00",
+  "initial_sha256": "6d826d420cc91730a8a9beac08b758a3ce30a9de80ad62590d75ea5c50a5d3b1",
+  "weights_sha256": "190d25595031880cb3b5e1e7d239416026a1745c3bdfec695ca026da9d1d1a92",
+  "setup_s": 0.6378917999973055,
+  "wall_s": 300.0026139000038,
+  "holdout_s": 0.18078629999945406,
+  "training": {
+    "updates": 102062,
+    "episodes": 104511488,
+    "wins": 0,
+    "visits": 0,
+    "steps": 19093710927,
+    "seconds": 293.77285240002675,
+    "steps_per_second": 64994810.68795403,
+    "steps_per_wall_second": 63645148.54981989
+  },
+  "holdout_seed": 3854002572,
+  "last_weights": {
+    "greedy": {
+      "episodes": 65536,
+      "wins": 0,
+      "win_percent": 0.0,
+      "visits": 0,
+      "fights_won": 4.6174,
+      "mean_nights": 12.0297,
+      "loss_percent": 100.0,
+      "timeout_percent": 0.0,
+      "losses": {
+        "start": 2785,
+        "middle": 9581,
+        "heavy": 53170
+      },
+      "mean_hires": {
+        "Воин": 1.0,
+        "Привидение": 1.0,
+        "Адепт": 1.0
+      },
+      "upgrades": 0.811309814453125,
+      "leadership4": 0.0,
+      "mean_level": 1.811309814453125,
+      "common_buildings": {},
+      "means": {
+        "houses": 0.0,
+        "battle_count": 5.617447,
+        "early": 3.806137,
+        "middle": 0.81131,
+        "heavy": 0.0,
+        "outer": 0.0,
+        "dragon_encounters": 0.0,
+        "trainer_visits": 0.0,
+        "returns": 0.0,
+        "walks": 33.214981,
+        "rests": 9.04567,
+        "purchases": 0.0,
+        "artifact": 1.0,
+        "rankups": 0.81131
+      },
+      "loss_heavy_pct": 81.1309814453125
+    },
+    "sampled": {
+      "episodes": 65536,
+      "wins": 0,
+      "win_percent": 0.0,
+      "visits": 0,
+      "fights_won": 4.6631,
+      "mean_nights": 14.8454,
+      "loss_percent": 99.99847412109375,
+      "timeout_percent": 0.00152587890625,
+      "losses": {
+        "start": 2726,
+        "middle": 9779,
+        "heavy": 53029,
+        "outer": 1
+      },
+      "mean_hires": {
+        "Воин": 1.0,
+        "Привидение": 1.0,
+        "Адепт": 1.0
+      },
+      "upgrades": 2.99676513671875,
+      "leadership4": 1.52587890625e-05,
+      "mean_level": 1.835906982421875,
+      "common_buildings": {
+        "Проклятая земля": 0.9841,
+        "Кладбище": 0.6577,
+        "Тёмный храм": 0.9927,
+        "Оккультный храм": 0.9245,
+        "Гробница": 0.995
+      },
+      "means": {
+        "houses": 4.568451,
+        "battle_count": 5.663559,
+        "early": 3.806641,
+        "middle": 0.856171,
+        "heavy": 0.000244,
+        "outer": 0.0,
+        "dragon_encounters": 0.0,
+        "trainer_visits": 0.0,
+        "returns": 0.0,
+        "walks": 33.885788,
+        "rests": 12.187958,
+        "purchases": 0.0,
+        "artifact": 0.999985,
+        "rankups": 0.835907
+      },
+      "loss_heavy_pct": 80.91583251953125
+    }
+  },
+  "hybrid_same_seed": {
+    "run": "01_undead_hordes_1",
+    "results": {
+      "greedy": {
+        "episodes": 65536,
+        "wins": 64253,
+        "win_percent": 98.04229736328125,
+        "visits": 65141,
+        "fights_won": 33.9226,
+        "mean_nights": 281.1178,
+        "loss_percent": 1.88140869140625,
+        "timeout_percent": 0.0762939453125,
+        "losses": {
+          "middle": 147,
+          "heavy": 2,
+          "boss": 196,
+          "mizrael": 888
+        },
+        "mean_hires": {
+          "Воин": 2.0,
+          "Привидение": 2.0
+        },
+        "upgrades": 25.848007202148438,
+        "leadership4": 1.0,
+        "mean_level": 5.9687347412109375,
+        "common_buildings": {
+          "Проклятая земля": 1.0,
+          "Кладбище": 1.0,
+          "Хранилище душ": 1.0,
+          "Крематорий": 1.0,
+          "Гробница": 1.0,
+          "Катакомбы": 1.0
+        }
+      },
+      "sampled": {
+        "episodes": 65536,
+        "wins": 64207,
+        "win_percent": 97.97210693359375,
+        "visits": 65101,
+        "fights_won": 33.9182,
+        "mean_nights": 281.6639,
+        "loss_percent": 1.89056396484375,
+        "timeout_percent": 0.1373291015625,
+        "losses": {
+          "middle": 157,
+          "heavy": 5,
+          "outer": 2,
+          "boss": 181,
+          "mizrael": 894
+        },
+        "mean_hires": {
+          "Воин": 2.0,
+          "Привидение": 2.0
+        },
+        "upgrades": 25.8446044921875,
+        "leadership4": 1.0,
+        "mean_level": 5.9693450927734375,
+        "common_buildings": {
+          "Проклятая земля": 1.0,
+          "Кладбище": 1.0,
+          "Хранилище душ": 1.0,
+          "Крематорий": 1.0,
+          "Гробница": 1.0,
+          "Катакомбы": 1.0
+        }
+      }
+    }
+  },
+  "runner_sha256": "21a4bd6b1e7b0a2881e4f6d257fac06c5811dfd80ab59dac5ff43d39ca592ba3"
+}

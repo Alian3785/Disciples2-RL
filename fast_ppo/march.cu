@@ -21,7 +21,7 @@ D int nearest(int pos,int region_id,u32 available) {
 D bool imperial_open(const Episode &ep) {
     return ep.victories>=MIZRAEL_MIN_WINS;
 }
-// Direct attacks on city and Imperial gates require a living Duke.
+// Direct attacks on city and Imperial gates require a living leader.
 // The elite is always attackable, even by a single inexperienced unit.
 D int movement_mask(const Party &p,const Episode &ep,int mask,int bearing) {
     int codes=gated_steps[ep.pos];
@@ -94,7 +94,7 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
               4*(MIZRAEL_ONLY ? experienced_allies(p)>=2 : p.veterans()>=5)
               +8*(MIZRAEL_MIN_WINS ? imperial_open(ep) : p.level()>=(MIZRAEL_ONLY?6:5));
     if(ECONOMY_VIEW) {
-        // Visible budget bands, the Duke's XP and the merchant's armour stock.
+        // Visible budget bands, the leader's XP and the merchant's armour stock.
         // Keep the entire goal mask: these are observations, not orders.
         bool can_study=p.level()<3 && p.exp(p.leader)+1<unit_threshold[p.id(p.leader)];
         bool stocked=stock_left(p,1)>0 && potion_count(p,5)<2;
@@ -102,8 +102,47 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
                  || (!shop_access[ep.pos] && p.level()>=3 && p.gold>=2100 && stocked);
         flags=(p.vacant()>0)+2*(p.occupied()!=p.live() && available(p,4)<=0)
               +4*funded+8*imperial_open(ep);
+#ifdef CAMPAIGN_VIEW
+        // Alternative observations. Expose progress rather than encoding
+        // every state beyond the opening of the gate as the same bit.
+        const int n=ep.victories;
+        const int progress=(n>=12)+(n>=18)+(n>=24)+(n>=30)+(n>=33)
+                          +(n>=38)+(n>=44)+(n>=49)+(n>=54)+(n>=59);
+        bool supply=stock_left(p,1)>0 && p.gold>=2100 && !shop_access[ep.pos];
+        if(p.occupied()!=p.live() && available(p,4)==0) flags=0;
+        else if(p.level()<3) flags=funded?1:2;
+        else if(supply) flags=3;
+        else if(n<12 && p.vacant()) flags=4;
+        else flags=5+progress;
+#ifdef QUEST_VIEW
+        if(flags>=5) flags=5+(n>=12)+(n>=24);
+#ifdef TEMPO_VIEW
+        if(flags==7) flags=6;
+        if(ep.goals_since_win>=3) flags=7;
+#endif // TEMPO_VIEW
+        flags+=8*imperial;
+#endif // QUEST_VIEW
+#endif // CAMPAIGN_VIEW
+#ifdef PLANNING_VIEW
+        // An optional learned encoder for the same nine goal actions.
+        // Its last five inputs describe a spending plan for the first
+        // back-row slot and the merchant. No items or moves are granted.
+        const int *budget=goal_contexts+BATTLES;
+        if(flags>2) {
+            int k=p.id(3);
+            bool buying=n>=budget[2] && p.gold>=budget[4] && stock_left(p,1)>=2;
+            if(buying && !shop_access[ep.pos]) flags=3;
+            else if(n>=budget[0] && !trainer_access[ep.pos] && p.gold>=budget[1]
+                 && unit_level[k]<=budget[3] && p.exp(3)+1<unit_threshold[k]) flags=4;
+            else flags=5+goal_contexts[n];
+        }
+#endif // PLANNING_VIEW
     }
     int a=choice<learn>(agent,r,ep,GOAL_ID+options+512*flags,-1);
+#ifdef TEMPO_VIEW
+    // Repeated destination changes are expensive, but never prohibited.
+    if(++ep.goals_since_win>3 && learn) agent.reward(-min(96,16*(ep.goals_since_win-3)));
+#endif // TEMPO_VIEW
     ++ep.m[M_goals];
     int target;
     if(a<5) {
@@ -132,6 +171,18 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
                 +2*(stock_left(p,1)>0 && potion_count(p,5)<2)
                 +4*(p.level()<3 && p.exp(p.leader)+1<unit_threshold[p.id(p.leader)])
                 +8*imperial_open(ep);
+#ifdef CAMPAIGN_VIEW
+            progress=(p.level()>=3 && p.gold>=2100)+2*(stock_left(p,1)>0)
+                +4*(p.level()<3 && p.exp(p.leader)+1<unit_threshold[p.id(p.leader)])
+                +8*imperial_open(ep);
+#endif // CAMPAIGN_VIEW
+#ifdef PLANNING_VIEW
+            const int *budget=goal_contexts+BATTLES;
+            bool mature=p.level()>=3;
+            bool supply=stock_left(p,1)>=2 && ep.victories>=budget[2] && p.gold>=budget[4];
+            bool study=mature?ep.victories>=budget[0]:p.exp(p.leader)+1<unit_threshold[p.id(p.leader)];
+            progress=(mature && supply)+2*(!mature && stock_left(p,1)>0)+4*study+8*mature;
+#endif // PLANNING_VIEW
         }
         int j=choice<learn>(agent,r,ep,LANDMARK_ID+landmarks+512*progress,-1);
         if(j==0) target=SHOP_GOAL;
@@ -204,7 +255,17 @@ D void night(Party &p,Agent &agent,Episode &ep,int &mp) {
     }
     mp=p.moves();
     p.recover(ep.rest_bonus());
+#ifdef SUPPLY_VIEW
+    if(learn && ep.unused_doses) {
+        agent.reward(-96*ep.unused_doses);
+        ep.unused_doses=0;
+    }
+#endif // SUPPLY_VIEW
+#ifdef PROGRESS_VIEW
+    if(learn) agent.reward(-1-(ep.nights==DAYS?768:0));
+#else // PROGRESS_VIEW
     if(learn) agent.reward(-4-(ep.nights==DAYS?512:0));
+#endif // PROGRESS_VIEW
     EVENT(7,mp);
 }
 
@@ -308,9 +369,35 @@ D Episode play(Agent &agent,Random &r
                     s=mask+256*hurt+1024*imminent+(alt?2048:0);
                     if(at==HOME && p.level()<3 && (mask&1))
                         s=4096+(mask>>1)+128*min(15,p.gold/1000);
+#ifdef CAMPAIGN_VIEW
+#ifdef PROGRESS_VIEW
+                    if(at==HOME && p.level()<3 && (mask&1)) {
+                        int band=min(7,ep.nights/20)+8*(p.gold>=1500);
+                        s=4096+(mask>>1)+128*band;
+                    }
+#else // PROGRESS_VIEW
+                    if(at==HOME && p.level()<3 && (mask&1))
+                        s=4096+(mask>>1)+128*min(15,p.gold/1250);
+#endif // PROGRESS_VIEW
+#endif // CAMPAIGN_VIEW
                 }
                 int a=choice<learn>(agent,r,ep,s,-1);
                 if(a==8) {
+#ifdef HORIZON_VIEW
+                    // A player can commit to passing several days in town.
+                    // There are no intervening moves, builds, purchases or battles.
+                    // The last night is processed by the ordinary end-of-day code.
+                    if(ep.settlement() && !ep.capped() && ep.nights+1<DAYS) {
+                        int band=min(15,ep.nights/20)+16*min(15,p.gold/1000);
+#ifdef BINARY_VIEW
+                        band=min(15,ep.nights/20)+16*min(11,p.gold/1000);
+#endif // BINARY_VIEW
+                        int span=choice<learn>(agent,r,ep,DURATION_ID+band,-1);
+                        int days=min(rest_days[span],DAYS-ep.nights);
+                        for(int day=1;day<days && !ep.capped();day++)
+                            night<learn>(p,agent,ep,mp);
+                    }
+#endif // HORIZON_VIEW
                     ++ep.rests;
                     mp=0;
                 } else {
@@ -321,13 +408,25 @@ D Episode play(Agent &agent,Random &r
                     ep.m[M_walks]+=at!=ep.pos;
                     int change=at==ep.pos?0:1-int((view>>(16+2*a))&3);
                     if(change>0) ++ep.m[M_move_toward];
+#ifdef PROGRESS_VIEW
+#ifdef QUEST_VIEW
+                    if(learn) agent.reward(-3*(1-change));
+#else // QUEST_VIEW
+                    if(learn) agent.reward(1-4*(1-change));
+#endif // QUEST_VIEW
+#else // PROGRESS_VIEW
                     if(learn) agent.reward(-5*(1-change));
+#endif // PROGRESS_VIEW
                     EVENT(15,a,mp);
                     if(contact>=0) {g=contact;break;}
                     int got=collect_bags(p,ep);
                     if(got) {
                         target=-1;
+#ifdef PROGRESS_VIEW
+                        if(learn) agent.reward(64*__popc(got&~4)+288*int((got&4)!=0));
+#else // PROGRESS_VIEW
                         if(learn) agent.reward(96*__popc(got&~4)+512*int((got&4)!=0));
+#endif // PROGRESS_VIEW
                     }
                     if(shop_access[ep.pos] && !shop_access[at]) {
                         ++ep.m[M_merchant_visits];
@@ -377,6 +476,13 @@ D Episode play(Agent &agent,Random &r
             if(fought.has(site)) ++ep.m[M_repeat_battles];
             else fought.toggle(site);
             int before=ep.m[M_upgrades];
+#ifdef SUPPLY_VIEW
+            int previous_tier=0;
+            if(learn) {
+                ep.unused_doses=0;
+                for(int i=0;i<6;i++) if(unit_level[p.id(i)]>=4) previous_tier|=bit(i);
+            }
+#endif // SUPPLY_VIEW
             bool ready=false;
             if(g==ELITE) {
                 int veterans=p.veterans();
@@ -397,10 +503,21 @@ D Episode play(Agent &agent,Random &r
                     bool incubus=unit_base[p.id(j)]==19;
                     ep.m[M_mizrael_first_incubi]+=incubus;
                     ep.m[M_mizrael_first_armor]+=p.buffs(j)&1;
+                    ep.m[M_guardian_party_hp]+=p.life(j);
+                    ep.m[M_guardian_party_levels]+=unit_level[p.id(j)];
                     ep.m[M_mizrael_first_armored_incubi]+=incubus && (p.buffs(j)&1);
                     ep.m[M_mizrael_first_accuracy_incubi]+=incubus && (p.buffs(j)&2);
                 }
                 ep.m[M_mizrael_first_protected_pair]=ep.m[M_mizrael_first_armored_incubi]>=2;
+#ifdef PROGRESS_VIEW
+                // First contact only. Repeated entries earn no preparation bonus.
+#ifdef STRATEGY_VIEW
+                if(learn) agent.reward(256+240*ep.m[M_mizrael_first_armor]);
+#else // STRATEGY_VIEW
+                if(learn) agent.reward(256+64*ep.m[M_mizrael_first_armor]);
+#endif // STRATEGY_VIEW
+#else // PROGRESS_VIEW
+#endif // PROGRESS_VIEW
             }
             bool buffed=p.elixirs!=0;
             ep.m[M_buffed_fights]+=buffed;
@@ -410,16 +527,47 @@ D Episode play(Agent &agent,Random &r
                 // Credit only new damage records. Retreating and repeating an
                 // identical fight cannot keep generating this shaping reward.
                 int gain=ep.m[M_mizrael_peak_damage]-previous_peak;
+#ifdef PROGRESS_VIEW
+                agent.reward(1344*gain/unit_hp[U_MIZRAEL]);
+#else // PROGRESS_VIEW
                 agent.reward(256*gain/unit_hp[U_MIZRAEL]);
+#endif // PROGRESS_VIEW
             }
             if(result>0) {
                 victory(site,g,ep,p);
+#ifdef TEMPO_VIEW
+                ep.goals_since_win=0;
+#endif // TEMPO_VIEW
                 fought.toggle(site);
                 ep.m[M_elite_ready_wins]+=ready;
                 ep.m[M_buffed_wins]+=buffed;
                 if(learn) {
                     int promoted=ep.m[M_upgrades]-before;
                     if(!MIZRAEL_ONLY) agent.reward(256+1024*ep.clear+56*promoted);
+#ifdef PROGRESS_VIEW
+                    else if(ep.clear) agent.reward(1984);
+                    else {
+#ifdef QUEST_VIEW
+                        int progress=ep.victories<=MIZRAEL_MIN_WINS ? 192 : 0;
+#ifdef RESERVE_VIEW
+                        // Only actual victories before opening the gate count.
+                        // Waiting and visiting the same merchant pay nothing.
+                        if(progress) progress+=24*potion_count(p,5);
+#ifdef SUPPLY_VIEW
+                        // Compare actual unit levels, so reviving an existing
+                        // veteran cannot pay for reaching the same level twice.
+                        for(int i=0;i<6;i++)
+                            if(!(previous_tier&bit(i)) && unit_level[p.id(i)]>=4)
+                                progress+=192;
+#endif // SUPPLY_VIEW
+#endif // RESERVE_VIEW
+                        agent.reward(progress+64*promoted+512*int(ep.victories==MIZRAEL_MIN_WINS));
+#else // QUEST_VIEW
+                        int progress=ep.victories<=MIZRAEL_MIN_WINS ? 96 : 0;
+                        agent.reward(progress+80*promoted+128*int(ep.victories==MIZRAEL_MIN_WINS));
+#endif // QUEST_VIEW
+                    }
+#else // PROGRESS_VIEW
                     else if(ep.clear) agent.reward(1536);
                     else {
                         // Bounded early preparation. No reward for sweeping
@@ -427,6 +575,7 @@ D Episode play(Agent &agent,Random &r
                         int bonus=ep.victories<=16 ? 96 : (ep.victories<=24 ? 32 : 0);
                         agent.reward(bonus+56*max(0,min(promoted,24-before)));
                     }
+#endif // PROGRESS_VIEW
                 }
             } else if(result==-1) {
                 ep.lost=1;
