@@ -1,0 +1,717 @@
+{
+  "date": "2026-12-28",
+  "objective": "mizrael",
+  "min_wins": 33,
+  "days": 300,
+  "decisions": 6200,
+  "initialization": "fresh",
+  "warrior_regen_percent": 15,
+  "mode_order": [
+    "greedy",
+    "sampled"
+  ],
+  "gpu": "GeForce GTX 1660 Ti",
+  "verification_seed": 3667891453,
+  "episodes_per_mode": 65536,
+  "holdout_episodes_per_mode": 65536,
+  "best_by_minimum_holdout_win_rate": {
+    "undead_hordes": "four28_undead_hordes_u2",
+    "empire": "four28_empire_i2",
+    "elves": "four28_elves_e2",
+    "mountain_clans": "four28_mountain_clans_c4"
+  },
+  "runs": [
+    {
+      "run": "four28_undead_hordes_u1",
+      "seed": 202612291,
+      "faction": "undead_hordes",
+      "hero": "Рыцарь смерти",
+      "observations": "economy",
+      "budget_seconds": 300,
+      "elapsed_seconds": 296.47,
+      "preparation_seconds": 0.64,
+      "route_seconds": 0,
+      "cpu_route_actions": 0,
+      "ppo_actions": 2100592883,
+      "ppo_actions_per_second": 104190499,
+      "gpu_actions": 13987068378,
+      "gpu_actions_per_wall_second": 47350651,
+      "additional_candidates": {
+        "screen": {
+          "when": 108.56771509999999,
+          "size": 4
+        }
+      },
+      "first80": {
+        "seconds": 134.52,
+        "wins": [
+          53869,
+          52927
+        ],
+        "confirmed": true
+      },
+      "first90": null,
+      "holdout_seed": 3854002558,
+      "holdout_wins": [
+        55736,
+        54524
+      ],
+      "verification_wins": [
+        55658,
+        54422
+      ],
+      "verification_visits": [
+        62072,
+        61223
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Проклятая земля",
+        "Кладбище",
+        "Хранилище душ",
+        "Крематорий",
+        "Гробница",
+        "Катакомбы"
+      ],
+      "mean_hires": {
+        "Воин": 2.0,
+        "Привидение": 2.0
+      },
+      "mean_entry_wins": 35.0,
+      "mean_nights": 281.43,
+      "signature": "03fb274e68f680fc011699da8d38f8572a52de737f9e790341b595b09ad80aec",
+      "start_utc": "2026-12-28T11:46:31.067913+00:00",
+      "finish_utc": "2026-12-28T11:51:27.536925+00:00",
+      "checkpoint_sha256": "6fde2498ba0447ed919e27de3cb94ffe67063a3e92b9a67a5152e68abc6308b0"
+    },
+    {
+      "run": "four28_empire_i1",
+      "seed": 202612292,
+      "faction": "empire",
+      "hero": "Рыцарь на пегасе",
+      "observations": "economy",
+      "budget_seconds": 300,
+      "elapsed_seconds": 298.69,
+      "preparation_seconds": 0.6,
+      "route_seconds": 0,
+      "cpu_route_actions": 0,
+      "ppo_actions": 1949324840,
+      "ppo_actions_per_second": 105955918,
+      "gpu_actions": 7500447092,
+      "gpu_actions_per_wall_second": 25283320,
+      "additional_candidates": {
+        "screen": {
+          "when": 87.9996771999995,
+          "size": 6
+        }
+      },
+      "first80": null,
+      "first90": null,
+      "holdout_seed": 3854002553,
+      "holdout_wins": [
+        38187,
+        38078
+      ],
+      "verification_wins": [
+        38303,
+        38423
+      ],
+      "verification_visits": [
+        49913,
+        49744
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Темница",
+        "Пыточная камера",
+        "Магистрат",
+        "Библиотека",
+        "Башня",
+        "Башня Тайн",
+        "Церковь",
+        "Собор",
+        "Базилика"
+      ],
+      "mean_hires": {
+        "Скваер": 1.001,
+        "Служка": 1.99,
+        "Ученик": 1.0
+      },
+      "mean_entry_wins": 46.35,
+      "mean_nights": 284.06,
+      "signature": "d57e9bba5b721ccb3f6cecc2601165cb54f996f0f9b7ef617256ada5b9a45a11",
+      "start_utc": "2026-12-28T11:55:07.419661+00:00",
+      "finish_utc": "2026-12-28T12:00:06.112933+00:00",
+      "checkpoint_sha256": "67a6d5b4456caf4963d9e929eb660f8720b64165a1745e2a1e2ff63ed7ab5a27"
+    },
+    {
+      "run": "four28_elves_e1",
+      "seed": 202612293,
+      "faction": "elves",
+      "hero": "Лесной лорд",
+      "observations": "economy",
+      "budget_seconds": 300,
+      "elapsed_seconds": 297.16,
+      "preparation_seconds": 0.61,
+      "route_seconds": 0,
+      "cpu_route_actions": 0,
+      "ppo_actions": 4261826652,
+      "ppo_actions_per_second": 162724155,
+      "gpu_actions": 11987051245,
+      "gpu_actions_per_wall_second": 40522348,
+      "additional_candidates": {},
+      "first80": null,
+      "first90": null,
+      "holdout_seed": 3854002552,
+      "holdout_wins": [
+        0,
+        0
+      ],
+      "verification_wins": [
+        0,
+        0
+      ],
+      "verification_visits": [
+        63190,
+        62681
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Стойла кентавров",
+        "Дозорная башня",
+        "Пиромантиум",
+        "Круг спригганов"
+      ],
+      "mean_hires": {
+        "Кентавр копейщик": 1.0,
+        "Рейнджер": 2.999
+      },
+      "mean_entry_wins": 50.99,
+      "mean_nights": 275.69,
+      "signature": "55e8c194f4529f50bb683e84378f1bcdad69ca26925a07e25c78dfe5cb831541",
+      "start_utc": "2026-12-28T12:03:30.675606+00:00",
+      "finish_utc": "2026-12-28T12:08:27.834897+00:00",
+      "checkpoint_sha256": "bb5bf02a1e0c2d9d49e3d4bbde6ca560e06df47758f33cd4bd5f243fbf237bfc"
+    },
+    {
+      "run": "four28_mountain_clans_c1",
+      "seed": 202612294,
+      "faction": "mountain_clans",
+      "hero": "Королевский страж",
+      "observations": "economy",
+      "budget_seconds": 300,
+      "elapsed_seconds": 298.58,
+      "preparation_seconds": 0.58,
+      "route_seconds": 0,
+      "cpu_route_actions": 0,
+      "ppo_actions": 3826935609,
+      "ppo_actions_per_second": 98859626,
+      "gpu_actions": 8819968427,
+      "gpu_actions_per_wall_second": 29720285,
+      "additional_candidates": {
+        "screen": {
+          "when": 103.26608479999777,
+          "size": 12
+        }
+      },
+      "first80": null,
+      "first90": null,
+      "holdout_seed": 3854002555,
+      "holdout_wins": [
+        0,
+        0
+      ],
+      "verification_wins": [
+        0,
+        0
+      ],
+      "verification_visits": [
+        60881,
+        60218
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Стрельбище",
+        "Незатухающая кузня",
+        "Горный пик",
+        "Ледяные горы",
+        "Ледяные пещеры"
+      ],
+      "mean_hires": {
+        "Гном": 0.943,
+        "Холмовой гигант": 1.0,
+        "Метатель топоров": 2.0
+      },
+      "mean_entry_wins": 56.36,
+      "mean_nights": 280.41,
+      "signature": "ad638039e07aaae08d711517d7776939465ea897ae48b983202c09551a5ac5ea",
+      "start_utc": "2026-12-28T12:08:37.544489+00:00",
+      "finish_utc": "2026-12-28T12:13:36.124683+00:00",
+      "checkpoint_sha256": "bbbec3207621de354cf61892d4db1066d4f2b0be864ea2051da6fdabe02a6fd1"
+    },
+    {
+      "run": "four28_empire_i2",
+      "seed": 202612302,
+      "faction": "empire",
+      "hero": "Рыцарь на пегасе",
+      "observations": "campaign",
+      "budget_seconds": 300,
+      "elapsed_seconds": 297.76,
+      "preparation_seconds": 0.58,
+      "route_seconds": 116.07,
+      "cpu_route_actions": 697754300,
+      "ppo_actions": 1883919536,
+      "ppo_actions_per_second": 155114921,
+      "gpu_actions": 13235575656,
+      "gpu_actions_per_wall_second": 44680518,
+      "additional_candidates": {},
+      "first80": {
+        "seconds": 121.62,
+        "wins": [
+          62642,
+          62316
+        ],
+        "confirmed": true
+      },
+      "first90": {
+        "seconds": 121.62,
+        "wins": [
+          62642,
+          62316
+        ],
+        "confirmed": true
+      },
+      "holdout_seed": 3854002547,
+      "holdout_wins": [
+        62830,
+        62790
+      ],
+      "verification_wins": [
+        62838,
+        62836
+      ],
+      "verification_visits": [
+        63000,
+        62974
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Темница",
+        "Пыточная камера",
+        "Магистрат",
+        "Библиотека",
+        "Башня",
+        "Башня Тайн",
+        "Церковь",
+        "Собор",
+        "Базилика"
+      ],
+      "mean_hires": {
+        "Скваер": 1.011,
+        "Служка": 1.998,
+        "Ученик": 1.0
+      },
+      "mean_entry_wins": 48.99,
+      "mean_nights": 281.16,
+      "signature": "571fddfea7cf0ff15e50fe5ee20037c662590f4e55e23e8084a7bf4a6c26269b",
+      "start_utc": "2026-12-28T12:32:09.391031+00:00",
+      "finish_utc": "2026-12-28T12:37:07.154124+00:00",
+      "checkpoint_sha256": "7479fa263631de0ab961df8623cf478c7fecd9eaac13c64b341918f7494f4f7d",
+      "at_guardian": {
+        "seed": 8513,
+        "episodes": 256,
+        "entries": 248,
+        "composition": [
+          "Великий инквизитор",
+          "Рыцарь на пегасе",
+          "Белый маг",
+          "Прорицательница",
+          "Прорицательница"
+        ],
+        "count": 244,
+        "winning": 244,
+        "most_common_levels": [
+          [
+            "Великий инквизитор 8",
+            "Рыцарь на пегасе 6",
+            "Белый маг 6",
+            "Прорицательница 5",
+            "Прорицательница 5"
+          ],
+          151
+        ]
+      }
+    },
+    {
+      "run": "four28_mountain_clans_c2",
+      "seed": 202612304,
+      "faction": "mountain_clans",
+      "hero": "Королевский страж",
+      "observations": "campaign",
+      "budget_seconds": 300,
+      "elapsed_seconds": 299.52,
+      "preparation_seconds": 0.58,
+      "route_seconds": 116.03,
+      "cpu_route_actions": 812501280,
+      "ppo_actions": 1854212418,
+      "ppo_actions_per_second": 116553016,
+      "gpu_actions": 8430000044,
+      "gpu_actions_per_wall_second": 28319344,
+      "additional_candidates": {},
+      "first80": {
+        "seconds": 124.34,
+        "wins": [
+          55401,
+          54216
+        ],
+        "confirmed": true
+      },
+      "first90": null,
+      "holdout_seed": 3854002541,
+      "holdout_wins": [
+        58626,
+        56805
+      ],
+      "verification_wins": [
+        58509,
+        56775
+      ],
+      "verification_visits": [
+        59768,
+        59165
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Стрельбище",
+        "Незатухающая кузня",
+        "Горный пик",
+        "Ледяные горы",
+        "Ледяные пещеры"
+      ],
+      "mean_hires": {
+        "Холмовой гигант": 1.0,
+        "Метатель топоров": 1.0
+      },
+      "mean_entry_wins": 48.98,
+      "mean_nights": 275.57,
+      "signature": "28955136c27abad287de43ed29b54f962f8eda76bbfb6e89b025515b21d0f784",
+      "start_utc": "2026-12-28T12:37:46.042567+00:00",
+      "finish_utc": "2026-12-28T12:42:45.566042+00:00",
+      "checkpoint_sha256": "ba865cdcec1e61ed21065a8f041f0602c93ce278013ea403ef4466c1e82dc5da"
+    },
+    {
+      "run": "four28_undead_hordes_u2",
+      "seed": 202612301,
+      "faction": "undead_hordes",
+      "hero": "Рыцарь смерти",
+      "observations": "campaign",
+      "budget_seconds": 300,
+      "elapsed_seconds": 296.63,
+      "preparation_seconds": 0.64,
+      "route_seconds": 115.47,
+      "cpu_route_actions": 743787858,
+      "ppo_actions": 1606293561,
+      "ppo_actions_per_second": 164763336,
+      "gpu_actions": 14073520271,
+      "gpu_actions_per_wall_second": 47616845,
+      "additional_candidates": {
+        "screen": {
+          "when": 144.73962140000003,
+          "size": 17
+        }
+      },
+      "first80": {
+        "seconds": 161.04,
+        "wins": [
+          53542,
+          53659
+        ],
+        "confirmed": true
+      },
+      "first90": {
+        "seconds": 202.55,
+        "wins": [
+          61003,
+          60901
+        ],
+        "confirmed": true
+      },
+      "holdout_seed": 3854002544,
+      "holdout_wins": [
+        64299,
+        64303
+      ],
+      "verification_wins": [
+        64303,
+        64279
+      ],
+      "verification_visits": [
+        65090,
+        65064
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Проклятая земля",
+        "Кладбище",
+        "Хранилище душ",
+        "Крематорий",
+        "Гробница",
+        "Катакомбы"
+      ],
+      "mean_hires": {
+        "Воин": 2.0,
+        "Привидение": 2.001
+      },
+      "mean_entry_wins": 38.0,
+      "mean_nights": 279.56,
+      "signature": "fca87ebb380f91bd4cb4b4ddd58284843969f9269e2b57b9eb9d8f131c561a7d",
+      "start_utc": "2026-12-28T12:43:12.214415+00:00",
+      "finish_utc": "2026-12-28T12:48:08.843457+00:00",
+      "checkpoint_sha256": "0bab656254f7588693d577c19e7704212b25eb0a3a881ca0f9627576abd10355",
+      "at_guardian": {
+        "seed": 8513,
+        "episodes": 256,
+        "entries": 253,
+        "composition": [
+          "Скелет призрак",
+          "Рыцарь смерти",
+          "Скелет призрак",
+          "Тень",
+          "Тень"
+        ],
+        "count": 253,
+        "winning": 249,
+        "most_common_levels": [
+          [
+            "Скелет призрак 5",
+            "Рыцарь смерти 5",
+            "Скелет призрак 5",
+            "Тень 7",
+            "Тень 6"
+          ],
+          188
+        ]
+      }
+    },
+    {
+      "run": "four28_mountain_clans_c3",
+      "seed": 202612314,
+      "faction": "mountain_clans",
+      "hero": "Королевский страж",
+      "observations": "campaign",
+      "budget_seconds": 300,
+      "elapsed_seconds": 299.83,
+      "preparation_seconds": 0.63,
+      "route_seconds": 116.33,
+      "cpu_route_actions": 742601079,
+      "ppo_actions": 1488665363,
+      "ppo_actions_per_second": 94470413,
+      "gpu_actions": 7277860963,
+      "gpu_actions_per_wall_second": 24448652,
+      "additional_candidates": {},
+      "first80": null,
+      "first90": null,
+      "holdout_seed": 3854002535,
+      "holdout_wins": [
+        49319,
+        48628
+      ],
+      "verification_wins": [
+        49567,
+        48885
+      ],
+      "verification_visits": [
+        51167,
+        50541
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Стрельбище",
+        "Незатухающая кузня",
+        "Горный пик",
+        "Ледяные горы",
+        "Ледяные пещеры"
+      ],
+      "mean_hires": {
+        "Холмовой гигант": 1.0,
+        "Метатель топоров": 1.0
+      },
+      "mean_entry_wins": 48.83,
+      "mean_nights": 260.46,
+      "signature": "bda390eda05ce44cdfcf724b70938efbd1b3b8d35c70cfc043d2074196985efd",
+      "start_utc": "2026-12-28T12:53:11.411240+00:00",
+      "finish_utc": "2026-12-28T12:58:11.241087+00:00",
+      "checkpoint_sha256": "74b0239fabb613e08dd556665848a4f2f298aa6af416d2df8a18f3860a6a46a7"
+    },
+    {
+      "run": "four28_elves_e2",
+      "seed": 202612303,
+      "faction": "elves",
+      "hero": "Лесной лорд",
+      "observations": "planning",
+      "budget_seconds": 300,
+      "elapsed_seconds": 299.42,
+      "preparation_seconds": 2.89,
+      "route_seconds": 116.29,
+      "cpu_route_actions": 1055874361,
+      "ppo_actions": 1454740804,
+      "ppo_actions_per_second": 118451850,
+      "gpu_actions": 9817797780,
+      "gpu_actions_per_wall_second": 33057013,
+      "additional_candidates": {},
+      "first80": {
+        "seconds": 123.63,
+        "wins": [
+          58934,
+          58866
+        ],
+        "confirmed": true
+      },
+      "first90": {
+        "seconds": 159.12,
+        "wins": [
+          59324,
+          59296
+        ],
+        "confirmed": true
+      },
+      "holdout_seed": 3854002546,
+      "holdout_wins": [
+        60468,
+        60247
+      ],
+      "verification_wins": [
+        60556,
+        60197
+      ],
+      "verification_visits": [
+        61710,
+        61593
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Дозорная башня",
+        "Гидромантиум",
+        "Круг спригганов",
+        "Заросли",
+        "Огненная земля"
+      ],
+      "mean_hires": {
+        "Медиум": 2.0,
+        "Рейнджер": 1.0
+      },
+      "mean_entry_wins": 46.97,
+      "mean_nights": 287.51,
+      "signature": "0f83a964c46a98ac4ec6ddc0953b2a79f909ba85786c0a9cf35837edfde4d4fb",
+      "start_utc": "2026-12-28T17:07:05.042203+00:00",
+      "finish_utc": "2026-12-28T17:12:04.459323+00:00",
+      "checkpoint_sha256": "0a71493b4e4322d6448861bea99c941e33937c0120a652ae69a7fdbc0a27ba7a",
+      "at_guardian": {
+        "seed": 8513,
+        "episodes": 256,
+        "entries": 237,
+        "composition": [
+          "Лесной лорд",
+          "Солнечная танцовщица",
+          "Часовой",
+          "Солнечная танцовщица"
+        ],
+        "count": 236,
+        "winning": 235,
+        "most_common_levels": [
+          [
+            "Лесной лорд 6",
+            "Солнечная танцовщица 6",
+            "Часовой 6",
+            "Солнечная танцовщица 5"
+          ],
+          207
+        ]
+      }
+    },
+    {
+      "run": "four28_mountain_clans_c4",
+      "seed": 202612324,
+      "faction": "mountain_clans",
+      "hero": "Королевский страж",
+      "observations": "campaign",
+      "budget_seconds": 300,
+      "elapsed_seconds": 298.4,
+      "preparation_seconds": 0.59,
+      "route_seconds": 115.8,
+      "cpu_route_actions": 847966006,
+      "ppo_actions": 1880356256,
+      "ppo_actions_per_second": 134385180,
+      "gpu_actions": 12137616447,
+      "gpu_actions_per_wall_second": 40902195,
+      "additional_candidates": {},
+      "first80": {
+        "seconds": 122.25,
+        "wins": [
+          59296,
+          56637
+        ],
+        "confirmed": true
+      },
+      "first90": {
+        "seconds": 138.22,
+        "wins": [
+          61861,
+          60129
+        ],
+        "confirmed": true
+      },
+      "holdout_seed": 3854002521,
+      "holdout_wins": [
+        63197,
+        62326
+      ],
+      "verification_wins": [
+        63324,
+        62450
+      ],
+      "verification_visits": [
+        63911,
+        63271
+      ],
+      "cpu_matching_counters": 216,
+      "builds_in_half_or_more": [
+        "Стрельбище",
+        "Незатухающая кузня",
+        "Горный пик",
+        "Ледяные горы",
+        "Ледяные пещеры"
+      ],
+      "mean_hires": {
+        "Холмовой гигант": 1.0,
+        "Метатель топоров": 1.0
+      },
+      "mean_entry_wins": 48.96,
+      "mean_nights": 278.46,
+      "signature": "e7dc75d5cb4ad3b61262720f2cf1f56b15fa21d84c2fc38cc6f7e68ea2166f89",
+      "start_utc": "2026-12-28T17:12:23.385568+00:00",
+      "finish_utc": "2026-12-28T17:17:21.786607+00:00",
+      "checkpoint_sha256": "a5b73b8674c19fc8d37c634729e4aabd9031678301e903d5c67c9675d542cb6c",
+      "at_guardian": {
+        "seed": 8513,
+        "episodes": 256,
+        "entries": 253,
+        "composition": [
+          "Сын Имира",
+          "Королевский страж",
+          "Хранитель кузни"
+        ],
+        "count": 253,
+        "winning": 251,
+        "most_common_levels": [
+          [
+            "Сын Имира 7",
+            "Королевский страж 7",
+            "Хранитель кузни 8"
+          ],
+          116
+        ]
+      }
+    }
+  ]
+}

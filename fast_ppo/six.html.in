@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шесть отрядов · PPO на GTX 1660 Ti</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:36px 22px 60px;max-width:1110px;background:#f4f4ef;color:#142c31;font:16px/1.53 "Segoe UI",sans-serif}header{border-top:5px solid #16665c;padding-top:22px}
+header span,small{font-size:13px;font-weight:600;letter-spacing:.04em;color:#517071}h1{font-size:clamp(2rem,4vw,3rem);line-height:1.08;letter-spacing:-.03em;margin:12px 0}
+h2{font-size:1.32rem;margin:0 0 12px}p{margin:.5em 0;max-width:84ch}section{padding:21px 24px;background:#fff;border:1px solid #dfe4df;border-radius:12px;margin:17px 0}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;color:#496567}.kpi b{display:block;color:#126557;font-size:2rem;font-weight:620;letter-spacing:-.035em;line-height:1.3}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 10px;border-bottom:1px solid #e6ebe7;font-size:.95rem;white-space:nowrap}th{font-size:.84rem;color:#466564}td:first-child,th:first-child{text-align:left}tr.chosen{background:#e2f5ee;color:#10574e;font-weight:600}
+.scroll{overflow:auto}svg{display:block;width:100%;height:auto}button,select{background:#f4f6f5;color:#142c31;padding:7px 12px;font:inherit;border:1px solid #afc4bb;border-radius:6px;cursor:pointer}button:disabled{opacity:.42;cursor:default}input{accent-color:#126c60;display:block;width:100%;margin:12px 0}button:hover{background:#e2f5ee}
+.split{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start;gap:22px}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.note{font-size:.88rem;color:#496567}#event{background:#eff6f0;padding:10px;border-radius:8px;min-height:56px}#party,#enemy{font-size:15px}.health{display:grid;grid-template-columns:135px 1fr 67px;align-items:center;gap:8px;font-variant-numeric:tabular-nums;margin:4px 0}.health span:last-child{text-align:right}.bar{height:8px;background:#e0e9e3;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:#16715f}
+#enemy .bar i{background:#bf6542}summary{cursor:pointer;font-weight:600}
+@media(max-width:710px){.split,.kpi{grid-template-columns:1fr}section{padding:17px 13px}body{padding:24px 12px}.kpi b{font-size:1.7rem}#board{max-width:450px;margin:auto}}
+</style>
+<header><span>ЛОКАЛЬНЫЙ ЭКСПЕРИМЕНТ &nbsp; / &nbsp; CUDA · PPO · GTX 1660 Ti</span>
+<h1>Сколько времени нужно для зачистки?</h1>
+<p>Один отряд Легионов против шести групп на карте 12 × 12. Агент выбирает путь, отдых, цель атаки и защиту. Срок — десять дней.</p></header>
+<section class="kpi" id="kpi"></section>
+<section><h2>Как размер пакета влияет на время обучения</h2>
+<p>Порог должен быть пройден на двух последовательных проверках и подтверждён итоговой моделью на отдельных 65 536 эпизодах. Время в таблице — медиана от старта нового процесса при уже собранном ядре CUDA.</p>
+<div class="scroll"><table><thead><tr><th>Эпизодов за раз</th><th>Запусков</th><th>Млн действий/с</th><th>До 80%</th><th>Итоговая проверка</th><th>Зачисток</th></tr></thead><tbody id="sizes"></tbody></table></div>
+<p class="note">Во всех строках 420 обновлений PPO с тремя эпохами. Один шаг — одно решение агента на карте или в бою. Показатель действий/с охватывает сбор опыта и обучение сети. Время до порога также включает запуск Python, инициализацию CUDA и промежуточные проверки.</p>
+</section>
+<section><h2>Как растёт доля полных зачисток</h2>
+<p>Средние по десяти запускам с пакетом 2 048. По горизонтали показана медиана времени после начала обучения, с промежуточными проверками.</p>
+<svg viewBox="0 0 820 302" id="curve" role="img" aria-label="Доля побед во время обучения и на контрольных эпизодах"></svg>
+<details><summary>Все десять запусков, включая неудачные</summary><div class="scroll"><table><thead><tr><th>Seed</th><th>Зачистка</th><th>Со случайным выбором по сети</th><th>Отрядов побеждено</th><th>Отдыхов</th><th>Осталось бойцов</th></tr></thead><tbody id="seeds"></tbody></table></div></details>
+</section>
+<section><h2>Два эпизода из итоговой проверки</h2>
+<p>Первая обученная модель в серии, seed 150. Выберите первый выигранный или первый проигранный эпизод. Шкала показывает также ходы противника и смену дня.</p>
+<div class="split"><div><svg id="board" viewBox="0 0 384 384" role="img" aria-label="Карта и пройденный путь"></svg>
+<div class="note">Зелёный круг — герой. Цифрами обозначены лагеря, крестами — зачищенные позиции. Серые клетки закрыты.</div></div>
+<div><div class="controls"><select id="which" aria-label="Выбрать эпизод"><option value="win">Победа</option><option value="loss">Поражение</option></select>
+<button id="back" aria-label="Назад">←</button><button id="forward" aria-label="Вперёд">→</button><button id="end">К финалу</button></div>
+<input type="range" id="at" aria-label="Номер события" min="0" value="0">
+<small id="status"></small><p id="event"></p><b>Ваш отряд</b><div id="party"></div><p id="foe"></p><div id="enemy"></div></div></div>
+</section>
+<p class="note">Дополнительная серия с seed 300–309 дала 86,78% побед. 10 из 10 достигли 80%, 3 из 10 достигли 90%. По двум сериям с 2 048 эпизодами вместе — 88,33%.</p>
+<p class="note">Фиксированная геометрия, четыре старта, новые боевые броски. Сеть общая для всех состояний и заново вычисляет вероятности на каждой итерации. Одинаковые наблюдения используют один результат. Это измерение для упрощённой карты, перенос на полную кампанию здесь не проверялся.</p>
+<script>
+const d=/*DATA*/;
+const el=id=>document.getElementById(id), num=(x,n=0)=>x.toLocaleString("ru-RU",{minimumFractionDigits:n,maximumFractionDigits:n}), pct=x=>num(100*x,2)+"%", sec=x=>num(x,3)+" с";
+const m=d.groups.find(g=>g.batch===2048).stats;
+el("kpi").innerHTML=[[sec(m.thresholds["80%"].median_from_launch),"до 80% зачисток, все 10 запусков"],[pct(m.win_rate),"зачисток на "+num(m.episodes)+" эпизодах"],[m.thresholds["90%"].reached+" из 10","запусков достигли 90%"]].map(([a,b])=>"<div><b>"+a+"</b>"+b+"</div>").join("");
+const cells=x=>x.map(v=>"<td>"+v+"</td>").join("");
+el("sizes").innerHTML=d.groups.map(({batch,stats:s})=>'<tr class="'+(batch===2048?"chosen":"")+'">'+cells([num(batch),s.n,num(s.steps_per_second/1e6),sec(s.thresholds["80%"].median_from_launch),sec(s.median_confirmation),pct(s.win_rate)])+"</tr>").join("");
+el("seeds").innerHTML=d.policy_runs.map(r=>"<tr>"+cells([r.seed,pct(r.win),pct(r.sampled),num(r.defeated,2),num(r.rest,2),num(r.survivors,2)])+"</tr>").join("");
+let plot="";
+const maxT=Math.ceil(1000*d.curve.at(-1).time/20)*20, X=t=>60+732*t/maxT, Y=v=>230-198*v;
+const text=(x,y,s,c="#557077",a="middle",size=13)=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+c+'" text-anchor="'+a+'">'+s+'</text>';
+const line=(x,y,x2,y2,c)=>'<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" stroke="'+c+'"/>';
+for(let k=0;k<=5;k++){plot+=line(60,Y(k*.2),792,Y(k*.2),k===4?"#97b6aa":"#e6ebe7")+text(49,Y(k*.2)+4,k*20+"%","#4a6967","end");}
+for(let t=0;t<=maxT;t+=20){plot+=text(X(t),250,t+" мс");}
+for(let [field,color,label,legendX] of [["control","#176b5d","Контроль без исследования",65],["train","#ba5628","Во время обучения, за интервал",405]]){
+  const pts=d.curve.map(b=>[X(b.time*1000),Y(b[field]),pct(b[field])]);
+  plot+='<polyline fill="none" stroke="'+color+'" stroke-width="3" points="'+pts.map(p=>p.slice(0,2).join(",")).join(" ")+'"/>';
+  for(const [x,y,t]of pts)plot+='<circle r="4" fill="'+color+'" cx="'+x+'" cy="'+y+'"><title>'+t+'</title></circle>';
+  plot+=text(legendX,282,"●  "+label,color,"start",15);
+}
+el("curve").innerHTML=plot;
+const names=["Одержимый 1","Герцог","Одержимый 2","Сектант"], caps=[120,150,120,45], units={goblin:["Гоблин",50],goblin_archer:["Гоблин-лучник",40],orc:["Орк",200],squire:["Скваер",100]};
+const slider=el("at");
+function bars(names,hp,max){return hp.map((v,k)=>'<div class="health"><span>'+names[k]+'</span><div class="bar"><i style="width:'+100*v/max[k]+'%"></i></div><span>'+v+"/"+max[k]+"</span></div>").join("");}
+function show() {
+  const episode=d.episodes[el("which").value], events=episode.events;
+  slider.max=events.length-1;
+  const n=+slider.value,e=events[n], path=events.slice(0,n+1);
+  el("back").disabled=n===0;el("forward").disabled=n===events.length-1;
+  el("status").textContent="Эпизод "+episode.index+" · событие "+(n+1)+"/"+events.length+" · день "+e.day+" · ход "+e.mp+"/20";
+  let board="";
+  for(let y=0;y<12;y++)for(let x=0;x<12;x++){
+    let c=d.board[y][x], a=32*x, b=32*y;
+    board+='<rect x="'+(a+1)+'" y="'+(b+1)+'" width="30" height="30" rx="4" fill="'+(c==="#"?"#809698":"#edf2ec")+'"/>';
+    if(/[0-5]/.test(c)){
+      let alive=e.left&(1<<+c);
+      board+='<circle cx="'+(a+16)+'" cy="'+(b+16)+'" r="13" fill="'+(alive?"#b5572f":"#b9cbc2")+'"><title>'+d.squads[+c].map(u=>units[u][0]).join(", ")+'</title></circle>';
+      board+=text(a+16,b+21,alive?String(+c+1):"×","#fff","middle",15);
+    }
+  }
+  board+='<polyline fill="none" stroke="#1b7666" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".65" points="'+path.filter(q=>["start","move"].includes(q.kind)).map(q=>(q.pos[1]*32+16)+","+(q.pos[0]*32+16)).join(" ")+'"/>';
+  board+='<circle fill="#0c534b" stroke="#fff" stroke-width="3" r="12" cx="'+(e.pos[1]*32+16)+'" cy="'+(e.pos[0]*32+16)+'"/>';
+  el("board").innerHTML=board;
+  const group=d.squads[e.foe], enemy=group?.map(u=>units[u][0]), hp=group?.map(u=>units[u][1]);
+  const msg={start:"Начало похода",move:"Шаг по карте",attack:"Начало боя",victory:"Отряд разбит",loss:"Поражение отряда Легионов",rest:"Агент выбрал отдых",next_day:"Очки хода закончились, начался новый день"};
+  let title=msg[e.kind];
+  if(e.kind==="unit"){
+    title=names[e.actor]+(e.action===3?" защищается":e.actor===3?" атакует всех врагов":" атакует цель №"+(e.action+1));
+  } else if(e.kind==="foe") {
+    title=enemy[e.actor]+" → "+names[e.target]+(e.damage?" · урон "+e.damage:" · промах");
+  }
+  el("event").textContent=title;
+  el("party").innerHTML=bars(names,e.hp,caps);
+  el("foe").textContent=group?"Отряд "+(e.foe+1)+(e.round?" · раунд "+e.round:""):"Зачищено "+(6-e.left.toString(2).split("1").length+1)+" из 6";
+  const current=e.enemy??(e.kind==="victory"?[0,0,0]:e.kind==="loss"?path.at(-2).enemy:hp);
+  el("enemy").innerHTML=group?bars(enemy,current,hp):"";
+}
+slider.oninput=show;
+el("which").onchange=()=>{slider.value=0;show()};
+el("back").onclick=()=>{slider.stepDown();show()};
+el("forward").onclick=()=>{slider.stepUp();show()};
+el("end").onclick=()=>{slider.value=slider.max;show()};
+show();
+</script>
+</html>

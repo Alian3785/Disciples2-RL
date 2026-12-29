@@ -1,0 +1,785 @@
+{
+  "objective": "mizrael",
+  "gpu": "NVIDIA GeForce GTX 1660 Ti",
+  "initialization": "fresh",
+  "method": "PPO with population selection. The fast profile uses tuned preferences in the initial weights.",
+  "control_episodes_per_mode": 8192,
+  "holdout_episodes_per_mode": 65536,
+  "milestone_definition": "Seconds up to two successful controls in both modes. Null means the run did not confirm the milestone during training. CUDA preparation and prior design are excluded.",
+  "rate_definition": "Millions of environment actions per wall second including PPO and population search up to the final holdout.",
+  "runs": [
+    {
+      "run": "mz28_short_ungated_warm",
+      "profile": "baseline",
+      "observations": "standard",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 0,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.49,
+      "million_actions_per_s": 24.3,
+      "ppo_steps": 1944375011,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 0,
+        "win_pct": 0.0,
+        "arrivals": 54821
+      },
+      "sampled": {
+        "wins": 0,
+        "win_pct": 0.0,
+        "arrivals": 35729
+      }
+    },
+    {
+      "run": "mz28_short_gate48",
+      "profile": "baseline",
+      "observations": "standard",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 48,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 178.88,
+      "million_actions_per_s": 20.87,
+      "ppo_steps": 2337121053,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 0,
+        "win_pct": 0.0,
+        "arrivals": 0
+      },
+      "sampled": {
+        "wins": 204,
+        "win_pct": 0.3113,
+        "arrivals": 1806
+      }
+    },
+    {
+      "run": "mz28_long_gate48",
+      "profile": "baseline",
+      "observations": "standard",
+      "seed": 202612281,
+      "days": 360,
+      "actions": 9600,
+      "gate": 48,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 182.56,
+      "million_actions_per_s": 16.3,
+      "ppo_steps": 1948494284,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 0,
+        "win_pct": 0.0,
+        "arrivals": 0
+      },
+      "sampled": {
+        "wins": 29,
+        "win_pct": 0.0443,
+        "arrivals": 1130
+      }
+    },
+    {
+      "run": "mz28_short_48_prep",
+      "profile": "preparation",
+      "observations": "standard",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 48,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 179.64,
+      "million_actions_per_s": 20.9,
+      "ppo_steps": 2403826841,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 0,
+        "win_pct": 0.0,
+        "arrivals": 0
+      },
+      "sampled": {
+        "wins": 1059,
+        "win_pct": 1.6159,
+        "arrivals": 3806
+      }
+    },
+    {
+      "run": "mz28_short_33_prep",
+      "profile": "preparation",
+      "observations": "standard",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 179.59,
+      "million_actions_per_s": 20.09,
+      "ppo_steps": 2238906465,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 1270,
+        "win_pct": 1.9379,
+        "arrivals": 6214
+      },
+      "sampled": {
+        "wins": 468,
+        "win_pct": 0.7141,
+        "arrivals": 10218
+      }
+    },
+    {
+      "run": "mz28_short_33_portfolio",
+      "profile": "portfolio",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.28,
+      "million_actions_per_s": 26.2,
+      "ppo_steps": 1891832656,
+      "first80_s": null,
+      "first90_s": null,
+      "greedy": {
+        "wins": 39890,
+        "win_pct": 60.8673,
+        "arrivals": 53601
+      },
+      "sampled": {
+        "wins": 229,
+        "win_pct": 0.3494,
+        "arrivals": 478
+      }
+    },
+    {
+      "run": "mz28_short_33_scaled",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 245,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.14,
+      "million_actions_per_s": 58.86,
+      "ppo_steps": 1375234941,
+      "first80_s": 100.44,
+      "first90_s": null,
+      "greedy": {
+        "wins": 57507,
+        "win_pct": 87.7487,
+        "arrivals": 62266
+      },
+      "sampled": {
+        "wins": 56990,
+        "win_pct": 86.9598,
+        "arrivals": 62080
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 236.0
+    },
+    {
+      "run": "mz28_300_33_scaled",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.4,
+      "million_actions_per_s": 81.1,
+      "ppo_steps": 1725713679,
+      "first80_s": 20.95,
+      "first90_s": 56.14,
+      "greedy": {
+        "wins": 60319,
+        "win_pct": 92.0395,
+        "arrivals": 64333
+      },
+      "sampled": {
+        "wins": 60142,
+        "win_pct": 91.7694,
+        "arrivals": 64112
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 280.0
+    },
+    {
+      "run": "mz28_255_33_scaled",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 255,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.28,
+      "million_actions_per_s": 72.3,
+      "ppo_steps": 1378144704,
+      "first80_s": 40.35,
+      "first90_s": 88.71,
+      "greedy": {
+        "wins": 60116,
+        "win_pct": 91.7297,
+        "arrivals": 64225
+      },
+      "sampled": {
+        "wins": 59792,
+        "win_pct": 91.2354,
+        "arrivals": 63917
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 238.0
+    },
+    {
+      "run": "mz28_300_33_s282",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612282,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002439,
+      "budget_s": 180,
+      "elapsed_s": 176.9,
+      "million_actions_per_s": 84.64,
+      "ppo_steps": 1745052064,
+      "first80_s": 21.04,
+      "first90_s": 71.72,
+      "greedy": {
+        "wins": 61590,
+        "win_pct": 93.9789,
+        "arrivals": 64950
+      },
+      "sampled": {
+        "wins": 61193,
+        "win_pct": 93.3731,
+        "arrivals": 64973
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 282.0
+    },
+    {
+      "run": "mz28_255_33_s282",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612282,
+      "days": 255,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002439,
+      "budget_s": 180,
+      "elapsed_s": 176.17,
+      "million_actions_per_s": 56.72,
+      "ppo_steps": 1362372504,
+      "first80_s": 70.61,
+      "first90_s": null,
+      "greedy": {
+        "wins": 56435,
+        "win_pct": 86.113,
+        "arrivals": 61248
+      },
+      "sampled": {
+        "wins": 56124,
+        "win_pct": 85.6384,
+        "arrivals": 61018
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 242.0
+    },
+    {
+      "run": "mz28_300_33_s283",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612283,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002438,
+      "budget_s": 180,
+      "elapsed_s": 176.24,
+      "million_actions_per_s": 71.51,
+      "ppo_steps": 1736209150,
+      "first80_s": 20.68,
+      "first90_s": 105.4,
+      "greedy": {
+        "wins": 60624,
+        "win_pct": 92.5049,
+        "arrivals": 64299
+      },
+      "sampled": {
+        "wins": 60303,
+        "win_pct": 92.0151,
+        "arrivals": 64053
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 285.0
+    },
+    {
+      "run": "mz28_255_33_s283",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612283,
+      "days": 255,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002438,
+      "budget_s": 180,
+      "elapsed_s": 176.56,
+      "million_actions_per_s": 62.04,
+      "ppo_steps": 1421538015,
+      "first80_s": 55.98,
+      "first90_s": null,
+      "greedy": {
+        "wins": 58997,
+        "win_pct": 90.0223,
+        "arrivals": 62338
+      },
+      "sampled": {
+        "wins": 59046,
+        "win_pct": 90.097,
+        "arrivals": 62452
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 246.0
+    },
+    {
+      "run": "mz28_300_33_fast284",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612284,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002433,
+      "budget_s": 90,
+      "elapsed_s": 86.34,
+      "million_actions_per_s": 79.6,
+      "ppo_steps": 525754061,
+      "first80_s": 6.84,
+      "first90_s": 36.98,
+      "greedy": {
+        "wins": 60271,
+        "win_pct": 91.9662,
+        "arrivals": 64380
+      },
+      "sampled": {
+        "wins": 60335,
+        "win_pct": 92.0639,
+        "arrivals": 64433
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 284.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 55714,
+            "sampled": 55224
+          },
+          "first90": {
+            "greedy": 59790,
+            "sampled": 59893
+          },
+          "agent": {
+            "greedy": 60184,
+            "sampled": 60206
+          }
+        }
+      },
+      "greedy_median_departure_day": 193.0,
+      "departure_sample_size": 512,
+      "greedy_gate_sweep": {
+        "seed": 6108453,
+        "n": 8192,
+        "wins": {
+          "20": 0,
+          "24": 2,
+          "26": 580,
+          "28": 2099,
+          "29": 2551,
+          "30": 4691,
+          "31": 5868,
+          "32": 7258,
+          "33": 7550,
+          "34": 7481,
+          "35": 6409,
+          "36": 4552,
+          "37": 1392,
+          "38": 506,
+          "40": 58,
+          "44": 0,
+          "48": 0
+        }
+      }
+    },
+    {
+      "run": "mz28_300_33_fast285",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612285,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002432,
+      "budget_s": 90,
+      "elapsed_s": 86.52,
+      "million_actions_per_s": 70.24,
+      "ppo_steps": 516281069,
+      "first80_s": 7.05,
+      "first90_s": 71.38,
+      "greedy": {
+        "wins": 61262,
+        "win_pct": 93.4784,
+        "arrivals": 63684
+      },
+      "sampled": {
+        "wins": 60343,
+        "win_pct": 92.0761,
+        "arrivals": 62762
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 290.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 54433,
+            "sampled": 55708
+          },
+          "first90": {
+            "greedy": 60858,
+            "sampled": 59936
+          },
+          "agent": {
+            "greedy": 61287,
+            "sampled": 60199
+          }
+        }
+      },
+      "greedy_median_departure_day": 193.0,
+      "departure_sample_size": 512,
+      "greedy_gate_sweep": {
+        "seed": 6108453,
+        "n": 8192,
+        "wins": {
+          "20": 0,
+          "24": 28,
+          "26": 280,
+          "28": 2470,
+          "29": 3944,
+          "30": 5884,
+          "31": 7065,
+          "32": 7593,
+          "33": 7669,
+          "34": 7647,
+          "35": 2053,
+          "36": 16,
+          "37": 0,
+          "38": 0,
+          "40": 0,
+          "44": 0,
+          "48": 0
+        }
+      }
+    },
+    {
+      "run": "mz28_300_33_fast286",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612286,
+      "days": 300,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002435,
+      "budget_s": 90,
+      "elapsed_s": 86.4,
+      "million_actions_per_s": 61.28,
+      "ppo_steps": 562082350,
+      "first80_s": 22.19,
+      "first90_s": 71.67,
+      "greedy": {
+        "wins": 60857,
+        "win_pct": 92.8604,
+        "arrivals": 64108
+      },
+      "sampled": {
+        "wins": 60680,
+        "win_pct": 92.5903,
+        "arrivals": 64042
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 264.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 55371,
+            "sampled": 52226
+          },
+          "first90": {
+            "greedy": 60251,
+            "sampled": 60403
+          },
+          "agent": {
+            "greedy": 60872,
+            "sampled": 60722
+          }
+        }
+      },
+      "greedy_median_departure_day": 173.0,
+      "departure_sample_size": 512,
+      "greedy_gate_sweep": {
+        "seed": 6108453,
+        "n": 8192,
+        "wins": {
+          "20": 0,
+          "24": 270,
+          "26": 1478,
+          "28": 3839,
+          "29": 4957,
+          "30": 4599,
+          "31": 5781,
+          "32": 7584,
+          "33": 7609,
+          "34": 7601,
+          "35": 7610,
+          "36": 7544,
+          "37": 7462,
+          "38": 6676,
+          "40": 3925,
+          "44": 477,
+          "48": 0
+        }
+      }
+    },
+    {
+      "run": "mz28_360_33_scaled",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 360,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.18,
+      "million_actions_per_s": 79.76,
+      "ppo_steps": 1743755820,
+      "first80_s": 20.97,
+      "first90_s": 32.96,
+      "greedy": {
+        "wins": 61061,
+        "win_pct": 93.1717,
+        "arrivals": 64911
+      },
+      "sampled": {
+        "wins": 60889,
+        "win_pct": 92.9092,
+        "arrivals": 64867
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 301.0
+    },
+    {
+      "run": "mz28_300_34_scaled",
+      "profile": "scaled",
+      "observations": "economy",
+      "seed": 202612281,
+      "days": 300,
+      "actions": 6200,
+      "gate": 34,
+      "holdout_seed": 3854002436,
+      "budget_s": 180,
+      "elapsed_s": 176.19,
+      "million_actions_per_s": 86.35,
+      "ppo_steps": 1772544808,
+      "first80_s": 20.75,
+      "first90_s": 20.75,
+      "greedy": {
+        "wins": 60166,
+        "win_pct": 91.806,
+        "arrivals": 63376
+      },
+      "sampled": {
+        "wins": 60198,
+        "win_pct": 91.8549,
+        "arrivals": 63389
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 287.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 59399,
+            "sampled": 59337
+          },
+          "first90": {
+            "greedy": 59399,
+            "sampled": 59337
+          },
+          "agent": {
+            "greedy": 60245,
+            "sampled": 60183
+          }
+        }
+      }
+    },
+    {
+      "run": "mz28_360_33_fast284",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612284,
+      "days": 360,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002433,
+      "budget_s": 90,
+      "elapsed_s": 86.88,
+      "million_actions_per_s": 60.08,
+      "ppo_steps": 540281566,
+      "first80_s": 7.79,
+      "first90_s": null,
+      "greedy": {
+        "wins": 59121,
+        "win_pct": 90.2115,
+        "arrivals": 63510
+      },
+      "sampled": {
+        "wins": 58814,
+        "win_pct": 89.743,
+        "arrivals": 63271
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 287.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 56138,
+            "sampled": 55736
+          },
+          "agent": {
+            "greedy": 58994,
+            "sampled": 58945
+          }
+        }
+      }
+    },
+    {
+      "run": "mz28_360_33_fast285",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612285,
+      "days": 360,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002432,
+      "budget_s": 90,
+      "elapsed_s": 86.84,
+      "million_actions_per_s": 70.87,
+      "ppo_steps": 539623222,
+      "first80_s": 7.77,
+      "first90_s": 39.23,
+      "greedy": {
+        "wins": 62113,
+        "win_pct": 94.7769,
+        "arrivals": 64347
+      },
+      "sampled": {
+        "wins": 61555,
+        "win_pct": 93.9255,
+        "arrivals": 63789
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 307.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 54438,
+            "sampled": 55624
+          },
+          "first90": {
+            "greedy": 59351,
+            "sampled": 59078
+          },
+          "agent": {
+            "greedy": 62108,
+            "sampled": 61531
+          }
+        }
+      }
+    },
+    {
+      "run": "mz28_360_33_fast286",
+      "profile": "fast",
+      "observations": "economy",
+      "seed": 202612286,
+      "days": 360,
+      "actions": 6200,
+      "gate": 33,
+      "holdout_seed": 3854002435,
+      "budget_s": 90,
+      "elapsed_s": 87.12,
+      "million_actions_per_s": 47.62,
+      "ppo_steps": 585833362,
+      "first80_s": 31.06,
+      "first90_s": 64.42,
+      "greedy": {
+        "wins": 61849,
+        "win_pct": 94.3741,
+        "arrivals": 64316
+      },
+      "sampled": {
+        "wins": 61606,
+        "win_pct": 94.0033,
+        "arrivals": 64119
+      },
+      "cpu_matched_counters": 205,
+      "greedy_median_victory_day": 281.0,
+      "independent_check": {
+        "seed": 3795636181,
+        "episodes_per_mode": 65536,
+        "wins": {
+          "first80": {
+            "greedy": 54335,
+            "sampled": 54340
+          },
+          "first90": {
+            "greedy": 60694,
+            "sampled": 60394
+          },
+          "agent": {
+            "greedy": 61723,
+            "sampled": 61652
+          }
+        }
+      }
+    }
+  ]
+}

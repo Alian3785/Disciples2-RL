@@ -35,6 +35,7 @@ bash scripts/run_gpu.sh serve_number_grid.py --map trade_train --port 8769
 | [Мир](docs/WORLD.md) | Дни, отдых, движение, рельеф, земля, источники и города |
 | [Карты и кампании](docs/MAPS.md) | Реестр, сценарии, Проклятое дитя, текущая карта и целевые награды |
 | [Обучение](docs/TRAINING.md) | Runtime, команды, метрики, отчёты, методика скорости и проверки |
+| [Быстрый PPO на CUDA](fast_ppo/README.md) | Чистый PPO и обучение с поиском стратегии, пять фракций, результаты и повторы на картах с 6–80 отрядами |
 | [Лаборатория стража](docs/GUARDIAN_LAB.md) | Поиск тактик, приближения и неподтверждённые правила |
 
 Подробные правила отдельных карт: [Default и драконы/столица](docs/DEFAULT_MAP.md), [Small](docs/SMALL_MAP.md), [Бегство Бетрезена](docs/BETHREZENS_RETREAT.md), [Соляная темница](docs/MAPS.md#salty-dungeon), [Дикие горы](docs/MAPS.md#wild-mountains), [City Defence](docs/MAPS.md#city-defence), [Trade Train](docs/TRADE_TRAIN.md), [Mirror Match](docs/MIRROR_MATCH.md).

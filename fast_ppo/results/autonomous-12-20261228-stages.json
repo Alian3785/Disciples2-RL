@@ -1,0 +1,354 @@
+{
+  "episodes_per_stage": 2048,
+  "protocol": "same first 2048 greedy holdout episodes for plain, hinted and evolved CPU policies. gen1_pct and selection_pct are original selection logs (256 and 1024). trained_greedy_pct uses 65536.",
+  "runs": [
+    {
+      "run": "01_undead_hordes_1",
+      "seed": 202612401,
+      "holdout_seed": 3854002572,
+      "faction": "undead_hordes",
+      "n": 2048,
+      "plain": {
+        "wins": 0,
+        "mizrael_episodes": 0,
+        "mizrael_wins": 0,
+        "defeated": 71539,
+        "mizrael_first_wins": 0
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 2009,
+        "mizrael_episodes": 2036,
+        "mizrael_wins": 2009,
+        "defeated": 69521,
+        "mizrael_first_wins": 67188
+      },
+      "gen1_pct": 65.625,
+      "selection_pct": 98.4375,
+      "generations": 106,
+      "trained_greedy_pct": 98.04229736328125
+    },
+    {
+      "run": "02_undead_hordes_2",
+      "seed": 202612402,
+      "holdout_seed": 3854002575,
+      "faction": "undead_hordes",
+      "n": 2048,
+      "plain": {
+        "wins": 1,
+        "mizrael_episodes": 1,
+        "mizrael_wins": 1,
+        "defeated": 72131,
+        "mizrael_first_wins": 36
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 1968,
+        "mizrael_episodes": 2022,
+        "mizrael_wins": 1968,
+        "defeated": 69322,
+        "mizrael_first_wins": 66726
+      },
+      "gen1_pct": 9.765625,
+      "selection_pct": 97.8515625,
+      "generations": 103,
+      "trained_greedy_pct": 97.5189208984375
+    },
+    {
+      "run": "03_undead_hordes_3",
+      "seed": 202612403,
+      "holdout_seed": 3854002574,
+      "faction": "undead_hordes",
+      "n": 2048,
+      "plain": {
+        "wins": 0,
+        "mizrael_episodes": 0,
+        "mizrael_wins": 0,
+        "defeated": 72352,
+        "mizrael_first_wins": 0
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 1977,
+        "mizrael_episodes": 2038,
+        "mizrael_wins": 1977,
+        "defeated": 79733,
+        "mizrael_first_wins": 77444
+      },
+      "gen1_pct": 0.0,
+      "selection_pct": 97.265625,
+      "generations": 96,
+      "trained_greedy_pct": 97.186279296875
+    },
+    {
+      "run": "04_empire_1",
+      "seed": 202612404,
+      "holdout_seed": 3854002569,
+      "faction": "empire",
+      "n": 2048,
+      "plain": {
+        "wins": 1057,
+        "mizrael_episodes": 1501,
+        "mizrael_wins": 1057,
+        "defeated": 91164,
+        "mizrael_first_wins": 72032
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 1855,
+        "mizrael_episodes": 1874,
+        "mizrael_wins": 1855,
+        "defeated": 99167,
+        "mizrael_first_wins": 89863
+      },
+      "gen1_pct": 54.296875,
+      "selection_pct": 90.52734375,
+      "generations": 93,
+      "trained_greedy_pct": 94.27032470703125
+    },
+    {
+      "run": "05_empire_2",
+      "seed": 202612405,
+      "holdout_seed": 3854002568,
+      "faction": "empire",
+      "n": 2048,
+      "plain": {
+        "wins": 1016,
+        "mizrael_episodes": 1509,
+        "mizrael_wins": 1016,
+        "defeated": 90838,
+        "mizrael_first_wins": 72344
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 1997,
+        "mizrael_episodes": 2027,
+        "mizrael_wins": 1997,
+        "defeated": 91907,
+        "mizrael_first_wins": 89186
+      },
+      "gen1_pct": 52.734375,
+      "selection_pct": 97.75390625,
+      "generations": 91,
+      "trained_greedy_pct": 98.59466552734375
+    },
+    {
+      "run": "06_empire_3",
+      "seed": 202612406,
+      "holdout_seed": 3854002571,
+      "faction": "empire",
+      "n": 2048,
+      "plain": {
+        "wins": 1048,
+        "mizrael_episodes": 1493,
+        "mizrael_wins": 1048,
+        "defeated": 91184,
+        "mizrael_first_wins": 71913
+      },
+      "hinted": null,
+      "evolved": {
+        "wins": 1942,
+        "mizrael_episodes": 1970,
+        "mizrael_wins": 1942,
+        "defeated": 100649,
+        "mizrael_first_wins": 96339
+      },
+      "gen1_pct": 61.71875,
+      "selection_pct": 95.3125,
+      "generations": 93,
+      "trained_greedy_pct": 97.161865234375
+    },
+    {
+      "run": "07_elves_1",
+      "seed": 202612407,
+      "holdout_seed": 3854002570,
+      "faction": "elves",
+      "n": 2048,
+      "plain": {
+        "wins": 0,
+        "mizrael_episodes": 0,
+        "mizrael_wins": 0,
+        "defeated": 4262,
+        "mizrael_first_wins": 0
+      },
+      "hinted": {
+        "wins": 380,
+        "mizrael_episodes": 1779,
+        "mizrael_wins": 380,
+        "defeated": 88641,
+        "mizrael_first_wins": 81816
+      },
+      "evolved": {
+        "wins": 1801,
+        "mizrael_episodes": 1831,
+        "mizrael_wins": 1801,
+        "defeated": 90807,
+        "mizrael_first_wins": 84202
+      },
+      "gen1_pct": 65.625,
+      "selection_pct": 89.2578125,
+      "generations": 122,
+      "trained_greedy_pct": 90.863037109375
+    },
+    {
+      "run": "08_elves_2",
+      "seed": 202612408,
+      "holdout_seed": 3854002565,
+      "faction": "elves",
+      "n": 2048,
+      "plain": {
+        "wins": 0,
+        "mizrael_episodes": 0,
+        "mizrael_wins": 0,
+        "defeated": 4326,
+        "mizrael_first_wins": 0
+      },
+      "hinted": {
+        "wins": 350,
+        "mizrael_episodes": 1820,
+        "mizrael_wins": 350,
+        "defeated": 89415,
+        "mizrael_first_wins": 83647
+      },
+      "evolved": {
+        "wins": 1783,
+        "mizrael_episodes": 1800,
+        "mizrael_wins": 1783,
+        "defeated": 93399,
+        "mizrael_first_wins": 84589
+      },
+      "gen1_pct": 65.625,
+      "selection_pct": 88.28125,
+      "generations": 113,
+      "trained_greedy_pct": 93.35479736328125
+    },
+    {
+      "run": "09_elves_3",
+      "seed": 202612409,
+      "holdout_seed": 3854002564,
+      "faction": "elves",
+      "n": 2048,
+      "plain": {
+        "wins": 0,
+        "mizrael_episodes": 0,
+        "mizrael_wins": 0,
+        "defeated": 4469,
+        "mizrael_first_wins": 0
+      },
+      "hinted": {
+        "wins": 357,
+        "mizrael_episodes": 1784,
+        "mizrael_wins": 357,
+        "defeated": 88577,
+        "mizrael_first_wins": 82044
+      },
+      "evolved": {
+        "wins": 1868,
+        "mizrael_episodes": 1920,
+        "mizrael_wins": 1868,
+        "defeated": 95857,
+        "mizrael_first_wins": 90118
+      },
+      "gen1_pct": 67.96875,
+      "selection_pct": 91.30859375,
+      "generations": 122,
+      "trained_greedy_pct": 94.07196044921875
+    },
+    {
+      "run": "10_mountain_clans_1",
+      "seed": 202612410,
+      "holdout_seed": 3854002567,
+      "faction": "mountain_clans",
+      "n": 2048,
+      "plain": {
+        "wins": 69,
+        "mizrael_episodes": 151,
+        "mizrael_wins": 69,
+        "defeated": 44428,
+        "mizrael_first_wins": 7380
+      },
+      "hinted": {
+        "wins": 1584,
+        "mizrael_episodes": 1737,
+        "mizrael_wins": 1584,
+        "defeated": 96774,
+        "mizrael_first_wins": 85113
+      },
+      "evolved": {
+        "wins": 1852,
+        "mizrael_episodes": 1884,
+        "mizrael_wins": 1852,
+        "defeated": 98856,
+        "mizrael_first_wins": 92223
+      },
+      "gen1_pct": 76.953125,
+      "selection_pct": 91.015625,
+      "generations": 102,
+      "trained_greedy_pct": 94.28558349609375
+    },
+    {
+      "run": "11_mountain_clans_2",
+      "seed": 202612411,
+      "holdout_seed": 3854002566,
+      "faction": "mountain_clans",
+      "n": 2048,
+      "plain": {
+        "wins": 71,
+        "mizrael_episodes": 160,
+        "mizrael_wins": 71,
+        "defeated": 44119,
+        "mizrael_first_wins": 7762
+      },
+      "hinted": {
+        "wins": 1558,
+        "mizrael_episodes": 1706,
+        "mizrael_wins": 1558,
+        "defeated": 96620,
+        "mizrael_first_wins": 83594
+      },
+      "evolved": {
+        "wins": 1816,
+        "mizrael_episodes": 1855,
+        "mizrael_wins": 1816,
+        "defeated": 97652,
+        "mizrael_first_wins": 90754
+      },
+      "gen1_pct": 81.25,
+      "selection_pct": 89.453125,
+      "generations": 95,
+      "trained_greedy_pct": 95.44830322265625
+    },
+    {
+      "run": "12_mountain_clans_3",
+      "seed": 202612412,
+      "holdout_seed": 3854002561,
+      "faction": "mountain_clans",
+      "n": 2048,
+      "plain": {
+        "wins": 72,
+        "mizrael_episodes": 173,
+        "mizrael_wins": 72,
+        "defeated": 44594,
+        "mizrael_first_wins": 8443
+      },
+      "hinted": {
+        "wins": 1579,
+        "mizrael_episodes": 1733,
+        "mizrael_wins": 1579,
+        "defeated": 97258,
+        "mizrael_first_wins": 84889
+      },
+      "evolved": {
+        "wins": 1841,
+        "mizrael_episodes": 1866,
+        "mizrael_wins": 1841,
+        "defeated": 98493,
+        "mizrael_first_wins": 91419
+      },
+      "gen1_pct": 78.515625,
+      "selection_pct": 90.91796875,
+      "generations": 102,
+      "trained_greedy_pct": 93.11676025390625
+    }
+  ]
+}

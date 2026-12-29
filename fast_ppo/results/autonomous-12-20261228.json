@@ -1,0 +1,2269 @@
+{
+  "date": "2026-12-28",
+  "completed": true,
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "episodes_per_mode": 65536,
+  "mode_order": [
+    "greedy",
+    "sampled"
+  ],
+  "common_options": [
+    "--objective",
+    "mizrael",
+    "--diverse",
+    "--seconds",
+    "300",
+    "--days",
+    "300",
+    "--decisions",
+    "6200",
+    "--min-wins",
+    "33",
+    "--profile",
+    "fast"
+  ],
+  "plan_sha256": "661456420a1981716ed712ef2a86db9caa62bc77e91e1c4e51fde41dc615d9d2",
+  "batch_sha256": "32eb018f504f84932105f32d911393bf9e9b070fae654be0f8cb1e83284fc425",
+  "source_sha256": "cea35df58dd3440b4cfd4284e41fb80484ac616d0ad38a582f301e46ccc863e7",
+  "total": {
+    "n": 12,
+    "mean_pct": [
+      95.32623291015625,
+      95.06861368815105
+    ],
+    "range_minimum_pct": [
+      90.6036376953125,
+      98.5870361328125
+    ],
+    "reached80": 12,
+    "reached90": 12,
+    "final80": 12,
+    "final90": 12,
+    "final90_greedy": 12,
+    "mean_visit_pct": [
+      96.74606323242188,
+      96.55253092447917
+    ],
+    "mean_ppo_mps": 145.9136249696947,
+    "mean_ppo_wall_mps": 6.08731257449561,
+    "mean_all_logged_wall_mps": 46.52621494606141,
+    "median_seconds_to_80_if_reached": 122.06,
+    "worst_seconds_to_80_if_reached": 123.96,
+    "median_seconds_to_90_if_reached": 123.95,
+    "worst_seconds_to_90_if_reached": 252.67
+  },
+  "factions": {
+    "undead_hordes": {
+      "n": 3,
+      "mean_pct": [
+        97.58249918619792,
+        97.39430745442708
+      ],
+      "range_minimum_pct": [
+        96.94061279296875,
+        97.97210693359375
+      ],
+      "reached80": 3,
+      "reached90": 3,
+      "final80": 3,
+      "final90": 3,
+      "final90_greedy": 3,
+      "mean_visit_pct": [
+        99.50358072916667,
+        99.2584228515625
+      ],
+      "mean_ppo_mps": 173.00625602523158,
+      "mean_ppo_wall_mps": 5.865737026699846,
+      "mean_all_logged_wall_mps": 57.17586997332257,
+      "median_seconds_to_80_if_reached": 120.94,
+      "worst_seconds_to_80_if_reached": 121.14,
+      "median_seconds_to_90_if_reached": 120.94,
+      "worst_seconds_to_90_if_reached": 121.14
+    },
+    "empire": {
+      "n": 3,
+      "mean_pct": [
+        96.67561848958333,
+        96.47623697916667
+      ],
+      "range_minimum_pct": [
+        93.69964599609375,
+        98.5870361328125
+      ],
+      "reached80": 3,
+      "reached90": 3,
+      "final80": 3,
+      "final90": 3,
+      "final90_greedy": 3,
+      "mean_visit_pct": [
+        97.57130940755208,
+        97.45890299479167
+      ],
+      "mean_ppo_mps": 158.64294960314515,
+      "mean_ppo_wall_mps": 5.988110394453901,
+      "mean_all_logged_wall_mps": 47.464563198862116,
+      "median_seconds_to_80_if_reached": 121.69,
+      "worst_seconds_to_80_if_reached": 122.24,
+      "median_seconds_to_90_if_reached": 122.24,
+      "worst_seconds_to_90_if_reached": 124.13
+    },
+    "elves": {
+      "n": 3,
+      "mean_pct": [
+        92.76326497395833,
+        92.41841634114583
+      ],
+      "range_minimum_pct": [
+        90.6036376953125,
+        93.7652587890625
+      ],
+      "reached80": 3,
+      "reached90": 3,
+      "final80": 3,
+      "final90": 3,
+      "final90_greedy": 3,
+      "mean_visit_pct": [
+        94.256591796875,
+        94.06331380208333
+      ],
+      "mean_ppo_mps": 123.19894500139081,
+      "mean_ppo_wall_mps": 6.1615926266819505,
+      "mean_all_logged_wall_mps": 37.21839550366718,
+      "median_seconds_to_80_if_reached": 123.77,
+      "worst_seconds_to_80_if_reached": 123.96,
+      "median_seconds_to_90_if_reached": 142.77,
+      "worst_seconds_to_90_if_reached": 252.67
+    },
+    "mountain_clans": {
+      "n": 3,
+      "mean_pct": [
+        94.28354899088542,
+        93.98549397786458
+      ],
+      "range_minimum_pct": [
+        92.706298828125,
+        95.24993896484375
+      ],
+      "reached80": 3,
+      "reached90": 3,
+      "final80": 3,
+      "final90": 3,
+      "final90_greedy": 3,
+      "mean_visit_pct": [
+        95.65277099609375,
+        95.42948404947917
+      ],
+      "mean_ppo_mps": 140.2795870232029,
+      "mean_ppo_wall_mps": 6.332428015499028,
+      "mean_all_logged_wall_mps": 44.320119431851175,
+      "median_seconds_to_80_if_reached": 122.4,
+      "worst_seconds_to_80_if_reached": 123.23,
+      "median_seconds_to_90_if_reached": 147.42,
+      "worst_seconds_to_90_if_reached": 148.3
+    }
+  },
+  "wall_seconds": 3590.9,
+  "run_root": "runs/auto12_20261228",
+  "runs": [
+    {
+      "run": "01_undead_hordes_1",
+      "faction": "undead_hordes",
+      "observations": "campaign",
+      "seed": 202612401,
+      "elapsed": 296.24,
+      "first80": 118.94,
+      "first90": 118.94,
+      "wins": [
+        64253,
+        64207
+      ],
+      "pct": [
+        98.04229736328125,
+        97.97210693359375
+      ],
+      "visits": [
+        65141,
+        65101
+      ],
+      "prior_wins": 33.0,
+      "seed_holdout": 3854002572,
+      "interventions": 0,
+      "weights_sha256": "ed4df45bd6276b131a1035d7519dd1c590fe9254ad6bd20eb3071b00e5a683ab",
+      "start_utc": "2026-12-28T17:41:37.304387+00:00",
+      "finish_utc": "2026-12-28T17:46:33.547204+00:00",
+      "losses": [
+        1233,
+        1239
+      ],
+      "timeouts": [
+        50,
+        90
+      ],
+      "prepare_s": 0.597,
+      "route_s": 115.499,
+      "greedy_mean_nights": 281.118,
+      "first_control_pct": [
+        97.803,
+        93.066
+      ],
+      "ppo_actions": 1630196839,
+      "ppo_seconds": 6.7655,
+      "total_actions_gpu_logged": 21387874578,
+      "reached_pct": [
+        99.39727783203125,
+        99.33624267578125
+      ],
+      "cpu_route_steps": 780043099,
+      "ppo_mps": 240.956,
+      "ppo_wall_mps": 5.503,
+      "all_logged_wall_mps": 74.83,
+      "cpu_score_pct": 98.4375,
+      "cpu_episodes": 362024,
+      "cpu_candidates": 7472,
+      "selection_seconds": 152.361,
+      "selection_candidates": 7119,
+      "others_seconds": 21.618,
+      "start_policy_pct": [
+        98.2421875,
+        89.84375
+      ],
+      "first16_pct": [
+        98.046875,
+        90.0390625
+      ],
+      "route_trajectory": [
+        {
+          "sec": 1.12,
+          "win_pct": 65.625
+        },
+        {
+          "sec": 4.91,
+          "win_pct": 79.688
+        },
+        {
+          "sec": 8.63,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 12.34,
+          "win_pct": 92.578
+        },
+        {
+          "sec": 16.49,
+          "win_pct": 91.797
+        },
+        {
+          "sec": 20.86,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 25.08,
+          "win_pct": 95.312
+        },
+        {
+          "sec": 29.34,
+          "win_pct": 97.266
+        },
+        {
+          "sec": 33.58,
+          "win_pct": 99.219
+        },
+        {
+          "sec": 37.78,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 42.23,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 46.71,
+          "win_pct": 99.609
+        },
+        {
+          "sec": 51.31,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 56.0,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 60.54,
+          "win_pct": 98.047
+        },
+        {
+          "sec": 64.87,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 69.37,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 73.64,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 78.13,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 82.55,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 87.08,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 91.46,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 95.97,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 100.18,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 104.59,
+          "win_pct": 98.828
+        },
+        {
+          "sec": 108.91,
+          "win_pct": 99.219
+        },
+        {
+          "sec": 113.26,
+          "win_pct": 98.828
+        }
+      ]
+    },
+    {
+      "run": "02_undead_hordes_2",
+      "faction": "undead_hordes",
+      "observations": "campaign",
+      "seed": 202612402,
+      "elapsed": 298.46,
+      "first80": 121.14,
+      "first90": 121.14,
+      "wins": [
+        63910,
+        63531
+      ],
+      "pct": [
+        97.5189208984375,
+        96.94061279296875
+      ],
+      "visits": [
+        65311,
+        64893
+      ],
+      "prior_wins": 33.0,
+      "seed_holdout": 3854002575,
+      "interventions": 0,
+      "weights_sha256": "f204d269feb53b4930a223979aff4207030a79053039a35a80a6d669637968f3",
+      "start_utc": "2026-12-28T17:46:34.693966+00:00",
+      "finish_utc": "2026-12-28T17:51:33.155737+00:00",
+      "losses": [
+        1484,
+        1693
+      ],
+      "timeouts": [
+        142,
+        312
+      ],
+      "prepare_s": 0.573,
+      "route_s": 115.632,
+      "greedy_mean_nights": 281.737,
+      "first_control_pct": [
+        95.544,
+        90.564
+      ],
+      "ppo_actions": 1774218290,
+      "ppo_seconds": 13.0297,
+      "total_actions_gpu_logged": 12197104963,
+      "reached_pct": [
+        99.65667724609375,
+        99.01885986328125
+      ],
+      "cpu_route_steps": 758109341,
+      "ppo_mps": 136.168,
+      "ppo_wall_mps": 5.945,
+      "all_logged_wall_mps": 43.407,
+      "cpu_score_pct": 97.8515625,
+      "cpu_episodes": 350408,
+      "cpu_candidates": 7259,
+      "selection_seconds": 133.074,
+      "selection_candidates": 3381,
+      "others_seconds": 36.727,
+      "start_policy_pct": [
+        96.2890625,
+        93.1640625
+      ],
+      "first16_pct": [
+        94.53125,
+        90.0390625
+      ],
+      "route_trajectory": [
+        {
+          "sec": 1.2,
+          "win_pct": 9.766
+        },
+        {
+          "sec": 5.61,
+          "win_pct": 76.953
+        },
+        {
+          "sec": 9.68,
+          "win_pct": 76.562
+        },
+        {
+          "sec": 13.61,
+          "win_pct": 80.078
+        },
+        {
+          "sec": 17.82,
+          "win_pct": 78.906
+        },
+        {
+          "sec": 22.17,
+          "win_pct": 93.75
+        },
+        {
+          "sec": 26.28,
+          "win_pct": 94.531
+        },
+        {
+          "sec": 30.29,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 34.41,
+          "win_pct": 93.75
+        },
+        {
+          "sec": 38.53,
+          "win_pct": 94.531
+        },
+        {
+          "sec": 43.25,
+          "win_pct": 96.094
+        },
+        {
+          "sec": 47.96,
+          "win_pct": 93.75
+        },
+        {
+          "sec": 52.6,
+          "win_pct": 96.875
+        },
+        {
+          "sec": 57.29,
+          "win_pct": 96.875
+        },
+        {
+          "sec": 61.82,
+          "win_pct": 96.094
+        },
+        {
+          "sec": 66.3,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 70.91,
+          "win_pct": 96.484
+        },
+        {
+          "sec": 75.43,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 80.02,
+          "win_pct": 97.266
+        },
+        {
+          "sec": 84.59,
+          "win_pct": 95.312
+        },
+        {
+          "sec": 89.2,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 93.83,
+          "win_pct": 97.266
+        },
+        {
+          "sec": 98.5,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 103.1,
+          "win_pct": 97.266
+        },
+        {
+          "sec": 107.72,
+          "win_pct": 99.219
+        },
+        {
+          "sec": 112.24,
+          "win_pct": 98.047
+        }
+      ]
+    },
+    {
+      "run": "03_undead_hordes_3",
+      "faction": "undead_hordes",
+      "observations": "campaign",
+      "seed": 202612403,
+      "elapsed": 297.44,
+      "first80": 120.94,
+      "first90": 120.94,
+      "wins": [
+        63692,
+        63747
+      ],
+      "pct": [
+        97.186279296875,
+        97.27020263671875
+      ],
+      "visits": [
+        65180,
+        65156
+      ],
+      "prior_wins": 38.0,
+      "seed_holdout": 3854002574,
+      "interventions": 0,
+      "weights_sha256": "5356f27be937deafb7e64dd8abc5dda4ba689b1e7b66587699397ccea6f5a0b3",
+      "start_utc": "2026-12-28T17:51:34.306182+00:00",
+      "finish_utc": "2026-12-28T17:56:31.743428+00:00",
+      "losses": [
+        1719,
+        1668
+      ],
+      "timeouts": [
+        125,
+        121
+      ],
+      "prepare_s": 0.573,
+      "route_s": 116.235,
+      "greedy_mean_nights": 278.686,
+      "first_control_pct": [
+        96.558,
+        96.411
+      ],
+      "ppo_actions": 1828643502,
+      "ppo_seconds": 10.4526,
+      "total_actions_gpu_logged": 15116406864,
+      "reached_pct": [
+        99.456787109375,
+        99.420166015625
+      ],
+      "cpu_route_steps": 769341793,
+      "ppo_mps": 174.947,
+      "ppo_wall_mps": 6.148,
+      "all_logged_wall_mps": 53.409,
+      "cpu_score_pct": 97.265625,
+      "cpu_episodes": 323816,
+      "cpu_candidates": 6764,
+      "selection_seconds": 139.603,
+      "selection_candidates": 4263,
+      "others_seconds": 31.147,
+      "start_policy_pct": [
+        96.2890625,
+        80.859375
+      ],
+      "first16_pct": [
+        97.0703125,
+        93.359375
+      ],
+      "route_trajectory": [
+        {
+          "sec": 1.13,
+          "win_pct": 0.0
+        },
+        {
+          "sec": 5.25,
+          "win_pct": 67.969
+        },
+        {
+          "sec": 9.31,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 13.53,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 18.07,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 22.45,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 26.81,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 31.29,
+          "win_pct": 95.312
+        },
+        {
+          "sec": 35.7,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 40.63,
+          "win_pct": 96.484
+        },
+        {
+          "sec": 45.7,
+          "win_pct": 94.531
+        },
+        {
+          "sec": 50.62,
+          "win_pct": 98.047
+        },
+        {
+          "sec": 55.86,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 60.74,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 65.71,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 70.49,
+          "win_pct": 98.047
+        },
+        {
+          "sec": 75.51,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 80.54,
+          "win_pct": 98.047
+        },
+        {
+          "sec": 85.69,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 90.79,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 95.77,
+          "win_pct": 97.266
+        },
+        {
+          "sec": 100.75,
+          "win_pct": 97.656
+        },
+        {
+          "sec": 105.97,
+          "win_pct": 98.438
+        },
+        {
+          "sec": 110.95,
+          "win_pct": 98.438
+        }
+      ]
+    },
+    {
+      "run": "04_empire_1",
+      "faction": "empire",
+      "observations": "campaign",
+      "seed": 202612404,
+      "elapsed": 298.12,
+      "first80": 121.69,
+      "first90": 124.13,
+      "wins": [
+        61781,
+        61407
+      ],
+      "pct": [
+        94.27032470703125,
+        93.69964599609375
+      ],
+      "visits": [
+        62697,
+        62481
+      ],
+      "prior_wins": 47.94,
+      "seed_holdout": 3854002569,
+      "interventions": 0,
+      "weights_sha256": "9f1f1607f85d8106e263c7d347deab6e3f4001e72be80f5c887137c4f0fa6bb9",
+      "start_utc": "2026-12-28T17:56:32.911973+00:00",
+      "finish_utc": "2026-12-28T18:01:31.032158+00:00",
+      "losses": [
+        3355,
+        3602
+      ],
+      "timeouts": [
+        400,
+        527
+      ],
+      "prepare_s": 0.592,
+      "route_s": 116.159,
+      "greedy_mean_nights": 284.751,
+      "first_control_pct": [
+        89.978,
+        88.94
+      ],
+      "ppo_actions": 1760512627,
+      "ppo_seconds": 12.331,
+      "total_actions_gpu_logged": 12180255282,
+      "reached_pct": [
+        95.66802978515625,
+        95.33843994140625
+      ],
+      "cpu_route_steps": 651328242,
+      "ppo_mps": 142.772,
+      "ppo_wall_mps": 5.905,
+      "all_logged_wall_mps": 43.042,
+      "cpu_score_pct": 90.52734375,
+      "cpu_episodes": 313736,
+      "cpu_candidates": 6557,
+      "selection_seconds": 132.975,
+      "selection_candidates": 3549,
+      "others_seconds": 36.656,
+      "start_policy_pct": [
+        90.0390625,
+        90.4296875
+      ],
+      "first16_pct": [
+        90.0390625,
+        89.453125
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.91,
+          "win_pct": 54.297
+        },
+        {
+          "sec": 4.75,
+          "win_pct": 62.109
+        },
+        {
+          "sec": 8.5,
+          "win_pct": 61.719
+        },
+        {
+          "sec": 12.6,
+          "win_pct": 68.359
+        },
+        {
+          "sec": 17.23,
+          "win_pct": 78.125
+        },
+        {
+          "sec": 21.83,
+          "win_pct": 77.344
+        },
+        {
+          "sec": 26.68,
+          "win_pct": 77.734
+        },
+        {
+          "sec": 31.26,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 36.28,
+          "win_pct": 76.953
+        },
+        {
+          "sec": 40.94,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 46.14,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 51.42,
+          "win_pct": 78.516
+        },
+        {
+          "sec": 56.7,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 61.76,
+          "win_pct": 82.422
+        },
+        {
+          "sec": 66.94,
+          "win_pct": 83.203
+        },
+        {
+          "sec": 72.02,
+          "win_pct": 80.859
+        },
+        {
+          "sec": 77.09,
+          "win_pct": 78.906
+        },
+        {
+          "sec": 82.36,
+          "win_pct": 83.594
+        },
+        {
+          "sec": 87.81,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 93.39,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 98.67,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 103.78,
+          "win_pct": 91.797
+        },
+        {
+          "sec": 109.18,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 114.5,
+          "win_pct": 94.922
+        }
+      ]
+    },
+    {
+      "run": "05_empire_2",
+      "faction": "empire",
+      "observations": "campaign",
+      "seed": 202612405,
+      "elapsed": 297.38,
+      "first80": 120.76,
+      "first90": 120.76,
+      "wins": [
+        64615,
+        64610
+      ],
+      "pct": [
+        98.59466552734375,
+        98.5870361328125
+      ],
+      "visits": [
+        65023,
+        65023
+      ],
+      "prior_wins": 44.0,
+      "seed_holdout": 3854002568,
+      "interventions": 0,
+      "weights_sha256": "8253f2357602168a0c7e03e61d6d41216c0b0d471c0fbe6f3862d8164d591906",
+      "start_utc": "2026-12-28T18:01:32.230309+00:00",
+      "finish_utc": "2026-12-28T18:06:29.612793+00:00",
+      "losses": [
+        860,
+        862
+      ],
+      "timeouts": [
+        61,
+        64
+      ],
+      "prepare_s": 0.597,
+      "route_s": 116.26,
+      "greedy_mean_nights": 278.411,
+      "first_control_pct": [
+        96.814,
+        96.411
+      ],
+      "ppo_actions": 1772897261,
+      "ppo_seconds": 10.0285,
+      "total_actions_gpu_logged": 14710022101,
+      "reached_pct": [
+        99.21722412109375,
+        99.21722412109375
+      ],
+      "cpu_route_steps": 619401185,
+      "ppo_mps": 176.786,
+      "ppo_wall_mps": 5.962,
+      "all_logged_wall_mps": 51.548,
+      "cpu_score_pct": 97.75390625,
+      "cpu_episodes": 305480,
+      "cpu_candidates": 6413,
+      "selection_seconds": 139.292,
+      "selection_candidates": 4452,
+      "others_seconds": 31.802,
+      "start_policy_pct": [
+        96.09375,
+        96.2890625
+      ],
+      "first16_pct": [
+        96.6796875,
+        96.6796875
+      ],
+      "route_trajectory": [
+        {
+          "sec": 1.06,
+          "win_pct": 52.734
+        },
+        {
+          "sec": 5.09,
+          "win_pct": 53.516
+        },
+        {
+          "sec": 9.53,
+          "win_pct": 56.25
+        },
+        {
+          "sec": 13.69,
+          "win_pct": 57.422
+        },
+        {
+          "sec": 18.17,
+          "win_pct": 72.266
+        },
+        {
+          "sec": 23.35,
+          "win_pct": 78.516
+        },
+        {
+          "sec": 28.2,
+          "win_pct": 82.422
+        },
+        {
+          "sec": 33.42,
+          "win_pct": 83.594
+        },
+        {
+          "sec": 38.57,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 43.52,
+          "win_pct": 79.297
+        },
+        {
+          "sec": 48.82,
+          "win_pct": 80.078
+        },
+        {
+          "sec": 54.04,
+          "win_pct": 80.859
+        },
+        {
+          "sec": 59.37,
+          "win_pct": 80.859
+        },
+        {
+          "sec": 64.75,
+          "win_pct": 78.125
+        },
+        {
+          "sec": 70.02,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 75.47,
+          "win_pct": 81.25
+        },
+        {
+          "sec": 81.33,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 86.73,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 92.14,
+          "win_pct": 94.141
+        },
+        {
+          "sec": 97.47,
+          "win_pct": 95.312
+        },
+        {
+          "sec": 102.56,
+          "win_pct": 95.312
+        },
+        {
+          "sec": 107.31,
+          "win_pct": 96.875
+        },
+        {
+          "sec": 112.27,
+          "win_pct": 96.875
+        }
+      ]
+    },
+    {
+      "run": "06_empire_3",
+      "faction": "empire",
+      "observations": "campaign",
+      "seed": 202612406,
+      "elapsed": 297.38,
+      "first80": 122.24,
+      "first90": 122.24,
+      "wins": [
+        63676,
+        63663
+      ],
+      "pct": [
+        97.161865234375,
+        97.14202880859375
+      ],
+      "visits": [
+        64113,
+        64108
+      ],
+      "prior_wins": 48.94,
+      "seed_holdout": 3854002571,
+      "interventions": 0,
+      "weights_sha256": "968038056cd0d81557e439f8e79eb2e200ca088cf3738a4cb1b7b96c38102dad",
+      "start_utc": "2026-12-28T18:06:30.844031+00:00",
+      "finish_utc": "2026-12-28T18:11:28.227555+00:00",
+      "losses": [
+        1801,
+        1813
+      ],
+      "timeouts": [
+        59,
+        60
+      ],
+      "prepare_s": 0.585,
+      "route_s": 117.098,
+      "greedy_mean_nights": 279.673,
+      "first_control_pct": [
+        95.862,
+        94.836
+      ],
+      "ppo_actions": 1813254121,
+      "ppo_seconds": 11.343,
+      "total_actions_gpu_logged": 13518495172,
+      "reached_pct": [
+        97.82867431640625,
+        97.821044921875
+      ],
+      "cpu_route_steps": 700657207,
+      "ppo_mps": 159.856,
+      "ppo_wall_mps": 6.097,
+      "all_logged_wall_mps": 47.814,
+      "cpu_score_pct": 95.3125,
+      "cpu_episodes": 313736,
+      "cpu_candidates": 6557,
+      "selection_seconds": 135.247,
+      "selection_candidates": 3885,
+      "others_seconds": 33.696,
+      "start_policy_pct": [
+        95.5078125,
+        96.2890625
+      ],
+      "first16_pct": [
+        96.09375,
+        95.5078125
+      ],
+      "route_trajectory": [
+        {
+          "sec": 1.03,
+          "win_pct": 61.719
+        },
+        {
+          "sec": 4.76,
+          "win_pct": 64.062
+        },
+        {
+          "sec": 8.77,
+          "win_pct": 64.062
+        },
+        {
+          "sec": 12.76,
+          "win_pct": 70.312
+        },
+        {
+          "sec": 17.1,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 21.63,
+          "win_pct": 83.984
+        },
+        {
+          "sec": 26.41,
+          "win_pct": 83.594
+        },
+        {
+          "sec": 31.41,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 35.98,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 40.95,
+          "win_pct": 84.766
+        },
+        {
+          "sec": 46.3,
+          "win_pct": 84.766
+        },
+        {
+          "sec": 51.47,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 56.9,
+          "win_pct": 90.625
+        },
+        {
+          "sec": 62.27,
+          "win_pct": 93.75
+        },
+        {
+          "sec": 67.83,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 73.03,
+          "win_pct": 96.484
+        },
+        {
+          "sec": 78.4,
+          "win_pct": 96.875
+        },
+        {
+          "sec": 83.8,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 89.04,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 94.3,
+          "win_pct": 96.484
+        },
+        {
+          "sec": 99.45,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 104.69,
+          "win_pct": 96.484
+        },
+        {
+          "sec": 110.01,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 115.46,
+          "win_pct": 94.922
+        }
+      ]
+    },
+    {
+      "run": "07_elves_1",
+      "faction": "elves",
+      "observations": "planning",
+      "seed": 202612407,
+      "elapsed": 299.06,
+      "first80": 122.25,
+      "first90": 252.67,
+      "wins": [
+        59548,
+        59378
+      ],
+      "pct": [
+        90.863037109375,
+        90.6036376953125
+      ],
+      "visits": [
+        60308,
+        60201
+      ],
+      "prior_wins": 45.99,
+      "seed_holdout": 3854002570,
+      "interventions": 0,
+      "weights_sha256": "9bf255b669fa44c2f4f149559541aeb29cab4a49e62046422a6d2014786ab9bc",
+      "start_utc": "2026-12-28T18:11:29.428572+00:00",
+      "finish_utc": "2026-12-28T18:16:28.488303+00:00",
+      "losses": [
+        4694,
+        4817
+      ],
+      "timeouts": [
+        1294,
+        1341
+      ],
+      "prepare_s": 0.568,
+      "route_s": 115.687,
+      "greedy_mean_nights": 287.107,
+      "first_control_pct": [
+        88.525,
+        88.293
+      ],
+      "ppo_actions": 1844462519,
+      "ppo_seconds": 14.503,
+      "total_actions_gpu_logged": 10575995942,
+      "reached_pct": [
+        92.022705078125,
+        91.85943603515625
+      ],
+      "cpu_route_steps": 1009650055,
+      "ppo_mps": 127.178,
+      "ppo_wall_mps": 6.168,
+      "all_logged_wall_mps": 38.74,
+      "cpu_score_pct": 89.2578125,
+      "cpu_episodes": 422008,
+      "cpu_candidates": 8602,
+      "selection_seconds": 129.987,
+      "selection_candidates": 2967,
+      "others_seconds": 38.883,
+      "start_policy_pct": [
+        88.671875,
+        90.625
+      ],
+      "first16_pct": [
+        85.3515625,
+        90.8203125
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.67,
+          "win_pct": 65.625
+        },
+        {
+          "sec": 3.64,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 6.26,
+          "win_pct": 82.422
+        },
+        {
+          "sec": 8.78,
+          "win_pct": 79.688
+        },
+        {
+          "sec": 11.84,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 15.23,
+          "win_pct": 82.031
+        },
+        {
+          "sec": 18.63,
+          "win_pct": 82.422
+        },
+        {
+          "sec": 21.94,
+          "win_pct": 84.766
+        },
+        {
+          "sec": 25.16,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 28.65,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 32.76,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 36.82,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 40.86,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 45.09,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 49.24,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 53.3,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 57.46,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 61.46,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 65.47,
+          "win_pct": 84.766
+        },
+        {
+          "sec": 69.77,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 74.04,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 78.04,
+          "win_pct": 86.328
+        },
+        {
+          "sec": 81.97,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 85.98,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 89.89,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 93.79,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 97.65,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 101.58,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 105.29,
+          "win_pct": 83.984
+        },
+        {
+          "sec": 109.29,
+          "win_pct": 90.625
+        },
+        {
+          "sec": 113.17,
+          "win_pct": 89.062
+        }
+      ]
+    },
+    {
+      "run": "08_elves_2",
+      "faction": "elves",
+      "observations": "planning",
+      "seed": 202612408,
+      "elapsed": 298.95,
+      "first80": 123.96,
+      "first90": 142.77,
+      "wins": [
+        61181,
+        60874
+      ],
+      "pct": [
+        93.35479736328125,
+        92.8863525390625
+      ],
+      "visits": [
+        62483,
+        62324
+      ],
+      "prior_wins": 46.98,
+      "seed_holdout": 3854002565,
+      "interventions": 0,
+      "weights_sha256": "f4a803c94f9dbd56e9cb392322251c2f89fb04ba36fd5438a6d3fff56d286d74",
+      "start_utc": "2026-12-29T01:22:54.451365+00:00",
+      "finish_utc": "2026-12-29T01:27:53.396675+00:00",
+      "losses": [
+        3488,
+        3690
+      ],
+      "timeouts": [
+        867,
+        972
+      ],
+      "prepare_s": 0.846,
+      "route_s": 116.024,
+      "greedy_mean_nights": 286.578,
+      "first_control_pct": [
+        89.563,
+        89.062
+      ],
+      "ppo_actions": 1828674085,
+      "ppo_seconds": 15.1461,
+      "total_actions_gpu_logged": 9976084672,
+      "reached_pct": [
+        95.34149169921875,
+        95.098876953125
+      ],
+      "cpu_route_steps": 925467835,
+      "ppo_mps": 120.736,
+      "ppo_wall_mps": 6.117,
+      "all_logged_wall_mps": 36.467,
+      "cpu_score_pct": 88.28125,
+      "cpu_episodes": 388696,
+      "cpu_candidates": 7969,
+      "selection_seconds": 123.395,
+      "selection_candidates": 2544,
+      "others_seconds": 44.381,
+      "start_policy_pct": [
+        85.15625,
+        84.9609375
+      ],
+      "first16_pct": [
+        87.3046875,
+        87.5
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.76,
+          "win_pct": 65.625
+        },
+        {
+          "sec": 3.43,
+          "win_pct": 72.656
+        },
+        {
+          "sec": 5.95,
+          "win_pct": 78.125
+        },
+        {
+          "sec": 8.5,
+          "win_pct": 76.172
+        },
+        {
+          "sec": 11.86,
+          "win_pct": 77.344
+        },
+        {
+          "sec": 16.52,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 20.09,
+          "win_pct": 80.469
+        },
+        {
+          "sec": 23.57,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 27.01,
+          "win_pct": 83.984
+        },
+        {
+          "sec": 30.88,
+          "win_pct": 84.375
+        },
+        {
+          "sec": 35.4,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 39.49,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 43.53,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 47.49,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 51.67,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 55.92,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 60.68,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 65.34,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 69.9,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 75.32,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 79.67,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 83.74,
+          "win_pct": 86.328
+        },
+        {
+          "sec": 87.89,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 92.17,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 96.7,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 101.18,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 105.64,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 109.84,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 114.05,
+          "win_pct": 88.281
+        }
+      ]
+    },
+    {
+      "run": "09_elves_3",
+      "faction": "elves",
+      "observations": "planning",
+      "seed": 202612409,
+      "elapsed": 300.5,
+      "first80": 123.77,
+      "first90": 123.77,
+      "wins": [
+        61651,
+        61450
+      ],
+      "pct": [
+        94.07196044921875,
+        93.7652587890625
+      ],
+      "visits": [
+        62525,
+        62411
+      ],
+      "prior_wins": 46.97,
+      "seed_holdout": 3854002564,
+      "interventions": 0,
+      "weights_sha256": "08a829b4f3860c63fc4554e2473bf901d31dc27e22dd2c5d6924eb896434b9a3",
+      "start_utc": "2026-12-29T01:27:54.602952+00:00",
+      "finish_utc": "2026-12-29T01:32:55.101762+00:00",
+      "losses": [
+        2611,
+        2741
+      ],
+      "timeouts": [
+        1274,
+        1345
+      ],
+      "prepare_s": 0.593,
+      "route_s": 116.428,
+      "greedy_mean_nights": 289.175,
+      "first_control_pct": [
+        90.491,
+        90.552
+      ],
+      "ppo_actions": 1863115987,
+      "ppo_seconds": 15.2884,
+      "total_actions_gpu_logged": 9909935177,
+      "reached_pct": [
+        95.40557861328125,
+        95.23162841796875
+      ],
+      "cpu_route_steps": 1043966863,
+      "ppo_mps": 121.864,
+      "ppo_wall_mps": 6.2,
+      "all_logged_wall_mps": 36.452,
+      "cpu_score_pct": 91.30859375,
+      "cpu_episodes": 422008,
+      "cpu_candidates": 8602,
+      "selection_seconds": 122.165,
+      "selection_candidates": 2373,
+      "others_seconds": 46.618,
+      "start_policy_pct": [
+        89.0625,
+        91.015625
+      ],
+      "first16_pct": [
+        91.796875,
+        91.40625
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.72,
+          "win_pct": 67.969
+        },
+        {
+          "sec": 3.46,
+          "win_pct": 75.781
+        },
+        {
+          "sec": 6.24,
+          "win_pct": 81.25
+        },
+        {
+          "sec": 8.85,
+          "win_pct": 81.641
+        },
+        {
+          "sec": 11.86,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 15.27,
+          "win_pct": 86.328
+        },
+        {
+          "sec": 18.4,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 21.71,
+          "win_pct": 88.672
+        },
+        {
+          "sec": 24.94,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 28.4,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 32.43,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 36.68,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 40.81,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 44.84,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 48.96,
+          "win_pct": 93.75
+        },
+        {
+          "sec": 53.13,
+          "win_pct": 94.531
+        },
+        {
+          "sec": 57.19,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 61.3,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 65.28,
+          "win_pct": 94.922
+        },
+        {
+          "sec": 69.35,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 73.35,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 77.41,
+          "win_pct": 92.578
+        },
+        {
+          "sec": 81.49,
+          "win_pct": 90.625
+        },
+        {
+          "sec": 85.45,
+          "win_pct": 92.188
+        },
+        {
+          "sec": 89.43,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 93.55,
+          "win_pct": 95.703
+        },
+        {
+          "sec": 97.69,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 101.72,
+          "win_pct": 90.625
+        },
+        {
+          "sec": 105.75,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 109.76,
+          "win_pct": 93.359
+        },
+        {
+          "sec": 113.67,
+          "win_pct": 91.016
+        }
+      ]
+    },
+    {
+      "run": "10_mountain_clans_1",
+      "faction": "mountain_clans",
+      "observations": "campaign",
+      "seed": 202612410,
+      "elapsed": 298.07,
+      "first80": 121.88,
+      "first90": 147.42,
+      "wins": [
+        61791,
+        61604
+      ],
+      "pct": [
+        94.28558349609375,
+        94.000244140625
+      ],
+      "visits": [
+        62924,
+        62811
+      ],
+      "prior_wins": 48.9,
+      "seed_holdout": 3854002567,
+      "interventions": 0,
+      "weights_sha256": "0f1bd988ad112568dc2345ef6d7d145eed5fab504aab977160ef3f5868b7a314",
+      "start_utc": "2026-12-29T01:32:56.232247+00:00",
+      "finish_utc": "2026-12-29T01:37:54.299644+00:00",
+      "losses": [
+        2533,
+        2606
+      ],
+      "timeouts": [
+        1212,
+        1326
+      ],
+      "prepare_s": 0.574,
+      "route_s": 115.357,
+      "greedy_mean_nights": 277.536,
+      "first_control_pct": [
+        90.405,
+        88.342
+      ],
+      "ppo_actions": 1846189901,
+      "ppo_seconds": 13.3615,
+      "total_actions_gpu_logged": 12271294666,
+      "reached_pct": [
+        96.014404296875,
+        95.84197998046875
+      ],
+      "cpu_route_steps": 821790462,
+      "ppo_mps": 138.172,
+      "ppo_wall_mps": 6.194,
+      "all_logged_wall_mps": 43.927,
+      "cpu_score_pct": 91.015625,
+      "cpu_episodes": 347128,
+      "cpu_candidates": 7192,
+      "selection_seconds": 131.519,
+      "selection_candidates": 3383,
+      "others_seconds": 37.83,
+      "start_policy_pct": [
+        91.015625,
+        87.3046875
+      ],
+      "first16_pct": [
+        91.796875,
+        91.2109375
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.96,
+          "win_pct": 76.953
+        },
+        {
+          "sec": 4.52,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 8.19,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 11.98,
+          "win_pct": 84.375
+        },
+        {
+          "sec": 15.94,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 20.29,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 24.72,
+          "win_pct": 86.328
+        },
+        {
+          "sec": 28.99,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 32.85,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 37.11,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 41.48,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 46.24,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 50.91,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 55.6,
+          "win_pct": 85.156
+        },
+        {
+          "sec": 60.27,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 65.25,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 69.95,
+          "win_pct": 88.672
+        },
+        {
+          "sec": 74.49,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 79.01,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 83.74,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 88.29,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 92.92,
+          "win_pct": 91.797
+        },
+        {
+          "sec": 97.63,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 102.53,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 107.96,
+          "win_pct": 92.188
+        },
+        {
+          "sec": 112.9,
+          "win_pct": 91.797
+        }
+      ]
+    },
+    {
+      "run": "11_mountain_clans_2",
+      "faction": "mountain_clans",
+      "observations": "campaign",
+      "seed": 202612411,
+      "elapsed": 297.83,
+      "first80": 122.4,
+      "first90": 147.23,
+      "wins": [
+        62553,
+        62423
+      ],
+      "pct": [
+        95.44830322265625,
+        95.24993896484375
+      ],
+      "visits": [
+        63477,
+        63383
+      ],
+      "prior_wins": 48.92,
+      "seed_holdout": 3854002566,
+      "interventions": 0,
+      "weights_sha256": "1b524d35a2dbcb9be82a4c5fcdc57932ab6481d292ccd3260c8ff40a593a9430",
+      "start_utc": "2026-12-29T01:37:55.561747+00:00",
+      "finish_utc": "2026-12-29T01:42:53.393059+00:00",
+      "losses": [
+        2395,
+        2492
+      ],
+      "timeouts": [
+        588,
+        621
+      ],
+      "prepare_s": 0.614,
+      "route_s": 115.53,
+      "greedy_mean_nights": 277.601,
+      "first_control_pct": [
+        88.782,
+        83.74
+      ],
+      "ppo_actions": 1893991040,
+      "ppo_seconds": 12.9751,
+      "total_actions_gpu_logged": 12654659274,
+      "reached_pct": [
+        96.85821533203125,
+        96.71478271484375
+      ],
+      "cpu_route_steps": 761059701,
+      "ppo_mps": 145.972,
+      "ppo_wall_mps": 6.359,
+      "all_logged_wall_mps": 45.045,
+      "cpu_score_pct": 89.453125,
+      "cpu_episodes": 320536,
+      "cpu_candidates": 6697,
+      "selection_seconds": 132.18,
+      "selection_candidates": 3485,
+      "others_seconds": 37.147,
+      "start_policy_pct": [
+        87.5,
+        80.6640625
+      ],
+      "first16_pct": [
+        87.109375,
+        85.9375
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.98,
+          "win_pct": 81.25
+        },
+        {
+          "sec": 4.9,
+          "win_pct": 84.766
+        },
+        {
+          "sec": 9.47,
+          "win_pct": 85.938
+        },
+        {
+          "sec": 13.18,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 17.1,
+          "win_pct": 82.812
+        },
+        {
+          "sec": 21.5,
+          "win_pct": 86.328
+        },
+        {
+          "sec": 25.9,
+          "win_pct": 87.5
+        },
+        {
+          "sec": 30.34,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 34.86,
+          "win_pct": 87.109
+        },
+        {
+          "sec": 39.78,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 44.65,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 49.52,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 54.85,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 59.95,
+          "win_pct": 88.672
+        },
+        {
+          "sec": 64.93,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 69.93,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 75.03,
+          "win_pct": 86.719
+        },
+        {
+          "sec": 80.81,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 85.8,
+          "win_pct": 89.062
+        },
+        {
+          "sec": 90.88,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 96.03,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 101.4,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 106.42,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 111.69,
+          "win_pct": 91.406
+        }
+      ]
+    },
+    {
+      "run": "12_mountain_clans_3",
+      "faction": "mountain_clans",
+      "observations": "campaign",
+      "seed": 202612412,
+      "elapsed": 299.64,
+      "first80": 123.23,
+      "first90": 148.3,
+      "wins": [
+        61025,
+        60756
+      ],
+      "pct": [
+        93.11676025390625,
+        92.706298828125
+      ],
+      "visits": [
+        61660,
+        61428
+      ],
+      "prior_wins": 48.99,
+      "seed_holdout": 3854002561,
+      "interventions": 0,
+      "weights_sha256": "31c2abb2aae653f553a4ae622f1cb0ad8a23cf191b64d7e5bd3a69ef3841515b",
+      "start_utc": "2026-12-29T01:42:54.528592+00:00",
+      "finish_utc": "2026-12-29T01:47:54.164816+00:00",
+      "losses": [
+        2526,
+        2765
+      ],
+      "timeouts": [
+        1985,
+        2015
+      ],
+      "prepare_s": 0.567,
+      "route_s": 116.17,
+      "greedy_mean_nights": 279.706,
+      "first_control_pct": [
+        90.173,
+        89.331
+      ],
+      "ppo_actions": 1930761644,
+      "ppo_seconds": 14.0894,
+      "total_actions_gpu_logged": 12334953366,
+      "reached_pct": [
+        94.085693359375,
+        93.731689453125
+      ],
+      "cpu_route_steps": 846682287,
+      "ppo_mps": 137.036,
+      "ppo_wall_mps": 6.444,
+      "all_logged_wall_mps": 43.992,
+      "cpu_score_pct": 90.91796875,
+      "cpu_episodes": 347128,
+      "cpu_candidates": 7192,
+      "selection_seconds": 130.094,
+      "selection_candidates": 3313,
+      "others_seconds": 39.283,
+      "start_policy_pct": [
+        90.4296875,
+        89.2578125
+      ],
+      "first16_pct": [
+        90.8203125,
+        89.2578125
+      ],
+      "route_trajectory": [
+        {
+          "sec": 0.91,
+          "win_pct": 78.516
+        },
+        {
+          "sec": 4.61,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 8.46,
+          "win_pct": 85.547
+        },
+        {
+          "sec": 12.19,
+          "win_pct": 84.375
+        },
+        {
+          "sec": 16.2,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 20.58,
+          "win_pct": 87.891
+        },
+        {
+          "sec": 24.88,
+          "win_pct": 88.672
+        },
+        {
+          "sec": 29.08,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 33.03,
+          "win_pct": 89.844
+        },
+        {
+          "sec": 37.28,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 41.82,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 46.6,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 51.29,
+          "win_pct": 89.453
+        },
+        {
+          "sec": 55.82,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 60.41,
+          "win_pct": 91.016
+        },
+        {
+          "sec": 65.17,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 69.87,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 74.91,
+          "win_pct": 92.188
+        },
+        {
+          "sec": 79.81,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 84.55,
+          "win_pct": 88.281
+        },
+        {
+          "sec": 89.58,
+          "win_pct": 91.406
+        },
+        {
+          "sec": 94.27,
+          "win_pct": 92.969
+        },
+        {
+          "sec": 99.19,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 103.94,
+          "win_pct": 93.359
+        },
+        {
+          "sec": 108.8,
+          "win_pct": 90.234
+        },
+        {
+          "sec": 113.74,
+          "win_pct": 91.797
+        }
+      ]
+    }
+  ],
+  "status": "complete",
+  "interrupted_run": "08_elves_2",
+  "not_started": [],
+  "end_date": "2026-12-29",
+  "resume_sha256": "3a865bf9677821435403b433fdac3dff77c31e4f8b4a1f672fc17209c5207d5c",
+  "sum_elapsed_seconds": 3579.07,
+  "restart": {
+    "seed": 202612408,
+    "phase": "routes",
+    "archived_folder": "interrupted_08_elves_2",
+    "included_in_statistics": false
+  }
+}
