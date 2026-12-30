@@ -28,6 +28,11 @@ def signed(v):
     return v - (1 << 32) if v >= (1 << 31) else v
 
 
+def victory_event(kind, result):
+    """16 closes a hero fight. 42 commits a spell kill (0) or a summon win (1)."""
+    return (kind == 16 and result == 1) or (kind == 42 and result in (0, 1))
+
+
 def decode(raw):
     """Preserve exactly one index per network call, including submenu/skip actions."""
     events, choices, states = [], [], {}
@@ -46,19 +51,20 @@ def decode(raw):
     charges = [p["uses"] for p in arena.GEAR.tools] if arena.GEAR else []
     health_bonus, conditional = 0, None
     highfather = 1 << (board.POTIONS.index("highfather")-4)
-    battle_allowance = 0
+    battle_bonus = None
     def cap(k, effects):
         base=board.UNITS[k].hp
         return min(9999,max(base+1,round(base*1.15))) if k and effects & highfather else base
 
-    def allowance(codes,hp):
-        hero=next(j for j,k in enumerate(codes) if board.UNITS[k].base==board.ACADEMY.hero)
-        level=board.UNITS[codes[hero]].level
-        base=board.ACADEMY.movement if hp[hero] else 20
-        bonus=min(9,level-1)+board.ACADEMY.pathfinding*(level>=2)
+    def movement(codes, hp):
+        hero = next(j for j,k in enumerate(codes) if board.UNITS[k].base == board.ACADEMY.hero)
+        level = board.UNITS[codes[hero]].level
+        base = board.ACADEMY.movement if hp[hero] else 20
+        rank = min(9, level-1) + board.ACADEMY.pathfinding*(level>=2)
+        boots = 0
         if arena.GEAR and hp[hero]:
-            bonus+=base*arena.GEAR.rows[equipped[4]].get("movement_percent",0)//100
-        return base+bonus
+            boots = base*arena.GEAR.rows[equipped[4]].get("movement_percent", 0)//100
+        return base + rank + boots, rank, boots
 
     rows = raw["rows"].tolist()
     for offset, row in enumerate(rows):
@@ -86,7 +92,7 @@ def decode(raw):
             if a < arena.GOAL and b == 8:
                 # The simulator uses 35 for a warrior taking wolf form.
                 kind, mp = 36, 0
-            status, combat, other = events[-1][8:16], events[-1][16], events[-1][17:]
+            status, combat, other = events[-1][8:16], events[-1][16], events[-1][17:21]
         else:
             if kind==36:
                 # The viewer reserves 36 for its synthetic rest frame.
@@ -134,7 +140,9 @@ def decode(raw):
                     timeline[-1].update(hand=a,tool=b-5,key=arena.GEAR.tools[b-5]["key"],charges=charges[b-5])
                 if kind==44:
                     equipped=unpack(row[20],8,5)
-                    mp=b
+                    # A post-battle loot snapshot already includes all rank and boot gains.
+                    mp = b
+                    battle_bonus = None
                     timeline[-1].update(source=a,equipment=equipped,owned_sources=row[20]>>40)
                 if kind==45:
                     charges[a]-=1
@@ -154,20 +162,25 @@ def decode(raw):
                 mp = a
             if kind == 15:
                 mp = b
+                # Actual directional score (0/1/2), including terrain, flight and boots.
+                other.append(row[6])
             if kind == 38 and arena.MAGIC.kinds[a]=="moves":
                 mp += row[22]
             if kind in (39,40):
                 summoned = kind == 39
             if kind == 9 and not summoned:
-                battle_allowance=allowance(codes,hp)
-                mp=max(0,mp-(battle_allowance+1)//2)
-            if kind == 16 and not summoned:
-                maximum=allowance(codes,hp)
-                mp=min(maximum,mp+max(0,maximum-battle_allowance))
+                maximum, rank, boots = movement(codes, hp)
+                battle_bonus = rank, boots
+                mp = max(0, mp-(maximum+1)//2)
+            if kind == 16 and battle_bonus is not None:
+                maximum, rank, boots = movement(codes, hp)
+                # Reviving a fast leader restores the cap, not the difference in base moves.
+                mp = min(maximum, mp + max(0, rank-battle_bonus[0]) + max(0, boots-battle_bonus[1]))
+                battle_bonus = None
             if kind==3 and a in (4,6) and board.UNITS[codes[b]].base==board.ACADEMY.hero and arena.GEAR:
-                boots=arena.GEAR.rows[equipped[4]]
-                mp=min(allowance(codes,hp),mp+board.ACADEMY.movement*boots.get("movement_percent",0)//100)
-            if (kind == 16 and b == 1) or kind==42:
+                maximum, _, boots = movement(codes, hp)
+                mp = min(maximum, mp+boots)
+            if victory_event(kind, b):
                 wins += 1
             combat = None
             if row[11] or row[27]:
@@ -179,7 +192,7 @@ def decode(raw):
                 ally_flags = unpack(row[14], 8, 8)
                 combat = [foes, slots, enemy_hp, *flags, forms, *ally_flags,
                           *unpack(row[20]>>48,8,2),unpack(row[21],8),unpack(row[22],8),unpack(row[23],8),
-                          *unpack(row[27]>>48,8,2),(row[28]>>48)&255]
+                          *unpack(row[27]>>48,8,2),*unpack(row[28]>>48,8,2)]
             if kind == 8 and events and events[-1][16]:
                 # The last combat log precedes the XP loop. The party's form
                 # changes one slot at a time while the defeated foes stay put.
@@ -204,20 +217,40 @@ def decode(raw):
     return events, choices, states, timeline
 
 
+def recorded_rewards(events, choices, stats):
+    """Sum the signed rewards in the path, before rollout-only terminal bonuses."""
+    # PPO profiles have different shaping rules. Split the recorded amounts by
+    # the phase at decision time, before that action can start or end a fight.
+    totals, counts = Counter(), Counter()
+    phase, previous = "map", 0
+    for _, _, amount, frame in choices:
+        for event in events[previous:frame]:
+            if event[0] == 9:
+                phase = "battle"
+            elif event[0] in (16, 40):
+                phase = "map"
+        previous = frame
+        counts[phase] += 1
+        totals[phase] += amount
+    if counts["map"] != stats["map"] or counts["battle"] != stats["battle"]:
+        raise ValueError("Map and battle decisions disagree with the replay counters")
+    return dict(totals)
+
+
 def account(events, choices):
-    """Break down the exact per-decision reward that PPO would have received."""
+    """Reconstruct and check each component of the standard reward."""
     counters = Counter()
-    distance = board.geography()["distance"]
-    target = None
+    summoned = False
     promotions = 0
     active_foe = -1
     peak = 0
-    guardian = arena.OBJECTIVE == "mizrael"
+    guardian = arena.OBJECTIVE in arena.BOSS_OBJECTIVES
     for j, (s, a, amount, t) in enumerate(choices):
         delta = Counter()
-        if (arena.NAV <= s < arena.EQUIP or arena.COPY <= s < arena.CAPITAL
-            or arena.SLOT + 448*9 <= s < arena.HIRE):
-            delta["battle"] = -2
+        if active_foe >= 0:
+            item_menu = (arena.USE <= s < arena.SPECIAL or
+                         (arena.GEAR and arena.GEAR.tools and arena.GEAR.use <= s < arena.GEAR.target))
+            delta["battle"] = -1 if item_menu else -2
         else:
             delta["map"] = -1
         end = choices[j+1][3] if j+1 < len(choices) else len(events)
@@ -233,8 +266,6 @@ def account(events, choices):
                                   board.TRANSITIONS.get(k) for k in old[12])
                 if applies:
                     delta["building"] += 48
-            elif kind == 2:
-                target = result
             elif kind == 4:
                 delta["hire"] += 768
             elif kind == 6:
@@ -248,14 +279,22 @@ def account(events, choices):
                     delta["level"] += 56
             elif kind == 9:
                 active_foe = actor
-                hurt = (s >> 8) & 3
-                if hurt >= 2:
-                    delta["injury"] -= 128 if hurt == 3 else 64
-            elif kind in (12,22,32):
-                delta["death"] -= 96*sum(h > 0 and not v for h,v in zip(old[13], e[13]))
+                if result >= 2:
+                    delta["injury"] -= 128 if result == 3 else 64
+            elif kind == 39:
+                summoned = True
+            elif kind == 40:
+                summoned = False
+                active_foe = -1
+            elif kind in (12,22,32) and not summoned:
+                # The last combat flag byte marks temporary allies, including item summons.
+                conjured = old[16][-1]
+                delta["death"] -= 96*sum(h > 0 and not v and not (conjured & (1<<i))
+                                         for i,(h,v) in enumerate(zip(old[13], e[13], strict=True)))
             elif kind == 15:
-                delta["distance"] -= 5*(1+int(distance[target,e[4]])-int(distance[target,old[4]]))
+                delta["distance"] -= 5*e[21]
             elif kind == 16:
+                active_foe = -1
                 if guardian and actor == board.MIZRAEL and result <= 0:
                     hp = board.UNITS[board.ID[board.GUARDIAN_KEY]].hp
                     damage = hp - old[16][2][0]
@@ -285,35 +324,90 @@ def account(events, choices):
         counters.update(delta)
     return dict(counters)
 
-def episode_summary(events, stats):
-    order = [e[1] for e in events if e[0] == 16 and e[2] == 1]
-    if arena.OBJECTIVE == "mizrael":
-        if (not order or order[-1] != board.MIZRAEL or len(set(order)) != len(order)
-            or len(order) != stats["defeated"] or stats["mizrael_wins"] != 1
-            or events[-2][:3] != [16,board.MIZRAEL,1] or events[-1][0:2] != [17,1]):
-            raise ValueError("The route must end immediately on the guardian victory")
-    elif sorted(order) != list(range(len(board.ENEMIES))):
-        raise ValueError("Missing or repeated victory")
-    starts = [i for i,e in enumerate(events) if e[0] == 9 and e[1] == board.MIZRAEL]
-    start = starts[-1]
-    last = next(i for i in range(start,len(events)) if events[i][0] == 16)
-    damage, periodic = [0]*6, 0
+
+def guardian_summary(events, won, expected_rounds):
+    # A summoned party closes with 40, then 42 credits its victory on the map.
+    # Only the main party contributes to the guardian round counter.
+    starts, hero_rounds = [], 0
+    opened = None
+    start = last = won  # Direct spell kill without a tactical encounter.
+    for i,e in enumerate(events):
+        if e[1] != board.MIZRAEL:
+            continue
+        if e[0] == 9:
+            if opened is not None:
+                raise ValueError("Unclosed guardian battle")
+            starts.append(i)
+            opened = i
+        elif e[0] in (16, 40):
+            if opened is None:
+                raise ValueError("Missing guardian battle start")
+            if e[0] == 16:
+                hero_rounds += sum(row[0] == 10 for row in events[opened:i])
+            if e[2] == 1:
+                if i != won and not (e[0] == 40 and i+1 == won and events[won][:3] == [42,board.MIZRAEL,1]):
+                    raise ValueError("Guardian battle and map victory disagree")
+                start, last = opened, i
+            opened = None
+    if opened is not None or (start == won and events[won][:3] != [42,board.MIZRAEL,0]):
+        raise ValueError("Incomplete guardian battle")
+    if hero_rounds != expected_rounds:
+        raise ValueError("Guardian rounds disagree with the replay counters")
+
+    # A previous fight or spell may already have wounded the guardian.
+    entry_hp = events[start][16][2][0] if start != won else 0
+    remaining, escaped = entry_hp, 0
+    damage, periodic, items = [0]*6, 0, 0
     skipped, attacks, rounds = [], [], []
     for i in range(start+1, last):
-        e, p = events[i], events[i-1]
-        if e[0] == 11:
-            damage[e[1]] += p[16][2][0]-e[16][2][0]
-        if e[0] == 28:
-            periodic += p[16][2][0]-e[16][2][0]
+        e = events[i]
+        # An artifact proc (46) can snapshot the hit before its attack log (11).
+        if e[0] in (11, 28, 45):
+            hp = e[16][2][0]
+            dealt = remaining - hp
+            remaining = hp
+            if e[0] == 11:
+                damage[e[1]] += dealt
+            elif e[0] == 28:
+                periodic += dealt
+            else:
+                items += dealt
+        if e[0] == 50 and e[1] == 0:
+            # A field boss can flee. Its remaining HP is not damage.
+            escaped, remaining = remaining, e[16][2][0]
         if e[0] == 25:
             skipped.append(i)
         if e[0] == 12:
             attacks.append(i)
         if e[0] == 10:
             rounds.append(i)
+    if remaining:
+        raise ValueError("The guardian still has HP after victory")
+    return dict(attempts=starts, damage=damage, periodic=periodic, items=items, entry_hp=entry_hp,
+                escaped_hp=escaped, skipped=skipped, attacks=attacks, rounds=rounds,
+                start=start, end=last, victory=won)
+
+
+def episode_summary(events, stats):
+    victories = [i for i,e in enumerate(events) if victory_event(e[0], e[2])]
+    order = [events[i][1] for i in victories]
+    if (len(order) != stats["defeated"] or len(set(order)) != len(order)
+            or not order or not set(order).issubset(range(len(board.ENEMIES)))):
+        raise ValueError("Missing or repeated victory")
+    if arena.OBJECTIVE in arena.BOSS_OBJECTIVES:
+        if (order[-1] != board.MIZRAEL or stats["mizrael_wins"] != 1
+                or victories[-1] != len(events)-2 or events[-1][:2] != [17,1]):
+            raise ValueError("The route must end immediately on the guardian victory")
+    elif len(order) != len(board.ENEMIES):
+        raise ValueError("Missing or repeated victory")
+
     counts = Counter(e[0] for e in events)
-    if (sum(damage)+periodic != board.UNITS[board.ID[board.GUARDIAN_KEY]].hp or counts[9] != stats["battle_count"]
-        or sum(e[0]==10 for j in starts for e in events[j:next(i for i in range(j,len(events)) if events[i][0]==16)]) != stats["mizrael_rounds"] or counts[8] != stats["upgrades"]
+    summons = [e[1] for e in events if e[0] == 42 and e[2] == 1]
+    if summons != [e[1] for e in events if e[0] == 40 and e[2] == 1]:
+        raise ValueError("Summoned victories disagree with the map")
+    if (counts[9] != stats["battle_count"] or counts[8] != stats["upgrades"]
+        or ("spell_kills" in stats and counts[42]-len(summons) != stats["spell_kills"])
+        or ("summon_wins" in stats and len(summons) != stats["summon_wins"])
         or counts[18] != stats["purchases"] or counts[4] != stats["hires"]
         or counts[30] != sum(stats["combat_"+k] for k in ("50","100","200","life"))
         or counts[29]!=stats["equipped"]+stats.get("gear_reserved",0) or counts[31]!=stats["ruin0"]+stats["ruin1"]
@@ -338,7 +432,8 @@ def episode_summary(events, stats):
             if (events[t-1][17][hand]!=item or e[17][hand] or
                 events[t-1][10][item-1]!=e[10][item-1]+1):
                 raise ValueError(f"Bad combat potion at {t}")
-    return dict(attempts=starts,damage=damage,periodic=periodic, skipped=skipped, attacks=attacks, rounds=rounds, start=start, end=last)
+    return guardian_summary(events, victories[order.index(board.MIZRAEL)], stats["mizrael_rounds"])
+
 
 def reference_controls(folder, duration):
     """Same map, earlier objective. Retain the common boss metric, not its clear rate."""
@@ -366,7 +461,7 @@ def training(report):
     )
 
     def rates(row):
-        return [round(row[k], 7) for k in curve_fields]
+        return [round(row[k] if k in row else row["totals"][k]/row["episodes"], 7) for k in curve_fields]
 
     curve, contact = [], []
     for line in (FOLDER/"curve.jsonl").read_text(encoding="utf-8").splitlines():
@@ -377,8 +472,19 @@ def training(report):
         curve.append([round(p["elapsed"], 3), *rates(p["greedy"]), *rates(p["sampled"])])
         contact.append([round(p[v][k], 4) for v in ("greedy", "sampled")
                         for k in ("mizrael_entry", "mizrael_damage")])
-    if len(curve) != report["controls"]:
+    if not curve or ("controls" in report and len(curve) != report["controls"]):
         raise ValueError("Missing controls")
+    if report.get("profile") == "pure_ppo":
+        from report80 import holdout
+        # A standalone PPO run already stores its holdout in final.json.
+        final = {mode: holdout(report[mode]) for mode in ("greedy", "sampled")}
+        stages = {k:report[k] for k in ("first80", "first90") if k in report}
+        mission = {k:report[k] for k in ("objective","target","faction","min_wins","days","limit","observations")}
+        return dict(curve=curve, final=final, stages=stages, metrics=report["training"], device=report["device"],
+                    objective=report["objective"], duration=report["budget"], mission=mission, contact=contact,
+                    controlEpisodes=control_size, reference=reference_controls(REFERENCE, report["budget"]),
+                    initialization=report["initialization"], count=report["updates"], seed=report["seed"],
+                    trials=1, interventions=[], limits=[], windows=[], diagnostics=final, profile="pure_ppo")
     fields = ("episodes","wins","win_rate","beat_mizrael","reached_mizrael","cleared_others",
               "win_given_visit","mizrael_protected_pair","wipe_count","timeout_count","upgrades","nights")
     final = {k:{field:report["holdout"][k][field] for field in fields} for k in ("greedy","sampled")}
@@ -401,9 +507,12 @@ def collect(index,mode="greedy", *, output=None, extra=None):
     if not raw["stats"]["wins"]:
         raise ValueError("Select an episode that completed the mission")
     events, choices, states, timeline = decode(raw)
-    breakdown = account(events,choices)
     boss = episode_summary(events, raw["stats"])
-    report = json.loads((RESULTS/(RUN+".json")).read_text(encoding="utf-8"))
+    report = json.loads((FOLDER/"final.json").read_bytes())
+    if report.get("profile") != "pure_ppo":
+        report = json.loads((RESULTS/(RUN+".json")).read_bytes())
+    shaped = arena.OBSERVATIONS in arena.PPO_VIEWS
+    breakdown = recorded_rewards(events, choices, raw["stats"]) if shaped else account(events, choices)
     used=set(range(1,35))|set(board.NUM[n] for n in board.KINDS)|set(board.OFFERS)
     used.add(board.ID[board.GUARDIAN_KEY])
     for event in events:
@@ -430,6 +539,7 @@ def collect(index,mode="greedy", *, output=None, extra=None):
                 leader=board.start_metadata(),lord=board.ACADEMY.lord,
                 potion_catalog=[board.POTION_BY_KEY[k] for k in board.POTIONS],
                 stats=raw["stats"], rewards=breakdown, boss=boss, total=sum(breakdown.values()),
+                reward_scope="immediate_by_phase" if shaped else "standard_by_component",
                 seed=raw["seed"], episode=raw["index"]+1, mode=raw["mode"], hash=raw["sha"][:12],
                 training=training(report), places=board.PLACES, groups=board.ENEMIES,
                 goals=board.GOALS, loot=board.LOOT, blocks=sorted(board.BLOCKED),
@@ -449,7 +559,9 @@ def collect(index,mode="greedy", *, output=None, extra=None):
             if event[0] == 36:
                 event[0] = 35
     record = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",",":")).replace("</", "<\\/")
-    (output or SITE/"data.js").write_text("window.FRONTIER="+record+";\n", encoding="utf-8")
+    destination = output or SITE/"data.js"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text("window.FRONTIER="+record+";\n", encoding="utf-8")
     print(f"{len(events)} frames, {len(choices)} decisions, {len(states)} distinct observations, {len(record)} chars")
     print("Shared damage:", boss["damage"], " lost turns:",len(boss["skipped"]), "reward:",breakdown)
     print("Frames:",Counter(row[0] for row in events))

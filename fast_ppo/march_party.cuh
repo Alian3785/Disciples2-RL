@@ -388,7 +388,7 @@ struct Episode : BasicCounters {
     }
 #ifdef RECORD_MARCH
     u64 *trace=nullptr;
-    int written=0;
+    int written=0,entry_hurt=0;
     D void record(const Party &p,int event,int a=0,int b=0,u64 foes=0) {
         if(!trace || written>=32768) return;
         u64 *x=trace+TRACE_WORDS*written++;

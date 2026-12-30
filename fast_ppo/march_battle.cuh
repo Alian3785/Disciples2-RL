@@ -173,6 +173,12 @@ struct Combat {
         return base;
     }
     D int capacity(int i) const {return cap(i,forms.get(i));}
+    D bool can_revive(int i,const Party &p) const {
+        if(!p.id(i) || p.life(i) || ((active|escaped|conjured)&bit(i))) return false;
+        // A temporary combatant can occupy either half of a fallen unit's column.
+        int other=i<3?i+3:i-3;
+        return !(active&bit(other)) || (unit_size[p.id(i)]!=2 && unit_size[forms.get(other)]!=2);
+    }
     D bool is_summon() const {
 #ifdef WORLD_MAGIC
         return summoned_party;
@@ -383,7 +389,7 @@ D void chronicle(Episode &ep,const Party &p,const Combat &b,int event,int a=0,in
     u64 *x=ep.trace+TRACE_WORDS*(ep.written-1);
     x[11]=b.ids.lo;
     x[27]=b.ids.hi | (u64(b.routed)<<48) | (u64(b.enemy_escaped&~b.summoned)<<56);
-    x[28]=b.foes.hi | (u64(b.feared)<<48);
+    x[28]=b.foes.hi | (u64(b.feared)<<48) | (u64(b.conjured)<<56);
     x[12]=u32(b.slots) | (u64(b.stone)<<32) | (u64(b.imp)<<40) |
           (u64(b.foe_dot.mask())<<48) | (u64(b.enemy_guard)<<56);
     x[13]=b.forms.lo;
@@ -570,11 +576,7 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int rou
     int injured=0,dead=0,severe=0;
     #pragma unroll
     for(int i=0;i<6;i++) if(p.id(i) || (b.conjured&bit(i))) {
-        if(!p.life(i) && !((b.escaped|b.conjured)&bit(i))) {
-            int other=i<3?i+3:i-3;
-            if(!(b.active&bit(other)) || (unit_size[p.id(i)]!=2 && unit_size[b.forms.get(other)]!=2))
-                dead|=bit(i);
-        }
+        if(b.can_revive(i,p)) dead|=bit(i);
         else if((b.active&bit(i)) && p.life(i)<b.capacity(i)) {
             injured|=bit(i);
             if(3*p.life(i)<b.capacity(i)) severe|=bit(i);
@@ -745,15 +747,7 @@ D int support(int who,Combat &b,Random &r) {
     int protection=cl==24?(num==8034?S_FIRE:num==8035?S_AIR:S_FIRE|S_AIR|S_WATER|S_EARTH):0;
     #pragma unroll
     for(int i=0;i<6;i++) if((live&bit(i)) && (unit_reach[k]==1 || best==i)) {
-        if(cl==6 || cl==24)
-            b.foes=put(b.foes,i,min(int(unit_hp[b.enemy(i)]),lane(b.foes,i)+
-#ifdef WORLD_MAGIC
-                       spell_scale(unit_damage[k],b.hex.power,300)
-#else
-                       unit_damage[k]
-#endif
-                       ),10);
-        if(protection) b.foe_wards|=u64(protection)<<(8*i);
+        // Cure restores the native HP scale and wards before the heal is applied.
         if(cleanse&bit(i)) {
             b.foe_dot.clean(i);
             b.stone&=~bit(i);
@@ -765,6 +759,15 @@ D int support(int who,Combat &b,Random &r) {
             b.long_paralysis&=~bit(i);
 #endif
         }
+        if(cl==6 || cl==24)
+            b.foes=put(b.foes,i,min(int(unit_hp[b.enemy(i)]),lane(b.foes,i)+
+#ifdef WORLD_MAGIC
+                       spell_scale(unit_damage[k],b.hex.power,300)
+#else
+                       unit_damage[k]
+#endif
+                       ),10);
+        if(protection) b.foe_wards|=u64(protection)<<(8*i);
     }
     return best;
 }
@@ -796,10 +799,11 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
 #ifdef CAN_TOOL_PARALYSIS
     if(b.long_paralysis&key) {
         if(r.range(100)<11+10*(round-byte(b.paralyzed_at,i))) b.long_paralysis&=~key;
-        // A routed fighter cannot flee on the activation spent recovering.
-        if((b.long_paralysis|b.routed)&key) {
-            ep.m[M_guardian_skips]+=b.group==MIZRAEL;LOG(25,i,6);return;
-        }
+        // Even a successful recovery consumes this activation, including any short stun.
+        b.stone&=~key;
+        ep.m[M_guardian_skips]+=b.group==MIZRAEL;
+        LOG(25,i,6);
+        return;
     }
 #endif
     if(b.stone&key) {
@@ -852,6 +856,8 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
         while(targets) {
             int j=first(targets),v=b.forms.get(j),mask=bit(j);
             targets&=targets-1;
+            // An earlier hit on the summoner can remove other targets in this attack.
+            if(!(b.active&mask)) continue;
             if((cl==3 || cl==9) && round>=40) continue;
             if(cl==7 && (b.fleeing&mask)) continue;
             if(!connects(r,accuracy)) continue;
@@ -891,7 +897,7 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
             hurt<learn>(b,p,agent,ep,j,amount);
             int second=natural?unit_second[k]:0;
             if(second==7 && (b.fleeing&mask)) continue;
-            if(!p.life(j) || !second || !amount || !connects(r,unit_chance[k])) continue;
+            if(!(b.active&mask) || !second || !amount || !connects(r,unit_chance[k])) continue;
             if((second==3 || second==9) && round>=40) continue;
             if((second==12 && unit_antitoxin[v]) || b.block(j,v,unit_source2[k],p,ep)) continue;
             if(second==3 || second==9) stun(b,j,i);
@@ -957,8 +963,7 @@ D int aid_targets(int who,const Combat &b,const Party &p) {
     for(int i=0;i<6;i++) {
         int f=bit(i),v=b.forms.get(i);
         if(!(b.active&f)) {
-            if(unit_second[k]==14 && p.id(i) && !p.life(i) &&
-               !(b.revived_once&f) && !(b.escaped&f)) mask|=f;
+            if(unit_second[k]==14 && !(b.revived_once&f) && b.can_revive(i,p)) mask|=f;
             continue;
         }
         bool cleanse=unit_second[k]==16 && ((b.ally_dot.mask()|b.paralyzed|b.ally_imp)&f);
@@ -1016,6 +1021,13 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
     int amount=b.hero_attack(who,p);
     #pragma unroll 1
     for(int i=0;i<6;i++) if((b.active&bit(i)) && (unit_reach[k]==1 || a==i)) {
+        if(unit_second[k]==16) {
+            b.ally_dot.clean(i);b.paralyzed&=~bit(i);
+            if((b.ally_imp&bit(i)) && p.id(i)) {
+                transform(b,p,i,p.id(i));
+                b.ally_imp&=~bit(i);
+            }
+        }
         int v=b.forms.get(i);
         if(cl==8) {
             if(unit_damage[v] && unit_role[v]!=3 && !byte(b.boosts,i)) {
@@ -1029,13 +1041,6 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
 #ifdef SUSTAIN_VIEW
             if(b.group==MIZRAEL) ep.m[M_guardian_restored]+=restored;
 #endif // SUSTAIN_VIEW
-        }
-        if(unit_second[k]==16) {
-            b.ally_dot.clean(i);b.paralyzed&=~bit(i);
-            if((b.ally_imp&bit(i)) && p.id(i)) {
-                transform(b,p,i,p.id(i));
-                b.ally_imp&=~bit(i);
-            }
         }
         if(cl==24) b.ally_wards|=u64(num==8034?S_FIRE:num==8035?S_AIR:S_FIRE|S_AIR|S_WATER|S_EARTH)<<(8*i);
     }
@@ -1214,7 +1219,8 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
         if(dot) {
             hurt<learn>(b,p,agent,ep,who,dot);
             LOG(32,who,dot);
-            if(!p.life(who)) return;
+            // A dead summon may restore an escaped unit's HP without returning it to battle.
+            if(!(b.active&self)) return;
         }
     }
     if(b.paralyzed&self) {b.paralyzed&=~self;LOG(26,who);return;}
@@ -1281,7 +1287,7 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
     ++ep.m[M_battle_count];
     if(g==DRAGONS) ++ep.m[M_dragon_encounters];
     if(g>=DRAGONS && g<MASTER && __popc(b.active)>=4 && p.level()>=4) ++ep.m[M_boss_ready];
-    LOG(9,g,0);
+    LOG(9,g,ep.entry_hurt);
     #pragma unroll 1
     for(int i=0;i<6 && !ep.capped();i++) if((b.active&bit(i)) && unit_base[p.id(i)]==16)
         copy_form<learn>(i,b,p,agent,r,ep);
@@ -1373,6 +1379,10 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
     return 0;
 }
 
+#ifdef SUSTAIN_VIEW
+D void arrival(const Combat &b,const Party &p,Episode &ep,int i);
+#endif // SUSTAIN_VIEW
+
 template<bool learn>
 D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit=0) {
 #ifdef WORLD_MAGIC
@@ -1395,6 +1405,14 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
     if(g==RUIN_FIRST) b.foes=unpack_six(ep.ruin_hp0);
     if(g==RUIN_FIRST+1) b.foes=unpack_six(ep.ruin_hp1);
 #endif
+#ifdef SUSTAIN_VIEW
+    // Use the combat snapshot after gear and map spells, before the first turn.
+    if(!summoned_unit && g==MIZRAEL && ep.m[M_mizrael_fights]==1) {
+        #pragma unroll
+        for(int i=0;i<6;i++) if(b.active&bit(i)) arrival(b,p,ep,i);
+        ep.m[M_first_regenerating]=ep.m[M_first_safe_heal_power]>=mitigated(b.strength(0)+5,50);
+    }
+#endif // SUSTAIN_VIEW
     int rounds=ep.init_rounds;
 #ifdef HERO_EQUIPMENT
     if(!summoned_unit && p.alive() && (p.kit.data&0xffffffffffull)) ep.m[M_gear_begin]=1;

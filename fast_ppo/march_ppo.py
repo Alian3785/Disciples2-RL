@@ -431,8 +431,11 @@ def main():
                 pair = {k: evaluate(g, mode, 8192, seed) for k, mode in zip(modes, (1, 0))}
                 minimum = min(v["win_rate"] for v in pair.values())
                 row = dict(phase="control", update=updates, steps=steps, minimum=minimum, **pair)
-                stop = args.stop_sampled is not None and pair["sampled"]["win_rate"] >= args.stop_sampled
-                if stop or (minimum >= 0.8 and "first90" not in thresholds):
+                # The initial control describes the starting weights, including on resume.
+                # Only a new PPO iterate can earn a checkpoint or trigger early stopping.
+                stop = (updates > 0 and args.stop_sampled is not None
+                        and pair["sampled"]["win_rate"] >= args.stop_sampled)
+                if stop or (updates > 0 and minimum >= 0.8 and "first90" not in thresholds):
                     confirm = {k: evaluate(g, mode, 8192, seed + 1) for k, mode in zip(modes, (1, 0))}
                     confirm["minimum"] = min(v["win_rate"] for v in confirm.values())
                     row["confirmation"] = confirm

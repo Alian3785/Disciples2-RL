@@ -478,7 +478,7 @@ D void record_pair(const Party &p,Episode &ep) {
             int growth=min(200,max(0,100*(level-4)+fraction));
             ep.m[M_field_healer_growth]=max(ep.m[M_field_healer_growth],growth);
             ep.m[M_field_healer_6]|=level>=6;
-            ready+=hp>mitigated(unit_damage[U_MIZRAEL]+5,50+unit_armor[k]+10*bool(p.buffs(i)&64));
+            ready+=hp>mitigated(unit_damage[U_MIZRAEL]+5,unit_armor[k]+potion_armor(p.buffs(i)|P_INVULNERABILITY));
 #endif // HEALER_GROWTH_VIEW
             if(hp<goal && next)
                 hp+=max(0,potion_hp(next,p.buffs(i))-hp)*p.exp(i)/unit_threshold[k];
@@ -570,12 +570,12 @@ D int development(const Party &p) {
 #endif // BALANCED_VIEW
            (faction()==F_CLANS?min(120,periodic):0);
 }
-D void arrival(const Party &p,Episode &ep,int i) {
+D void arrival(const Combat &b,const Party &p,Episode &ep,int i) {
     int k=p.id(i),bn=p.buffs(i);
-    int armor=unit_armor[k]+50*(bn&1)+10*bool(bn&64);
-    int hit=mitigated(unit_damage[U_MIZRAEL]+5,armor);
+    int armor=b.armor(i,p), incoming=b.strength(0)+5;
+    int hit=mitigated(incoming,armor);
     bool safe=p.life(i)>hit;
-    int strength=multiplied(unit_damage[k],100+30*bool(bn&4)+15*bool(bn&32));
+    int strength=b.hero_attack(i,p);
     ++ep.m[M_first_roster_0+roster_slot[k]];
     ep.m[M_first_safe_units]+=safe;
     ep.m[M_first_iron_skin]+=bool(bn&64);
@@ -596,8 +596,8 @@ D void arrival(const Party &p,Episode &ep,int i) {
 #endif // HEALER_GROWTH_VIEW
         ep.m[M_first_healer_hp]+=p.life(i);
         ep.m[M_first_healer_iron]+=bool(bn&64);
-        ep.m[M_first_healer_damage_buff]+=bool(bn&(4|32));
-        ep.m[M_first_healer_ready]+=p.life(i)>mitigated(unit_damage[U_MIZRAEL]+5,armor+50*int(!(bn&1)));
+        ep.m[M_first_healer_damage_buff]+=bool(bn&(P_STRENGTH|P_VIGOR|P_MIGHT|P_TITAN));
+        ep.m[M_first_healer_ready]+=p.life(i)>mitigated(incoming,armor+50*int(!(bn&P_INVULNERABILITY)));
 #endif // HEALER_SUPPLY_VIEW
 #ifdef RECOVERY_VIEW
         // Partial survival credit up to the HP needed to outlive a protected
@@ -982,7 +982,7 @@ D Episode play(Agent &agent,Random &r
 #else // PROGRESS_VIEW
                     if(learn) agent.reward(-5*(1-change));
 #endif // PROGRESS_VIEW
-                    EVENT(15,a,mp);
+                    EVENT(15,a,mp,1-change);
                     if(contact>=0) {
 #ifdef WORLD_MAGIC
                         if(ep.learned) {pending=contact;contact_magic=true;break;}
@@ -1055,6 +1055,10 @@ D Episode play(Agent &agent,Random &r
             g=defenders(site,ep);
             int loss=g==MIZRAEL?M_loss_mizrael:g>=CITY_FIRST?M_loss_city:(g==MASTER?M_loss_master:
                      (g==ELITE?M_loss_elite:M_loss_start+region(g)));
+            // The last policy row may be a spell menu, not a navigation row.
+#ifdef RECORD_MARCH
+            ep.entry_hurt=summoned_unit?0:hurt;
+#endif
             // Count only living fighters here. Death already has its own cost.
             if(!summoned_unit) {
                 if(learn && hurt>=2) agent.reward(hurt==3?-128:-64);
@@ -1103,9 +1107,7 @@ D Episode play(Agent &agent,Random &r
                 #pragma unroll
                 for(int j=0;j<6;j++) if(p.life(j)) {
 #ifdef LINEAGE_VIEW
-#ifdef SUSTAIN_VIEW
-                    arrival(p,ep,j);
-#else // SUSTAIN_VIEW
+#ifndef SUSTAIN_VIEW
                     // Telemetry only. Numeric rank-ups retain the game ID.
                     int number=unit_number[p.id(j)];
                     ep.m[M_first_ghosts]+=number==79;
@@ -1141,9 +1143,7 @@ D Episode play(Agent &agent,Random &r
                 }
                 ep.m[M_mizrael_first_protected_pair]=ep.m[M_mizrael_first_armored_incubi]>=2;
 #ifdef LINEAGE_VIEW
-#ifdef SUSTAIN_VIEW
-                ep.m[M_first_regenerating]=ep.m[M_first_safe_heal_power]>=mitigated(unit_damage[U_MIZRAEL]+5,50);
-#else // SUSTAIN_VIEW
+#ifndef SUSTAIN_VIEW
                 ep.m[M_first_pair_controllers]=ep.m[M_first_ghosts]+ep.m[M_first_shades]>=2;
                 ep.m[M_first_pair_spectral]=ep.m[M_first_spectral_warriors]>=2;
 #endif // SUSTAIN_VIEW
