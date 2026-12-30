@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import time
 import numpy as np
+from march_proposals import menu_weights
 from march_screen import m, actor, inputs, binary, read, samples, push, soften, summary, REF, guardian_values
 
 PROFILE=r"""
@@ -73,10 +74,11 @@ def refine(run,seconds,seed,parent,focus):
             # Prioritize the two menus that decide when to approach the
             # capital and the economy/targeting choices used on that trip.
             pl=np.array([.15,3.,2.,2.,5.,.1,4.,5.,.01,.10,.01,4.,.6,.6,.35,.4])
-        prob=mass/avg[b]*pl[b]
+        prob=mass/avg[b]*menu_weights(pl, civic=pl[9], town=pl[9])[b]
         if focus=='capital':
-            late=((b==4)&(((present-m.SLOT)//448>=4)&((present-m.SLOT)//448<=8))) | (
-                (b==6)&(present-m.TONIC>=1024)) | ((b==3)&(present-m.FIELD>=5*1536))
+            late=((present>=m.SLOT+4*448)&(present<m.SLOT+9*448)) | (
+                (present>=m.TONIC)&(present<m.SHOP)&(f[present,16]>0)) | (
+                (present>=m.FIELD+5*1536)&(present<m.SLOT))
             prob*=np.where(late,4.,1.)
         return present,prob/prob.sum(),visits[0]
     def outcome(x):

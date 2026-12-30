@@ -111,6 +111,47 @@ EXPORT void select_active(const Batch *stats,int *active) {
     if(seen) active[POLICY_BANKS+bank_offset(bank)+atomicAdd(active+bank,1)]=s;
 }
 
+#ifdef WORLD_MAGIC
+// Only visited magic rows need a fresh softmax before the joint PPO loss.
+// The ordinary cache and critic remain frozen at the rollout policy.
+EXPORT void cast_ratios(const float *features,const float *weights,const int *active,
+                        const float *old,float *ratio,Batch *stats) {
+    if(blockIdx.x*ROWS<CAST_ROOT) return;
+    int bank=bank_for(blockIdx.x);
+    if(blockIdx.x*ROWS>=active[bank]+bank_offset(bank)) return;
+    __shared__ Tile q;
+    int s=network<true>(q,features,weights+bank*WEIGHTS,active);
+    if((threadIdx.x&1) || s<0) return;
+    int mask=mask_for(s);
+    const float *z=q.y[threadIdx.x/2];
+    float peak=-1.e30f,denom=0.f,p[9];
+    #pragma unroll
+    for(int a=0;a<9;++a) if(mask&(1<<a)) peak=fmaxf(peak,z[a]);
+    #pragma unroll
+    for(int a=0;a<9;++a) {
+        p[a]=(mask&(1<<a))?__expf(z[a]-peak):0.f;
+        denom+=p[a];
+    }
+    #pragma unroll
+    for(int a=0;a<9;++a) {
+        int i=s*9+a;
+        ratio[i]=p[a]/(denom*fmaxf(old[i],1.e-20f));
+        stats[i].positive=0.f;
+    }
+}
+
+EXPORT void cast_loss(Moments *m,const float *ratio,Batch *stats,float clip) {
+    for(unsigned i=blockDim.x*blockIdx.x+threadIdx.x;i<m->joints;i+=blockDim.x*gridDim.x) {
+        JointSample j=joint_data(m)[i];
+        float rho=ratio[j.root]*(j.leaf<0?1.f:ratio[j.leaf]);
+        if(j.advantage>0.f?rho>1.f+clip:rho<1.f-clip) continue;
+        float w=rho*j.advantage;
+        atomicAdd(&stats[j.root].positive,w);
+        if(j.leaf>=0) atomicAdd(&stats[j.leaf].positive,w);
+    }
+}
+#endif
+
 EXPORT void gradient_step(const float *features,const float *weights,const int *active,
                           float *old,float *v,const Batch *stats,const Moments *moments,
                           float *grad,float clip,float ent,float vf) {

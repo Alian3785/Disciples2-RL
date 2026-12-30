@@ -8,10 +8,14 @@ Banks are ordered as in frontier.PHASES. Only actor columns 0..8 are perturbed.
 import numpy as np
 
 import march as frontier
+from march_proposals import menu_weights
 
 
 def proposal_generator(stage, rng):
     banks = np.searchsorted(frontier.PHASES, np.arange(frontier.STATES), side="right") - 1
+
+    early = menu_weights([5, 20, 20, 15, 5, 3, 3, 3, 1, 8, 1, 7, 18, 3, 5, 6], civic=8, town=4)
+    late = menu_weights([4, 10, 9, 16, 14, 2, 6, 6, 1, 5, 1, 12, 8, 3, 5, 6], civic=5, town=3)
 
     def mutate(pool, level):
         w = pool[rng.integers(len(pool))].copy()
@@ -19,13 +23,9 @@ def proposal_generator(stage, rng):
             w2 = pool[rng.integers(len(pool))]
             b = rng.random(frontier.BANKS) < rng.uniform(0.1, 0.6)
             w[b] = w2[b]
-        freq = np.array(
-            [5, 20, 20, 15, 5, 3, 3, 3, 1, 8, 1, 7, 18, 3, 5, 6]
-            if level < 0.01
-            else [4, 10, 9, 16, 14, 2, 6, 6, 1, 5, 1, 12, 8, 3, 5, 6]
-        )
-        banks = rng.choice(frontier.BANKS, rng.geometric(0.71), replace=True, p=freq / freq.sum())
-        for bank in banks:
+        freq = early if level < 0.01 else late
+        choices = rng.choice(frontier.BANKS, rng.geometric(0.71), replace=True, p=freq / freq.sum())
+        for bank in choices:
             lo, hi = (-1.6, -0.2) if level < 0.18 else ((-2.2, -0.25) if level < 0.85 else (-2.5, -0.35))
             scale = 10 ** rng.uniform(lo, hi)
             u = w[bank, :1024].reshape(32, 32)
@@ -49,9 +49,15 @@ def proposal_generator(stage, rng):
     features = frontier.features()
     legal = frontier.action_mask()
 
-    def pivot(w, bank, row, gate=None):
-        if not frontier.PHASES[bank] <= row < (*frontier.PHASES[1:], frontier.STATES)[bank]:
-            raise ValueError((bank, row))
+    # Restrict shop and field proposals to real choices, skipping padding and
+    # singleton menus bypassed by the simulator.
+    def decisions(start, stop):
+        return start + np.flatnonzero(legal[start:stop].sum(axis=1) > 1)
+    shop_rows = decisions(frontier.SHOP, frontier.CIVIC)
+    tonic_rows = decisions(frontier.TONIC, frontier.SHOP)
+
+    def pivot(w, row, gate=None):
+        bank = banks[row]
         choices = np.flatnonzero(legal[row])
         if len(choices) < 2:
             return
@@ -84,19 +90,18 @@ def proposal_generator(stage, rng):
         if health["reached_mizrael"] < 0.30 and rng.random() < 0.76:
             # Correlated exploration in goal selection and its nested destination menu.
             quest = int(rng.choice([384, 384, 384, 416, 400]))
-            pivot(w, 1, frontier.GOAL + quest + 512 * int(rng.integers(8, 16)))
+            pivot(w, frontier.GOAL + quest + 512 * int(rng.integers(8, 16)))
             if rng.random() < 0.64:
-                pivot(w, 11, frontier.CAPITAL + int(rng.integers(192, 256)), 15)
+                pivot(w, frontier.CAPITAL + int(rng.integers(192, 256)), 15)
             return w
         if mode < 0.17:
             q = int(rng.choice([384, 400, 408, 416, 511, 447]))
-            pivot(w, 1, frontier.GOAL + q + 512 * int(rng.integers(16)))
+            pivot(w, frontier.GOAL + q + 512 * int(rng.integers(16)))
             if rng.random() < 0.55:
-                pivot(w, 11, frontier.CAPITAL + int(rng.integers(256)))
+                pivot(w, frontier.CAPITAL + int(rng.integers(256)))
         elif mode < 0.27:
             pivot(
                 w,
-                2,
                 frontier.LANDMARK
                 + int(rng.choice([511, 287, 263, 447, 415, 271]))
                 + 512 * int(rng.integers(16)),
@@ -107,22 +112,24 @@ def proposal_generator(stage, rng):
                 mask = 32 + 128 * int(rng.integers(2)) + int(rng.integers(16))
                 if place in (1, 2):
                     mask |= 64
-                pivot(w, 3, frontier.FIELD + mask + 256 * (place * 6 + int(rng.integers(3))), 20 + place)
+                pivot(w, frontier.FIELD + mask + 256 * (place * 6 + int(rng.integers(3))), 20 + place)
         elif mode < 0.85:
             phase = int(rng.choice([0, 1, 4, 5, 5, 6, 7, 8, 8, 8, 8]))
             live = int(rng.choice([31, 63, 61, 55, 47, 39, 23, 29, 59]))
-            pivot(w, 4, frontier.SLOT + live + 64 * (2 + 7 * phase), 21 + phase)
+            pivot(w, frontier.SLOT + live + 64 * (2 + 7 * phase), 21 + phase)
         elif mode < 0.93:
-            pivot(w, 7, frontier.SHOP + int(rng.integers(1056, 1760)))
+            pivot(w, rng.choice(shop_rows))
         else:
-            pivot(
-                w, 6, frontier.TONIC + int(rng.choice([3, 5, 7, 9, 11, 13, 15])) + 128 * int(rng.integers(16))
-            )
+            pivot(w, rng.choice(tonic_rows))
         if rng.random() < 0.22:
             return mutate([w], level)
         return w
 
-    def local_move(w, bank, targets):
+    def local_move(w, targets):
+        # A profile can split e.g. the goal menu at the capital threshold.
+        # Fit only rows that actually use the same trainable weights.
+        bank = banks[targets[0]]
+        targets = targets[banks[targets] == bank]
         # Minimum perturbation in output space over other legal observations.
         # This can change a saturated action without losing unrelated decisions.
         lo, hi = (*frontier.PHASES, frontier.STATES)[bank : bank + 2]
@@ -146,9 +153,9 @@ def proposal_generator(stage, rng):
         if health["reached_mizrael"] < 0.45:
             goals = rng.choice([384, 416, 448, 480, 400], size=4, p=[0.55, 0.25, 0.04, 0.04, 0.12])
             flags = rng.choice([8, 9, 10, 12, 13, 14], size=4)
-            local_move(w, 1, frontier.GOAL + goals + 512 * flags)
+            local_move(w, frontier.GOAL + goals + 512 * flags)
             if rng.random() < 0.77:
-                local_move(w, 11, frontier.CAPITAL + rng.integers(192, 256, 5))
+                local_move(w, frontier.CAPITAL + rng.integers(192, 256, 5))
         else:
             subtype = rng.integers(8)
             if subtype <= 2:
@@ -159,22 +166,21 @@ def proposal_generator(stage, rng):
                     + 128 * rng.integers(2, size=6)
                     + rng.integers(16, size=6)
                 )
-                local_move(w, 3, frontier.FIELD + mask + 256 * (fl * 6 + rng.integers(3, size=6)))
+                local_move(w, frontier.FIELD + mask + 256 * (fl * 6 + rng.integers(3, size=6)))
             elif subtype <= 4:
                 phase = int(rng.choice([4, 5, 8, 8, 8]))
                 masks = rng.choice([31, 63, 61, 55, 47, 39, 23, 29, 59], size=2)
-                local_move(w, 4, frontier.SLOT + masks + 64 * (2 + 7 * phase))
+                local_move(w, frontier.SLOT + masks + 64 * (2 + 7 * phase))
             elif subtype == 5:
-                local_move(w, 11, frontier.CAPITAL + rng.integers(64, 256, 4))
+                local_move(w, frontier.CAPITAL + rng.integers(64, 256, 4))
             elif subtype == 6:
                 local_move(
                     w,
-                    2,
                     frontier.LANDMARK + rng.choice([511, 287, 263, 447], 3) + 512 * rng.integers(16, size=3),
                 )
             else:
                 local_move(
-                    w, 1, frontier.GOAL + rng.choice([384, 400, 416, 511], 4) + 512 * rng.integers(16, size=4)
+                    w, frontier.GOAL + rng.choice([384, 400, 416, 511], 4) + 512 * rng.integers(16, size=4)
                 )
         return w
 
@@ -232,9 +238,9 @@ def proposal_generator(stage, rng):
                 targets = np.array([row])
                 if rng.random() < 0.37:
                     targets = np.append(targets, rng.choice(similar, size=2))
-                local_move(w, b, targets)
+                local_move(w, targets)
             else:
-                pivot(w, b, row)
+                pivot(w, row)
         return w
 
     return propose_on_policy

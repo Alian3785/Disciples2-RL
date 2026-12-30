@@ -36,7 +36,7 @@ def profile(par):
     for it in range(par.interval):
         r.index.value=(it+par.updates)*par.batch
         gpu.clear(r.stats,r.stat_bytes)
-        gpu.clear(r.moments,8)
+        gpu.clear(r.moments,r.moment_bytes)
         gpu.clear(r.active,r.banks*4)
         record("clear buffers")
         r.roll()
@@ -44,6 +44,10 @@ def profile(par):
         r.select()
         record("active observations")
         for epoch in range(par.epochs):
+            if r.joint_cast:
+                r.cast_ratios()
+                r.cast_loss()
+                record("joint spell probabilities")
             r.loss()
             record("MLP + PPO + backprop")
             r.step.value+=1

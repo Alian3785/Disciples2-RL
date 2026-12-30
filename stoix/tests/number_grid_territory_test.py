@@ -284,6 +284,59 @@ def land_state(rules,initial):
 
 
 @pytest.mark.core
+def test_march_land_transitions_match_jax(current_game, monkeypatch):
+    """Compare the March table generator with JAX before and after each city capture."""
+    from pathlib import Path
+    import numpy as np
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "fast_ppo"))
+    import march_map as board
+    from stoix.envs.number_grid_land import (
+        CITY_CAPTURE_PERCENT, CITY_GROWTH, MAX_RESOURCE, MINE_INCOME, base_income,
+    )
+
+    env,initial,_,_ = current_game
+    water = [divmod(int(k), board.WIDTH)
+             for k in np.flatnonzero(board.travel_terrain() == board.terrain.WATER)]
+    rules = land_rules(env, size=board.WIDTH, capital_position=board.HOME, agent_position=board.HOME,
+        capital_footprint=board.CAPITAL, cities=[dict(position=c.gate, level=c.level) for c in board.CITIES],
+        opponent_positions=[board.EMPIRE_GATE], enemy_capitals=[dict(position=board.EMPIRE_GATE,
+            footprint=board.EMPIRE, guard=0)], land_blocked=board.CLIFFS,
+        enemy_territory_sources=board.territory_metadata()["enemy_territory_sources"],
+        obstacles=board.BLOCKED-board.MINE_TILES, terrain=dict(water=water),
+        mines=[dict(kind=k, position=p) for k,p in board.MINES.items()])
+    layout = board.land_layout()
+    daily = board.territory()["land_daily"]
+    levels = [c.level for c in board.CITIES]
+    geo = board.geography()
+    assert all(geo["blocked"][board.cell(p)] for p in board.MINES.values())
+    turn, capture = jax.jit(rules.next_turn), jax.jit(rules.grow_captured)
+    for schedule in ({}, {7: 0, 21: 1}, {0: 1, 1: 0}, {125: 1, 180: 0}):
+        state = land_state(rules,initial).replace(gold=jnp.int32(400), mana=jnp.zeros(5,jnp.int32),
+                                                 mine_rods=jnp.zeros(6,bool))
+        owners = layout.start.copy()
+        cities = 0
+        balances = np.array([400,0,0,0,0,0])
+        for night in range(201):
+            if night in schedule:
+                i = schedule[night]
+                state = capture(state.replace(city_owned=state.city_owned.at[i].set(True)), jnp.arange(2)==i)
+                cities |= 1 << i
+                layout.grow(owners, i+1, CITY_GROWTH[levels[i]] * CITY_CAPTURE_PERCENT // 100)
+            np.testing.assert_array_equal(owners, state.territory_owners)
+            if not cities:
+                area, foreign, own, other = layout.amounts(owners)
+                row = daily[min(night, len(daily)-1)]
+                assert int(row[0]) == area | (foreign << 12)
+                assert int(row[1]) == own | (other << 6)
+            np.testing.assert_array_equal(balances, [int(state.gold), *state.mana.tolist()])
+            layout.night(owners, cities, levels)
+            paying = (layout.amounts(owners)[2] >> np.arange(6)) & 1
+            balances = np.minimum(MAX_RESOURCE, balances + base_income('legions') + MINE_INCOME*paying)
+            state = turn(state)
+
+
+@pytest.mark.core
 def test_land_order_follows_the_original_heap():
     """Discipl2.exe 0x5e1499: four directions, by depth, with the MSVC heap's order among equals."""
     assert land_order(5,(1,1),frozenset()) == tuple(5*r+c for r,c in (

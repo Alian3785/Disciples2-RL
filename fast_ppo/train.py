@@ -40,7 +40,7 @@ def metrics(counts, n, elapsed=None, arena=game):
     goal=len(arena.SQUADS)
     # The guardian can be the first battle. Without a win at most the
     # other encounters can be completed in either mission.
-    minimum = 1 if getattr(arena, "OBJECTIVE", "clear") == "mizrael" else goal
+    minimum = 1 if getattr(arena, "OBJECTIVE", "clear") in ("mizrael", "beast") else goal
     if not (minimum*a["wins"] <= a["defeated"] <= (goal-1)*n+a["wins"]
             and a["wins"]+a["lost"]<=n
             and n<=a["map"]<=n*arena.MAX_MAP_STEPS and a["battle"]<=n*arena.MAX_BATTLE_STEPS):
@@ -111,9 +111,13 @@ class Run:
         self.active = gpu.alloc((self.banks+s)*4)
         self.stat_bytes = s*9*12
         self.stats = gpu.alloc(self.stat_bytes)
-        self.moments = gpu.alloc(2*4)
-        self.counts = gpu.alloc(self.counter_bytes)
+        self.joint_cast = bool(getattr(arena,"MAGIC",None))
         max_len = getattr(arena,"LIMIT",arena.MAX_MAP_STEPS + arena.MAX_BATTLE_STEPS)
+        self.moment_bytes = 12 if self.joint_cast else 8
+        # A cast can produce at most one auxiliary triplet per transition.
+        joint_bytes = par.batch*max_len*12 if self.joint_cast else 0
+        self.moments = gpu.alloc(self.moment_bytes+joint_bytes,clear=False)
+        self.counts = gpu.alloc(self.counter_bytes)
         self.path = gpu.alloc(par.batch*max_len*arena.PATH_BYTES,clear=False)
         self.index = U(0)
         self.seed = U(par.seed)
@@ -131,6 +135,12 @@ class Run:
                                   self.counts,self.index,self.seed,self.eval_mode)
         self.infer = gpu.prepare("predict",(s+63)//64,128,x,w,raw,self.old,self.values,self.dist,self.greedy)
         self.select = gpu.prepare("select_active",(s+255)//256,256,self.stats,self.active)
+        if self.joint_cast:
+            # raw is scratch between two predict calls. Neither old nor values
+            # may be overwritten during the epochs of an on-policy batch.
+            self.cast_ratios = gpu.prepare("cast_ratios",(s+63)//64,128,x,w,self.active,
+                                           self.old,raw,self.stats)
+            self.cast_loss = gpu.prepare("cast_loss",512,128,self.moments,raw,self.stats,C.c_float(par.clip))
         self.loss = gpu.prepare("gradient_step",(s+63)//64,128,x,w,self.active,self.old,self.values,
                                 self.stats,self.moments,dw,C.c_float(par.clip),self.entropy,C.c_float(par.vf))
         self.adam = gpu.prepare("adam",self.banks,256,w,dw,self.m,self.v,self.rate,self.step,C.c_float(par.grad_clip))
@@ -181,11 +191,14 @@ class Run:
         for i in range(first,first+updates):
             self.index.value=i*self.par.batch
             self.gpu.clear(self.stats,self.stat_bytes)
-            self.gpu.clear(self.moments,2*4)
+            self.gpu.clear(self.moments,self.moment_bytes)
             self.gpu.clear(self.active,self.banks*4)
             self.roll()
             self.select()
             for epoch in range(self.par.epochs):
+                if self.joint_cast:
+                    self.cast_ratios()
+                    self.cast_loss()
                 self.loss()
                 self.step.value+=1
                 self.adam()

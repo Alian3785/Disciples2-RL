@@ -3,16 +3,39 @@ Only weights from this run are used. No environment intervention or hard actions
 """
 from pathlib import Path
 import argparse
-import json
 import numpy as np
 import march
+
+# The order in the search priors expresses menu families. Actual weights are
+# ordered by observation row and several profiles split a family across heads.
+MENUS = (march.MOVE, march.GOAL, march.LANDMARK, march.FIELD, march.SLOT,
+         march.HIRE, march.TONIC, march.SHOP, march.TRAINER, march.BUILD,
+         march.COPY, march.CAPITAL, march.NAV, march.EQUIP, march.USE,
+         march.SPECIAL, march.CIVIC, march.TOWN)
+
+
+def menu_bank(menu):
+    return march.PHASES.index(MENUS[menu])
+
+
+def menu_weights(scores, *, civic, town):
+    """Expand proposal probabilities to the active heads, including split menus."""
+    starts = np.asarray(march.PHASES)
+    values = np.ones(len(starts), dtype=float)
+    ends = dict(zip(march.BASE_PHASES, (*march.BASE_PHASES[1:], march.DURATION)))
+    for row, score in zip(MENUS, (*scores, civic, town), strict=True):
+        indices = (starts >= row) & (starts < ends[row])
+        values[indices] = score / indices.sum()
+    return values
+
 
 def read(run,key):
     with np.load(run/f"{key}.npz",allow_pickle=False) as z:
         return np.concatenate([z[k].reshape(march.BANKS,-1) for k in ("w1","w2")],axis=1)
 
-def boost(w, bank, terms, retain=1.):
+def boost(w, menu, terms, retain=1.):
     """Use weak actor units to propose additive changes in observed contexts."""
+    bank = menu_bank(menu)
     a=w[bank,:1024].reshape(32,32)
     b=w[bank,1024:].reshape(32,16)[:,:9]
     b*=retain
@@ -95,7 +118,7 @@ def ideas(run,mode,seed,count,parent):
         yield w
 
 def submit(run,mode,seed,count,parent):
-    meta=json.loads((run/'clock.json').read_text())
+    meta=march.configure_run(run)
     for i,w in enumerate(ideas(run,mode,seed,count,parent)):
         name=f"challenge_{mode}_{seed:06d}_{i:02d}.npz"
         if (run/name).exists() or (run/("seen_"+name)).exists():

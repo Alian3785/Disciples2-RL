@@ -102,14 +102,14 @@ def factorial(run,n,seed):
     result["defeats"]=defeats.tolist()
     result["win_means"]={}
     if len(cleared):
-        fields=("duke_levels","hire_0","hire_1","hire_2","hire_3","hire_4","hire_5",
+        fields=("hero_levels","hire_0","hire_1","hire_2","hire_3","hire_4","hire_5",
                 "nights","deaths","upgrades","rankups","end_incubi","end_knights",
                 "combat_50","combat_100","combat_200","combat_life","temple_revive",
                 "use_iron_skin","use_invulnerability","use_accuracy","mizrael_first_wins",
                 "mizrael_first_incubi","mizrael_first_armored_incubi","mizrael_first_protected_pair")
         result["win_means"]={k:float(cleared[:,REF.index(k)].mean()) for k in fields}
         result["win_incubi"]=np.bincount(cleared[:,REF.index("end_incubi")],minlength=6).tolist()
-        result["win_hero_levels"]=np.bincount(cleared[:,REF.index("duke_levels")]).tolist()
+        result["win_hero_levels"]=np.bincount(cleared[:,REF.index("hero_levels")]).tolist()
         result["win_combat_revive"]=int(np.count_nonzero(cleared[:,REF.index("combat_life")]))
     result["visits"]=int(x[:,REF.index("mizrael_episodes")].sum())
     result["agreement"]=check
@@ -147,8 +147,7 @@ def sweep(run, n, seed):
     reference=samples(binary(),policy,n,seed)[:,3].copy()
     try:
         for threshold in gates:
-            m.configure_mission("mizrael",max(horizons),limit,threshold,m.OBSERVATIONS)
-            m.restore_navigation(settings)
+            m.configure_run(run, days=max(horizons), min_wins=threshold)
             data=samples(binary(),policy,n,seed)
             reached=data[:,REF.index("mizrael_episodes")]>0
             won=data[:,3]==1
@@ -162,8 +161,7 @@ def sweep(run, n, seed):
                 wins=win.sum(0).tolist(),gained=(win & (reference==0)[:,None]).sum(0).tolist(),
                 lost=(~win & (reference==1)[:,None]).sum(0).tolist()))
     finally:
-        m.configure_mission("mizrael",days,limit,gate,m.OBSERVATIONS)
-        m.restore_navigation(settings)
+        m.configure_run(run)
     path=run/f"gates_{seed}.json"
     path.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print(path,flush=True)

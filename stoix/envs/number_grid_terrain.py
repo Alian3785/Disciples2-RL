@@ -4,22 +4,13 @@ Road/plain/forest/water: 1/2/4/6. Living flying leader: always 2.
 A dead leader pays 4/4/8/12: it gets no road discount (Discipl2.exe 0x603337)
 and no flight or terrain boots.
 """
+from stoix.envs.number_grid_terrain_data import (
+    PLAIN, ROAD, FOREST, WATER, KINDS, COSTS, FLYING_HERO_IDS,
+)
 import jax.numpy as jnp
 
 from stoix.envs.number_grid_fog import revealed_at
 from stoix.envs.number_grid_sites import site_entries
-
-PLAIN, ROAD, FOREST, WATER = range(4)
-KINDS = ('plain', 'road', 'forest', 'water')
-COSTS = (2, 1, 4, 6)
-# Installed Gmabi.dbf gives Duke, Counselor, Dryad, Death Knight and Bethrezen
-# (g000uu6001) the same movement abilities as Pegasus Knight. Source records and
-# regression coverage: docs/validation/leader-flight-20261021.json,
-# death-knight-flight-20261020.json, docs/WORLD.md#terrain.
-FLYING_HERO_IDS = frozenset((
-    'g000uu0019', 'g000uu0022', 'g000uu0070', 'g000uu0071',
-    'g000uu0072', 'g000uu0096', 'g000uu0099', 'g000uu8010', 'g000uu6001',
-))
 
 
 class TerrainRules:

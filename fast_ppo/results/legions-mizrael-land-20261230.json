@@ -1,0 +1,341 @@
+{
+  "configuration": {
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "objective": "mizrael",
+    "faction": "legions",
+    "hero": "duke",
+    "target": {
+      "unit": "g000uu3001",
+      "name": "Мизраэль",
+      "hp": 900,
+      "armor": 50,
+      "terrain_armor": 50,
+      "position_yx": [
+        14,
+        41
+      ]
+    },
+    "days": 300,
+    "limit": 6200,
+    "min_wins": 33,
+    "algorithm": "PPO",
+    "observations": "menus",
+    "initial_policy": "uniform_legal",
+    "branch_entropy": 12.0,
+    "reward_scale": 1.0,
+    "observation_rows": 65536,
+    "decision_heads": 27,
+    "epochs": 3,
+    "batch": 1536,
+    "interval": 16,
+    "gamma": 0.99975,
+    "gae": 0.999,
+    "vf": 0.004,
+    "clip": 0.2,
+    "lr": 0.004,
+    "final_lr": 0.0003,
+    "entropy": 0.012,
+    "final_entropy": 0.00015,
+    "grad_clip": 0.5,
+    "threads": 32
+  },
+  "territory": {
+    "mines_yx": {
+      "gold": [
+        25,
+        24
+      ],
+      "infernal": [
+        21,
+        27
+      ],
+      "life": [
+        14,
+        19
+      ],
+      "death": [
+        17,
+        14
+      ],
+      "runes": [
+        32,
+        33
+      ],
+      "elves": [
+        35,
+        34
+      ]
+    },
+    "resource_order": [
+      "gold",
+      "infernal",
+      "life",
+      "death",
+      "runes",
+      "elves"
+    ],
+    "base_income": [
+      100,
+      25,
+      0,
+      0,
+      0,
+      0
+    ],
+    "mine_income": 50,
+    "resource_cap": 9999,
+    "capital_growth": 10,
+    "city_growth": [
+      15,
+      20
+    ],
+    "starting_land": 25,
+    "states": 130367
+  },
+  "units": "Agent decisions = map + battle. AI enemy turns, control samples and holdout are excluded from the count. Pooled rates use total decisions divided by total active seconds.",
+  "timed": {
+    "budget_s": 300,
+    "seed": 202612296,
+    "initial_sha256": "94bee3daff94c9dd5485ae85460ecbe869a7e5d584592d4db11b087f75abb37d",
+    "holdout_seed": 3854002549,
+    "clock": "Wall includes controls and interval checkpoints. Setup, compilation, final save and holdout are separate. PPO time includes rollout, GAE, optimizer and inference.",
+    "before": {
+      "run": "land_20261230_before",
+      "signature": "67242dd281d3852be06da27be6d2b32bc7ac9bebf56586ced35756a9da6b05af",
+      "weights_sha256": "3803091146637627741b62f7f31e487ca3817ede4ccd9006bd5a908c790e110e",
+      "start_utc": "2026-12-29T21:13:47.568381+00:00",
+      "finished_utc": "2026-12-29T21:18:48.308836+00:00",
+      "setup_s": 58.7989934000002,
+      "wall_s": 300.0141902999999,
+      "ppo_s": 293.4634673000005,
+      "final_check_and_save_s": 0.7262838000001466,
+      "checks": 29,
+      "updates": 10431,
+      "episodes": 16022016,
+      "decisions": 23749516927,
+      "map_decisions": 18285785110,
+      "battle_decisions": 5463731817,
+      "decisions_per_episode": 1482.305156042785,
+      "wall_steps_per_second": 79161312.01411378,
+      "ppo_steps_per_second": 80928359.3133637,
+      "wall_seconds_per_million": 0.012632433376315297,
+      "first_training_win_window_s": 56.811025399999835,
+      "sampled": {
+        "episodes": 65536,
+        "reached": 63538,
+        "wins": 53667,
+        "win_rate": 0.8188934326171875,
+        "timeouts": 149
+      },
+      "greedy": {
+        "episodes": 65536,
+        "reached": 0,
+        "wins": 0,
+        "win_rate": 0.0,
+        "timeouts": 65536
+      }
+    },
+    "after": {
+      "run": "land_20261230_after",
+      "signature": "00ab022f16a5d92174dc07a4186ad5e88265f41d23679e070417659eba769344",
+      "weights_sha256": "276b20a02e90f7eed3010aca85654ebd2ff1d015f6aea9baca7a1a84e2e57199",
+      "start_utc": "2026-12-29T21:19:57.892476+00:00",
+      "finished_utc": "2026-12-29T21:24:59.714527+00:00",
+      "setup_s": 63.32000659999994,
+      "wall_s": 300.0328371999999,
+      "ppo_s": 286.7870464999992,
+      "final_check_and_save_s": 1.7892308999998932,
+      "checks": 28,
+      "updates": 5999,
+      "episodes": 9214464,
+      "decisions": 17884218965,
+      "map_decisions": 14031279003,
+      "battle_decisions": 3852939962,
+      "decisions_per_episode": 1940.8854345732968,
+      "wall_steps_per_second": 59607538.73443025,
+      "ppo_steps_per_second": 62360623.2682481,
+      "wall_seconds_per_million": 0.016776401462494615,
+      "first_training_win_window_s": 6.0872558999999455,
+      "sampled": {
+        "episodes": 65536,
+        "reached": 63839,
+        "wins": 54439,
+        "win_rate": 0.8306732177734375,
+        "timeouts": 1158
+      },
+      "greedy": {
+        "episodes": 65536,
+        "reached": 0,
+        "wins": 0,
+        "win_rate": 0.0,
+        "timeouts": 65536
+      },
+      "training_territory_means": {
+        "tiles": 1905.2717204169444,
+        "own_land_rests": 126.22122643270406,
+        "mine_gold": 13357.399909533533,
+        "overflow": 821.9345043835431,
+        "gold": 2848.1444097019644,
+        "owned": {
+          "gold": 0.9999435669833862,
+          "infernal": 0.9999435669833862,
+          "life": 0.9991856281602489,
+          "death": 0.9989448111143524,
+          "runes": 0.9942072593696172,
+          "elves": 0.9916749362741012
+        },
+        "mana": {
+          "infernal": 9931.65718147035,
+          "life": 9870.39986330187,
+          "death": 9863.352283431786,
+          "runes": 9604.547084778887,
+          "elves": 9089.743667455861
+        }
+      },
+      "sampled_territory_means": {
+        "tiles": 1921.2389831542969,
+        "own_land_rests": 87.54377746582031,
+        "mine_gold": 12426.538848876953,
+        "overflow": 496.46348571777344,
+        "gold": 2565.3804779052734,
+        "owned": {
+          "gold": 1.0,
+          "infernal": 1.0,
+          "life": 1.0,
+          "death": 1.0,
+          "runes": 0.99920654296875,
+          "elves": 0.999176025390625
+        },
+        "mana": {
+          "infernal": 9991.915512084961,
+          "life": 9982.58609008789,
+          "death": 9980.326599121094,
+          "runes": 9379.901428222656,
+          "elves": 8439.590560913086
+        }
+      },
+      "gold_totals": {
+        "nights": 2461625612,
+        "mine_gold": 123081280600,
+        "ruin_income": 6237701250,
+        "spent": 345349518619,
+        "gold_overflow": 7573685901,
+        "final_gold": 26244124130
+      }
+    },
+    "delta_pct": {
+      "wall_steps_per_second": -24.7012,
+      "ppo_steps_per_second": -22.9434,
+      "decisions_per_episode": 30.937
+    }
+  },
+  "fixed": {
+    "updates_per_seed": 512,
+    "episodes_per_seed": 786432,
+    "schedule": "Linear learning rate and entropy decay over 90% of updates. No controls or holdout.",
+    "before": {
+      "run": "land_20261230_fixed_before",
+      "signature": "67242dd281d3852be06da27be6d2b32bc7ac9bebf56586ced35756a9da6b05af",
+      "build": "08ec305a6b1ab8f999cb",
+      "total_decisions": 3122741868,
+      "ppo_s": 47.91112960000237,
+      "pooled_ppo_steps_per_second": 65177796.76811973,
+      "by_seed": [
+        {
+          "seed": 202612295,
+          "steps": 1004587756,
+          "map": 821630440,
+          "battle": 182957316,
+          "ppo_s": 15.594413000000714,
+          "ppo_steps_per_second": 64419722.371079564
+        },
+        {
+          "seed": 202612296,
+          "steps": 1038114740,
+          "map": 835747230,
+          "battle": 202367510,
+          "ppo_s": 16.235202600001685,
+          "ppo_steps_per_second": 63942210.36698934
+        },
+        {
+          "seed": 202612297,
+          "steps": 1080039372,
+          "map": 883261380,
+          "battle": 196777992,
+          "ppo_s": 16.08151399999997,
+          "ppo_steps_per_second": 67160304.18529014
+        }
+      ]
+    },
+    "after": {
+      "run": "land_20261230_fixed_after",
+      "signature": "00ab022f16a5d92174dc07a4186ad5e88265f41d23679e070417659eba769344",
+      "build": "95e925cb4d83080aa3f2",
+      "total_decisions": 3753732398,
+      "ppo_s": 60.6503698000015,
+      "pooled_ppo_steps_per_second": 61891335.70624836,
+      "by_seed": [
+        {
+          "seed": 202612295,
+          "steps": 1234165835,
+          "map": 1014721549,
+          "battle": 219444286,
+          "ppo_s": 21.119544800000767,
+          "ppo_steps_per_second": 58437141.83650185
+        },
+        {
+          "seed": 202612296,
+          "steps": 1261065060,
+          "map": 1032339788,
+          "battle": 228725272,
+          "ppo_s": 19.706582500000422,
+          "ppo_steps_per_second": 63992072.699564874
+        },
+        {
+          "seed": 202612297,
+          "steps": 1258501503,
+          "map": 1025351751,
+          "battle": 233149752,
+          "ppo_s": 19.82424250000031,
+          "ppo_steps_per_second": 63482955.426921375
+        }
+      ]
+    },
+    "delta_pct": -5.0423,
+    "discarded_packed_mana_variant": {
+      "run": "land_20261230_fixed_packed2",
+      "signature": "5fe291ccd78719f445afb24f436be1615c8fff90d8bd11f92bdc465505a94f7c",
+      "build": "90a143eadac897029bfd",
+      "total_decisions": 3737096930,
+      "ppo_s": 62.88575890000311,
+      "pooled_ppo_steps_per_second": 59426760.45211589,
+      "by_seed": [
+        {
+          "seed": 202612295,
+          "steps": 1262145536,
+          "map": 1043807717,
+          "battle": 218337819,
+          "ppo_s": 20.965549199999714,
+          "ppo_steps_per_second": 60200928.86476912
+        },
+        {
+          "seed": 202612296,
+          "steps": 1258246101,
+          "map": 1037004819,
+          "battle": 221241282,
+          "ppo_s": 20.838210100002016,
+          "ppo_steps_per_second": 60381678.41487875
+        },
+        {
+          "seed": 202612297,
+          "steps": 1216705293,
+          "map": 994078923,
+          "battle": 222626370,
+          "ppo_s": 21.08199960000138,
+          "ppo_steps_per_second": 57712992.88896298
+        }
+      ]
+    }
+  },
+  "limitation": "Episode lengths, combat mix and training trajectories vary. These are end-to-end throughput comparisons, not an isolated kernel cost or evidence of better learning."
+}

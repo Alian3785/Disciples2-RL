@@ -4,10 +4,19 @@ No unit, leader or map is read from the previous training checkpoint.
 """
 from collections import Counter
 import json
+import re
+import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT.parent) not in sys.path:
+    sys.path.append(str(ROOT.parent))
+from stoix.envs.number_grid_lords import LORDS, STARTING_PARTIES
+from stoix.envs.number_grid_terrain_data import FLYING_HERO_IDS
+from stoix.envs import number_grid_hero_skills as skills
+
 DATA = ROOT.parent / "stoix/envs/data"
 _data = json.loads((DATA/"units.json").read_text(encoding="utf-8-sig"))
 GAME = {int(v["game_id"][-4:]): k for k,v in _data.items()}
@@ -43,7 +52,31 @@ FACTIONS = {
     "elves": (8009, (8014,8031,8018,8029,8025)),
     "mountain_clans": (44, (36,29,26,43,33)),
 }
-HEROES = {hero for hero,_ in FACTIONS.values()}
+# Use the reference formation only to identify the leader and its slot.
+# March always starts solo. The ruler and the leader can be chosen separately.
+def starting_hero(formation):
+    (entry,) = [(int(_data[k]["game_id"][-4:]), pos) for pos,k in enumerate(formation)
+                if k and _data[k].get("hero")]
+    return entry
+
+LEADERS = {fac:{kind:starting_hero(slots) for kind,slots in choices.items()}
+           for fac,choices in STARTING_PARTIES.items()}
+HEROES = {n for heroes in LEADERS.values() for n,_ in heroes.values()}
+assert len(HEROES)==15 and HEROES <= BASES
+def hero_name(n):
+    return re.sub("[^a-z0-9]+","_",source(n)["english_name"].lower()).strip("_")
+
+def leader_spec(faction,lord,hero="auto"):
+    if lord not in LORDS:
+        raise ValueError(f"Unknown lord {lord}")
+    query=hero.lower().replace("-","_")
+    for kind,(n,slot) in LEADERS[faction].items():
+        v=source(n)
+        if ((hero=="auto" and kind==lord) or
+                query in (hero_name(n),GAME[n],v["game_id"].lower(),v["name"].lower(),str(n))):
+            return n,slot
+    names=", ".join(hero_name(n) for n,_ in LEADERS[faction].values())
+    raise ValueError(f"Choose one of {names} for {faction}, got {hero}")
 _BLUEPRINTS=json.loads((DATA/"buildings.json").read_text(encoding="utf-8-sig"))["factions"]
 MAX_HOUSES=22
 
@@ -107,12 +140,9 @@ def stat(num,level,base):
         native,bound,initial,a,b=PRICETABLE[v["game_id"].lower()]
         first,last=amounts(bound)
         price=initial+first*a+last*b
-    # Each warrior takes natural armour at IV and power at V. The bonus
-    # applies once to the damage at V and survives later numeric ranks.
-    power=round((v["damage"]+4*growth["early"][1])/4) if num in HEROES and level>=5 else 0
     return Unit(GAME[num], "Людоед" if num==5015 else ("Дух Фенрира" if num==190 else v["name"]),level,
-        min(9999,value("max_hp",0)),min(300,value("damage",1)+power),
-        min(100,value("accuracy",2)),min(90,value("armor",3)+20*(num in HEROES and level>=4)),
+        min(9999,value("max_hp",0)),min(300,value("damage",1)),
+        min(100,value("accuracy",2)),min(90,value("armor",3)),
         min(150,value("initiative",4)),{"melee":0,"ranged":1,"area":2,"healer":3}[v["role"]],v["size"],
         v["exp_kill"]+early*growth["kill_early"]+late*growth["kill_late"],
         v["exp_required"]+early*growth["required_early"]+late*growth["required_late"],
@@ -148,10 +178,38 @@ NEXT_RANK = tuple(LEVELS.get((v.number,v.level+1),0) for v in UNITS)
 LOWER = tuple(ID.get(_data[v.key]["lower_form"],0) if v.key else 0 for v in UNITS)
 TRAINING_PRICES=tuple(v.price for v in UNITS)
 
+@lru_cache(maxsize=15)
+def hero_ranks(n,lord):
+    # Apply each skill once, at the relevant promotion, before further growth.
+    # The unmodified level-one rows are also used by neutral patrols.
+    v=source(n)
+    keys=("max_hp","damage","accuracy","armor","initiative")
+    stats=[v[k] for k in keys]
+    g=v["growth"]
+    bonuses=[*v["level_bonuses"],skills.might_bonus(dict(lord_type=lord))]
+    ranks={}
+    for level in range(v["level"]+1,100):
+        inc=g["early" if level<=g["threshold"] else "late"]
+        stats=[a+b for a,b in zip(stats,inc,strict=True)]
+        for bonus in bonuses:
+            if bonus["level"]==level:
+                i=keys.index(bonus["stat"])
+                value=stats[i]*bonus["multiplier"]+bonus["bonus"]
+                stats[i]=int(value+.5) if bonus["rounding"]=="half_up" else round(value)
+        stats[2]=min(stats[2],100)
+        idx=LEVELS[n,level]
+        ranks[idx]=UNITS[idx]._replace(hp=min(9999,stats[0]),damage=min(300,stats[1]),
+            accuracy=stats[2],armor=min(90,stats[3]),initiative=min(150,stats[4]))
+    return ranks
+
 class Academy:
     """Five lines, two possible choices at a fork and one build per day."""
-    def __init__(self,faction):
-        hero,roots=FACTIONS[faction]
+    def __init__(self,faction,lord="warrior",choice="auto"):
+        _,roots=FACTIONS[faction]
+        hero,self.slot=leader_spec(faction,lord,choice)
+        self.lord=lord
+        self.flying=source(hero)["game_id"].lower() in FLYING_HERO_IDS
+        self.temple=next(v["gold"] for v in _BLUEPRINTS[faction]["buildings"] if v["name"]=="Храм")
         self.hero=NUM[hero]
         self.offers=tuple(NUM[n] for n in (*roots,MERCENARY))
         self.prices=tuple(int(source(n)["recruit_cost"][1:5]) for n in (*roots,MERCENARY))
@@ -195,22 +253,27 @@ class Academy:
         assert len(self.forks)<=10
         self.fork_codes=[self.forks.get(i,0) for i in range(len(links))]
         self.movement=source(hero)["movement"]
+        self.pathfinding=round(self.movement*skills.PATHFINDING_PERCENT/100)
         self.capacity=source(hero)["leadership"]-1
         assert self.capacity==3
 
-ACADEMIES={key:Academy(key) for key in FACTIONS}
+@lru_cache(maxsize=45)
+def academy(faction,lord,choice):
+    return Academy(faction,lord,choice)
+
+ACADEMIES={key:academy(key,"warrior","auto") for key in FACTIONS}
 assert ACADEMIES["legions"].offers==(8,12,22,29,25,30)
 
 # Each item is a list of compatible occupants. Small melee fighters take
 # the front, small ranged/support the rear, large ones take a whole column.
 # Assign centre, left and right in that order. Never silently drop a fighter.
-def squad(row):
+def squad(row, units=UNITS, numbers=NUM):
     if not row or len({source(n)["faction"] for n in row})!=1:
         raise ValueError(f"Mixed or empty squad {row}")
     large,front,back=[],[],[]
     for n in row:
-        v=UNITS[NUM[n]]
-        (large if v.size==2 else front if not v.role else back).append(NUM[n])
+        v=units[numbers[n]]
+        (large if v.size==2 else front if not v.role else back).append(numbers[n])
     order=(1,0,2)
     if len(large)+max(len(front),len(back))>3:
         raise ValueError(f"Overlapping formation {row}")

@@ -1,12 +1,13 @@
 """Hard limits requested for the JAX game; see docs/COMBAT.md."""
 import jax.numpy as jnp
 
+from stoix.envs.number_grid_land import MAX_RESOURCE
+
 MAX_LEVEL = 99
 MAX_HP = 9999
 MAX_INITIATIVE = 150
 MAX_ACCURACY = 100
 MAX_ARMOR = 90
-MAX_RESOURCE = 9999
 
 
 def cap_stats(values):

@@ -14,8 +14,7 @@ from cuda_driver import Cuda, I, U
 
 ROOT = Path(__file__).resolve().parent
 RUN = "march80_1h_20261227_a_extended2"
-MAX_ROWS, WORDS, WARP = 32768, 24, 32
-COUNTERS = train.COUNTERS + arena.EXTRA_COUNTERS
+MAX_ROWS, WORDS, WARP = 32768, arena.TRACE_WORDS, 32
 
 RECORDER = r"""
 EXPORT void capture(const Dist *dist, const int *greedy, u32 *path, u64 *log,
@@ -24,7 +23,7 @@ EXPORT void capture(const Dist *dist, const int *greedy, u32 *path, u64 *log,
     Random r(t+start,seed);
     u32 *row=path+t;
     Agent agent{dist,greedy,mode,row,32};
-    Episode ep=play<true>(agent,r,log+t*32768*24);
+    Episode ep=play<true>(agent,r,log+t*32768*TRACE_WORDS);
     if(agent.size) row[(agent.size-1)*32]=agent.last;
     int *out=counts+t*(13+COUNTER_N);
     out[0]=ep.written;
@@ -38,6 +37,7 @@ EXPORT void capture(const Dist *dist, const int *greedy, u32 *path, u64 *log,
 
 
 def instrumented(source):
+    # Event layout is owned by Episode.record, including promotions and sales.
     return "#define RECORD_MARCH 1\n" + source + "\n" + RECORDER
 
 
@@ -65,6 +65,7 @@ def read_run(run):
 
 def record(run, mode, start):
     meta, src, w, sha = read_run(run)
+    counters = train.COUNTERS + arena.EXTRA_COUNTERS
     if start % WARP or start < 0 or start + WARP > meta[mode]["episodes"]:
         raise ValueError("Expected an aligned warp within the holdout sample.")
     seed, greedy = meta["holdout_seed"], int(mode == "greedy")
@@ -79,21 +80,26 @@ def record(run, mode, start):
         dist, best, probs = [gpu.alloc(size * 4 * width) for width in (8, 1, 9)]
         gpu.prepare("predict", (size + 63) // 64, 128, gpu.upload(arena.features()), gpu.upload(w),
                     gpu.alloc(size * 64), probs, gpu.alloc(size * 4), dist, best)()
-        path = gpu.alloc(arena.LIMIT * WARP * 4)
+        path = gpu.alloc(arena.LIMIT * WARP * arena.PATH_BYTES)
         log = gpu.alloc(WARP * MAX_ROWS * WORDS * 8)
-        out = gpu.alloc(WARP * (len(COUNTERS) + 1) * 4)
+        out = gpu.alloc(WARP * (len(counters) + 1) * 4)
         gpu.prepare("capture", 1, WARP, dist, best, path, log, out, U(seed), I(start), I(greedy))()
-        counts = gpu.download(out, (WARP, 1 + len(COUNTERS)))
+        counts = gpu.download(out, (WARP, 1 + len(counters)))
         trail = gpu.download(path, (arena.LIMIT, WARP), np.uint32)
         traces = gpu.download(log, (WARP, MAX_ROWS, WORDS), np.uint64)
         pr = gpu.download(probs, (size, 9), np.float32)
         argmax = gpu.download(best, size)
         # Reproduce the same 32 indices in the ordinary forward-only kernel
         # with recording turned off, to cross-check all counters.
-        aggregate = gpu.alloc(8 * len(COUNTERS))
+        aggregate = gpu.alloc(8 * len(counters))
         gpu.prepare("sample", 1, WARP, dist, best, aggregate, U(start), U(seed), I(greedy))()
-        totals = gpu.download(aggregate, len(COUNTERS), np.uint64)
-        if not np.array_equal(counts[:, 1:].sum(axis=0), totals):
+        totals = gpu.download(aggregate, len(counters), np.uint64)
+        recorded = counts[:, 1:].sum(axis=0)
+        # Match the CUDA aggregate for levels and packed damage/round peaks.
+        for j, name in enumerate(counters):
+            if name in arena.MAX_COUNTERS:
+                recorded[j] = counts[:, 1+j].max()
+        if not np.array_equal(recorded, totals):
             raise RuntimeError("The event recorder disagrees with the ordinary rollout.")
     finally:
         gpu.close()
@@ -109,18 +115,31 @@ def record(run, mode, start):
         n = int(count[1] + count[2])
         trace = traces[i, :count[0]]
         moves = trail[:n, i]
-        ids = moves & 65535
-        chosen = (moves >> 16) & 15
+        if arena.MAGIC or (arena.GEAR and arena.GEAR.tools):
+            ids, chosen = np.divmod(moves & ((1<<20)-1), 9)
+        else:
+            ids = moves & 65535
+            chosen = (moves >> 16) & 15
         steps = trace[(trace[:, 0] & 255) == 24]
         if (count[0] >= MAX_ROWS or int(trace[-1, 0]) & 255 != 17 or len(steps) != n
-            or not np.array_equal(steps[:, 5] & 65535, ids)
+            or not np.array_equal(steps[:, 5] & 0xffffffff, ids)
             or not np.array_equal(steps[:, 5] >> 32, chosen)
             or not np.array_equal(steps[:, 0] >> 32, np.arange(1, n + 1))
             or not np.all(legal[ids, chosen]) or (greedy and not np.array_equal(argmax[ids], chosen))
             or not np.allclose(pr[ids].sum(axis=1), 1.0, atol=1e-6)):
             raise ValueError(f"Decision stream mismatch in episode {i + start}")
-        yield dict(seed=seed, mode=mode, index=start + i, sha=sha,
-                   stats=dict(zip(COUNTERS, map(int, count[1:]), strict=True)), rows=trace,
+        factors = {}
+        if arena.MAGIC:
+            paired = (ids >= arena.MAGIC.root) & (chosen > 0)
+            if not np.array_equal(steps[:,6]!=0,paired):
+                raise ValueError("Missing or unexpected conditional spell draw")
+            child, action = np.divmod(steps[paired,6], 9)
+            if (not np.all(legal[child,action]) or not np.all(child>=arena.MAGIC.leaves[0])
+                    or (greedy and not np.array_equal(argmax[child],action))):
+                raise ValueError("Invalid conditional spell distribution")
+            factors = {int(s):pr[s].tolist() for s in np.unique(child)}
+        yield dict(seed=seed, mode=mode, index=start + i, sha=sha, factors=factors,
+                   stats=dict(zip(counters, map(int, count[1:]), strict=True)), rows=trace,
                    moves=moves, probs=pr[ids])
 
 

@@ -1,0 +1,18 @@
+{
+  "initial_items": {
+    "runestone": 1,
+    "dwarven_bracer": 1,
+    "banner_speed": 1,
+    "tome_arcanum": 1,
+    "boots_speed": 1
+  },
+  "chests": [
+    {"banner_might": 1},
+    {"etched_circlet": 1},
+    {"bethrezens_claw": 1},
+    {"orb_of_life": 1},
+    {"talisman_of_lightning": 1},
+    {"tome_sorcery": 1},
+    {"boots_traveling": 1}
+  ]
+}

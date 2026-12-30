@@ -75,6 +75,13 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
             p[a]*=norm;
             float ratio=p[a]/fmaxf(old[s*9+a],1.e-20f);
             w[a]=ratio*adv_scale*((ratio<=1.f+clip?pos:0.f)+(ratio>=1.f-clip?neg:0.f));
+#ifdef WORLD_MAGIC
+            // Joint samples have already been clipped using both factors.
+            if(s>=CAST_ROOT) {
+                sum_adv-=pos;
+                w[a]=pos*adv_scale;
+            }
+#endif
             sum_w+=w[a];
             neg_entropy+=p[a]*__logf(fmaxf(p[a],1.e-20f));
         }
@@ -85,20 +92,84 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
 #ifdef TEMPO_VIEW
         if(s>=BRANCH_ID && s<BRANCH_ID+18) ent*=branch_entropy[0];
 #else // TEMPO_VIEW
-        if(s>=BRANCH_ID) ent*=branch_entropy[0];
+#ifdef STUDY_VIEW
+        if(s>=BRANCH_ID && s<BRANCH_ID+18) ent*=branch_entropy[0];
+#ifdef MIXED_VIEW
+        // Hiring and support assignments are rare, often irreversible
+        // choices. Keep alternatives in the on-policy batches for longer.
+#ifdef HEALER_PAIR_VIEW
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=ppo_hire_entropy[0];
+#ifdef HEALER_SUPPLY_VIEW
+        if(s>=FIELD_ID+256*30 && s<SLOT_ID) ent*=ppo_potion_entropy[0];
+#ifdef HEALER_GROWTH_VIEW
+        if(s>=GOAL_ID+512*8 && s<LANDMARK_ID) ent*=ppo_route_entropy[0];
+#ifdef HEALER_PACE_VIEW
+        // The last two goal contexts already get a factor of six below.
+        if(s>=GOAL_ID+512*6 && s<GOAL_ID+512*8) ent*=ppo_patrol_entropy[0]*(1.f/6.f);
+#endif // HEALER_PACE_VIEW
+#endif // HEALER_GROWTH_VIEW
+#endif // HEALER_SUPPLY_VIEW
+#else // HEALER_PAIR_VIEW
+#ifdef ENDURANCE_VIEW
+#ifdef FORMATION_VIEW
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=ppo_hire_entropy[0];
+#else // FORMATION_VIEW
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=48.f;
+#endif // FORMATION_VIEW
+#else // ENDURANCE_VIEW
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=24.f;
+#endif // ENDURANCE_VIEW
+#endif // HEALER_PAIR_VIEW
+        if(s>=BRANCH_ID+24 && s<BRANCH_ID+32) ent*=8.f;
+#endif // MIXED_VIEW
+        // The last two patrol phases and the trainer are rare. Keep trying
+        // alternative destinations even after mastering nearby encounters.
+#ifdef SECTOR_VIEW
+#ifdef ATTRITION_VIEW
+        if(s>=FIELD_ID+256*30 && s<SLOT_ID) ent*=ppo_potion_entropy[0];
+#ifdef ATTRITION_XP_VIEW
+        if(s>=FIELD_ID+256*6 && s<FIELD_ID+256*11) ent*=ppo_enlist_entropy[0];
+#endif // ATTRITION_XP_VIEW
+#endif // ATTRITION_VIEW
+        if(s>=GOAL_ID && s<LANDMARK_ID) ent*=ppo_patrol_entropy[0];
+        if((s>=LANDMARK_ID+8*512 && s<FIELD_ID) || (s>=TRAINER_ID && s<BUILD_ID))
+#else // SECTOR_VIEW
+        if((s>=GOAL_ID+6*512 && s<GOAL_ID+8*512) ||
+           (s>=LANDMARK_ID+8*512 && s<FIELD_ID) || (s>=TRAINER_ID && s<BUILD_ID))
+#endif // SECTOR_VIEW
+            ent*=6.f;
+#else // STUDY_VIEW
+        if(s>=BRANCH_ID && s<BRANCH_ID+64) ent*=branch_entropy[0];
+#endif // STUDY_VIEW
 #endif // TEMPO_VIEW
 #endif // BINARY_VIEW
+#ifdef ASSAULT_VIEW
+        // Preserve exploration of irreversible decisions, independent of
+        // unit identity and without giving any action a preferred logit.
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=32.f;
+        if(s>=FIELD_ID+256*30 && s<SLOT_ID) ent*=8.f;
+        if(s>=GOAL_ID+512*6 && s<LANDMARK_ID) ent*=4.f;
+#endif // ASSAULT_VIEW
         #pragma unroll
         for(int k=0;k<OUTPUTS;k++) g[k]=0.f;
         #pragma unroll
         for(int a=0;a<9;a++) {
             if (base+a<OUTPUTS) {
                 float entropy_grad=ent*num*p[a]*(__logf(fmaxf(p[a],1.e-20f))-neg_entropy);
+#ifdef HIRE_KL
+                // KL(uniform over the legal offers || policy). Its logit
+                // gradient stays nonzero even for a nearly forgotten offer.
+                if(s>=HIRE_ID && s<HIRE_ID+64*12 && (mask&(1<<a)))
+                    entropy_grad+=ppo_hire_kl[0]*ent*num*(p[a]-1.f/__popc(mask));
+#endif // HIRE_KL
                 g[base+a]=(sum_w*p[a]-w[a]+entropy_grad)*inv;
             }
         }
         // Every critic target equals old value + unnormalized GAE.
         g[value]=vf*((estimate-v[s])*num-sum_adv)*inv;
+#ifdef WORLD_MAGIC
+        if(s>=CAST_LEAVES) g[value]=0.f;
+#endif
     }
 }
 

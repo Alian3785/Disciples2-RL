@@ -26,7 +26,7 @@ D int reachable(int actor,int live) {
     int matched=front & (near|(near<<3));
     return matched?matched:front;
 }
-D int alive_enemies(u64 h) {
+D int alive_enemies(Six h) {
     int mask=0;
     #pragma unroll
     for(int i=0;i<6;i++) if(lane(h,i)) mask|=bit(i);
@@ -78,8 +78,12 @@ struct Afflictions {
     }
 };
 struct Combat {
-    Six forms,revived_at;
-    u64 foes,ids;
+    Six forms,revived_at,fortified;
+    // A Doppelganger can copy high ranks. Only natural defenders use 10-bit
+    // map lanes. In combat both sides need 16-bit IDs and HP.
+    Six foes,ids;
+    int routed=0,enemy_escaped=0,feared=0,foe_revived=0;
+    u64 departed_hp=0;
     int group,slots,fortification;
     int active, fleeing=0, escaped=0, defending=0, enemy_guard=0;
     int stone=0,imp=0,summoned=0,fresh=0,paralyzed=0,slow=0,weak=0,foe_weak=0;
@@ -95,40 +99,175 @@ struct Combat {
     bool denied_turn=false;
 #endif // STRATEGY_VIEW
     bool claw;
+#ifdef HERO_EQUIPMENT
+    Worn kit;
+#endif
+#ifdef BATTLE_TOOLS
+    int spent_hands=0;
+#endif
+#ifdef CAN_TOOL_SUMMON
+    Six replaced_hp;
+    int saved_slots=0;
+#endif
+#ifdef CAN_TOOL_DAMAGE_BUFF
+    u64 item_boost=0;
+#endif
+#ifdef CAN_TOOL_PARALYSIS
+    int long_paralysis=0;
+    u64 paralyzed_at=0;
+#endif
+#ifdef GEAR_TRANSFORM
+    Six original_ids;
+    u64 altered_at=0;
+    D void change_enemy(int i,int next,int round) {
+        int was=enemy(i);
+        if(!next || !lane(foes,i) || lane(original_ids,i) || (imp&bit(i))) return;
+        original_ids=put(original_ids,i,was,10);
+        altered_at=put(altered_at,i,round,8);
+        foes=put(foes,i,scaled_hp(lane(foes,i),unit_hp[was],unit_hp[next]),10);
+        ids=put(ids,i,next,10);
+        foe_wards=put(foe_wards,i,ward_flags(next),8);
+    }
+    D void restore_enemy(int i) {
+        int k=lane(original_ids,i);
+        if(!k) return;
+        foes=put(foes,i,scaled_hp(lane(foes,i),unit_hp[enemy(i)],unit_hp[k]),10);
+        ids=put(ids,i,k,10);
+        original_ids=put(original_ids,i,0,10);
+        foe_wards=put(foe_wards,i,ward_flags(k),8);
+    }
+#endif
+    bool master_xp=false;
+    D bool tome_xp() const {
+#ifdef HERO_EQUIPMENT
+        return kit.experience();
+#else
+        return false;
+#endif
+    }
+#ifdef WORLD_MAGIC
+    MapModifiers boon,hex;
+    int blessed=0;
+    bool summoned_party=false;
+    D void prepare_map(Party &p,const Episode &ep,bool is_summon) {
+        summoned_party=is_summon;
+        if((BOOK_BUFF|BOOK_HEALTH|BOOK_WARD) && !is_summon && ep.enchantments) {
+            blessed=active;
+            boon.read(ep.enchantments);
+            #pragma unroll
+            for(int i=0;i<6;i++) if(blessed&bit(i)) {
+                ally_wards|=u64(boon.wards)<<(8*i);
+                p.hp.set(i,p.life(i)+boon.health);
+            }
+        }
+        if(BOOK_DEBUFF) hex.read(ep.curse(group));
+        killed_before=(~alive_enemies(foes))&63;
+    }
+#endif
+    D int cap(int i,int k) const {
+        int base=int(unit_hp[k]);
+        if(k && fortified.get(i)==k && !(conjured&bit(i))) base=potion_hp(k,P_HIGHFATHER);
+#ifdef WORLD_MAGIC
+        if(BOOK_HEALTH && (blessed&~conjured&bit(i))) base+=boon.health;
+#endif
+        return base;
+    }
+    D int capacity(int i) const {return cap(i,forms.get(i));}
+    D bool is_summon() const {
+#ifdef WORLD_MAGIC
+        return summoned_party;
+#else
+        return false;
+#endif
+    }
 
     D Combat(int g,const Party &p):Combat(g,p,enemy_id[g],enemy_slot[g],enemy_health[g]) {}
     D Combat(int g,const Party &p,u64 roster,int formation,u64 health):
-        forms(p.units),foes(health),ids(roster),group(g),slots(formation),
+        forms(p.units),foes(unpack_six(health)),ids(unpack_six(roster)),group(g),slots(formation),
         fortification(g==MIZRAEL?EMPIRE_ARMOR:((g>=CITY_FIRST && g<RUIN_FIRST)?city_bonus[g-CITY_FIRST]:(g>=CAMPS?city_bonus[g-CAMPS]:0))),
         active(p.live()),claw(p.claw()) {
+        master_xp=leader_unit(p.id(p.leader)) && p.level()>=MASTER_LEVEL;
         #pragma unroll
         for(int i=0;i<6;i++) {
-            ally_wards=put(ally_wards,i,ward_flags(p.id(i)),8);
+            int f=p.buffs(i);
+            if(f&P_HIGHFATHER) fortified.set(i,p.id(i));
+            ally_wards=put(ally_wards,i,ward_flags(p.id(i))|potion_ward(f),8);
             foe_wards=put(foe_wards,i,ward_flags(enemy(i)),8);
         }
+#ifdef HERO_EQUIPMENT
+        if(p.alive()) {
+            kit.read(p.kit);
+#ifdef GEAR_WARDS
+            ally_wards|=u64(gear_ward[kit.book])<<(8*p.leader);
+#endif
+        }
+#endif
     }
     D int enemy(int i) const {return lane(ids,i);}
     D int slot(int i) const {return (slots>>(4*i))&15;}
     D int role(int i) const {return (imp&bit(i))?0:unit_role[enemy(i)];}
     D int strength(int i) const {
         if(imp&bit(i)) return unit_size[enemy(i)]==2?30:20;
-        return multiplied(unit_damage[enemy(i)],100+byte(buff,i)-33*bool(foe_weak&bit(i)));
+        int base=unit_damage[enemy(i)];
+#ifdef WORLD_MAGIC
+        if(!(summoned&bit(i))) base=spell_scale(base,hex.power,300);
+#endif
+        return multiplied(base,100+byte(buff,i)-33*bool(foe_weak&bit(i)));
     }
     D int effects(int i,const Party &p) const {
-        return byte(forms,i)==p.id(i)?p.buffs(i):0;
+        return !(conjured&bit(i)) && byte(forms,i)==p.id(i)?p.buffs(i):0;
+    }
+    D bool block(int i,int k,int source,const Party &p,Episode &ep) {
+        if(unit_immune[k]&source) return true;
+        if(!(byte(ally_wards,i)&source)) return false;
+        ally_wards&=~(u64(source)<<(8*i));
+        if(potion_ward(effects(i,p))&source) ++ep.m[M_potion_wards];
+        return true;
     }
     D int armor(int i,const Party &p) const {
         int f=effects(i,p);
-        return min(90,max(0,int(unit_armor[byte(forms,i)])+50*(f&1)+10*int(bool(f&64))-byte(broken,i)));
+        int value=int(unit_armor[byte(forms,i)])+potion_armor(f);
+#ifdef WORLD_MAGIC
+        if(blessed&~conjured&bit(i)) value+=boon.armor;
+#endif
+#ifdef HERO_EQUIPMENT
+        if(!((conjured|ally_imp)&bit(i))) value+=kit.armor(i==p.leader);
+#endif
+        return min(90,max(0,value-byte(broken,i)));
     }
     D int accuracy(int i,const Party &p) const {
         int k=byte(forms,i);
-        return multiplied(unit_accuracy[k],(effects(i,p)&2)?130:100,100);
+        int f=effects(i,p),value=unit_accuracy[k];
+        if(f&P_FORTUNE) value=min(100,__double2int_rn(value*1.1));
+        int mask=bool(f&P_STRIKING)+2*bool(f&P_ACCURACY);
+        if(mask) value=min(100,__double2int_rn(value*elixir_accuracy[mask]));
+#ifdef WORLD_MAGIC
+        if(blessed&~conjured&bit(i)) value=spell_scale(value,boon.accuracy,100);
+#endif
+#ifdef HERO_EQUIPMENT
+        if(!((conjured|ally_imp)&bit(i))) value=kit.accuracy(value);
+#endif
+        return value;
     }
     D int hero_attack(int i,const Party &p) const {
         int k=byte(forms,i),f=effects(i,p);
-        int base=multiplied(unit_damage[k],100+byte(boosts,i)+30*bool(f&4)+15*bool(f&32)-33*bool(weak&bit(i)));
+        int base=unit_damage[k];
+        if(f&P_TITAN) base=__double2int_rn(base*1.1);
+        int mask=bool(f&P_VIGOR)+2*bool(f&P_STRENGTH)+4*bool(f&P_MIGHT);
+        if(mask) base=__double2int_rn(base*elixir_damage[mask]);
+        base=multiplied(base,100+byte(boosts,i)-33*bool(weak&bit(i)));
+#ifdef WORLD_MAGIC
+        if(blessed&~conjured&bit(i)) base=spell_scale(base,boon.power,300);
+#endif
+#ifdef HERO_EQUIPMENT
+        if(!((conjured|ally_imp)&bit(i))) base=kit.damage(base,i==p.leader);
+#ifdef CAN_TOOL_DAMAGE_BUFF
+        if(byte(item_boost,i)) base=multiplied(base,100+byte(item_boost,i));
+#endif
+        return base;
+#else
         return (i==p.leader && claw && !(ally_imp&bit(i)))?min(300,(base*14+5)/10):base;
+#endif
     }
     D int foe_slots(int live) const {
         int mask=0;
@@ -150,21 +289,55 @@ struct Combat {
         return reachable(loc,active);
     }
     D int protected_damage(int i,int power_in) const {
-        return mitigated(power_in,fortification+((imp&bit(i))?0:unit_armor[enemy(i)])-byte(foe_broken,i),enemy_guard&bit(i));
+        int ar=(imp&bit(i))?0:unit_armor[enemy(i)];
+#ifdef WORLD_MAGIC
+        if(!(summoned&bit(i))) ar=max(0,ar+hex.armor);
+#endif
+        return mitigated(power_in,fortification+ar-byte(foe_broken,i),enemy_guard&bit(i));
     }
     D void wound(int i,int damage,Episode &ep) {
         int absorbed=damage-protected_damage(i,damage);
         ep.m[M_armored_damage_blocked]+=absorbed;
-        foes-=u64(min(lane(foes,i),damage-absorbed))<<(10*i);
+        foes.set(i,max(0,lane(foes,i)-(damage-absorbed)));
     }
-    D void credit(int before) {
-        // Summons vanish with their own caster, even in a mixed patrol.
+    D int native_hp(int i) const {
+        int now=foes.get(i);
+        if(now && enemy(i)!=lane(enemy_id[group],i))
+            now=scaled_hp(now,unit_hp[enemy(i)],lane(enemy_health[group],i));
+        return now;
+    }
+    D u64 persistent_hp() const {
+        // A routed defender can be alive on the map even if a summon
+        // has since occupied its old combat slot.
+        u64 h=departed_hp;
+        #pragma unroll 1
+        for(int i=0;i<6;i++) if(lane(enemy_id[group],i) &&
+            !((summoned|enemy_escaped)&bit(i))) h=put(h,i,native_hp(i),10);
+        return h;
+    }
+    D int dismiss(int before) {
         int after=alive_enemies(foes);
         if(summoned && before!=after) {
-            #pragma unroll
-            for(int j=0;j<6;j++) if((summoned&bit(j)) && !(after&bit(byte(owner,j)))) foes=put(foes,j,0,10);
+            #pragma unroll 1
+            for(int j=0;j<6;j++) if((summoned&bit(j)) && !(after&bit(byte(owner,j)))) {
+                foes.set(j,0);
+                after&=~bit(j);
+            }
         }
-        int killed=before & ~alive_enemies(foes) & ~summoned & ~killed_before;
+        routed&=after;
+        return after;
+    }
+    D void depart(int i) {
+        int before=alive_enemies(foes);
+        if(!(summoned&bit(i))) {
+            departed_hp=put(departed_hp,i,native_hp(i),10);
+            enemy_escaped|=bit(i);
+        }
+        foes.set(i,0);
+        dismiss(before); // No kill, no XP, no resurrection.
+    }
+    D void credit(int before) {
+        int killed=before & ~dismiss(before) & ~summoned & ~killed_before;
         if(!killed) return;
         killed_before|=killed;
         int packet=0;
@@ -174,41 +347,43 @@ struct Combat {
         // On escape the personal amount is committed immediately.
         share+=packet/max(1,__popc(active&~conjured));
     }
-    D int priority(const Party &p,int targets_here,int power_in,bool ranged) const {
-        int best=-1,score=-100000;
-        #pragma unroll
-        for(int i=0;i<6;i++) if(targets_here&bit(i)) {
-            int k=byte(forms,i), hp=p.life(i);
-            int ar=armor(i,p);
-            if(defending&bit(i)) ar=min(90,ar+(100-ar)/2);
-            int eff=hp+hp*ar/100;
-            bool kill=eff<=power_in;
-            int value=(unit_role[k] && unit_size[k]==1)?
-                unit_exp[k]*(unit_primary[k]==22?9:(unit_primary[k]==9?8:1)):(kill?eff:-eff);
-            int priority_here=kill?(10000+value):(ranged?value:-eff);
-            if(priority_here>score) {best=i;score=priority_here;}
-        }
-        return best;
-    }
     D int speed(int who,const Party &p) const {
         int k=byte(forms,who);
         int f=effects(who,p);
-        int base=who==p.leader && claw && !(ally_imp&bit(who))?75:int(unit_initiative[k]);
-        return multiplied(base,100+30*bool(f&8)+15*bool(f&16),150);
+        int base=unit_initiative[k];
+#ifndef HERO_EQUIPMENT
+        if(who==p.leader && claw && !(ally_imp&bit(who))) base=75;
+#endif
+        if(f&P_QUICKSILVER) base=__double2int_rn(base*1.1);
+        int mask=bool(f&P_SWIFTNESS)+2*bool(f&P_SPEED)+4*bool(f&P_CELERITY);
+        int speed=mask?min(150,__double2int_rn(base*elixir_initiative[mask])):base;
+#ifdef WORLD_MAGIC
+        if(blessed&~conjured&bit(who)) speed=spell_scale(speed,boon.speed,150);
+#endif
+#ifdef HERO_EQUIPMENT
+        if(!((conjured|ally_imp)&bit(who))) speed=kit.initiative(speed,who==p.leader);
+#endif
+        return speed;
     }
     D int enemy_speed(int i) const {
-        return (imp&bit(i))?(unit_size[enemy(i)]==2?50:30):unit_initiative[enemy(i)];
+        int value=(imp&bit(i))?(unit_size[enemy(i)]==2?50:30):unit_initiative[enemy(i)];
+#ifdef WORLD_MAGIC
+        if(!(summoned&bit(i))) value=spell_scale(value,hex.speed,150);
+#endif
+        return value;
     }
 };
 
 // The high bits give the usual +0..9 initiative. The remaining random bits
 // break ties. Store 12 regular and up to 6 deferred turns separately.
 #ifdef RECORD_MARCH
-D void chronicle(Episode &ep,const Party &p,const Combat &b,int event,int a=0,int detail=0,u64 foes=0) {
+D void chronicle(Episode &ep,const Party &p,const Combat &b,int event,int a=0,int detail=0) {
     if(!ep.trace || ep.written>=32768) return;
-    ep.record(p,event,a,detail,b.foes);
-    u64 *x=ep.trace+24*(ep.written-1);
-    x[11]=b.ids;
+    ep.record(p,event,a,detail,b.foes.lo);
+    u64 *x=ep.trace+TRACE_WORDS*(ep.written-1);
+    x[11]=b.ids.lo;
+    x[27]=b.ids.hi | (u64(b.routed)<<48) | (u64(b.enemy_escaped&~b.summoned)<<56);
+    x[28]=b.foes.hi | (u64(b.feared)<<48);
     x[12]=u32(b.slots) | (u64(b.stone)<<32) | (u64(b.imp)<<40) |
           (u64(b.foe_dot.mask())<<48) | (u64(b.enemy_guard)<<56);
     x[13]=b.forms.lo;
@@ -229,6 +404,33 @@ struct Turns {
     u64 queue=0;
     u32 deferred=0;
     int count=0,regular=0;
+#ifdef CAN_TOOL_SUMMON
+    int current=0;
+    u64 speed0=0,speed1=0;
+    D void insert(int who,int speed,Combat &b) {
+        // The dead or escaped previous occupant must not take another turn.
+        // 15 marks a cancelled entry. At most two items can be used per fight.
+        for(int j=current+1;j<count;j++) if(at(j)==who) {
+            if(j<regular) queue|=15ull<<(4*j);
+            else deferred|=15u<<(4*(j-regular));
+        }
+        if(current>=regular) {
+            b.friendly_extra=who;
+            b.allied_bonus|=bit(who);
+            return;
+        }
+        int j=current+1;
+        while(j<regular) {
+            int other=at(j);
+            if(other<12 && byte(other<6?speed0:speed1,other%6)<speed) break;
+            ++j;
+        }
+        u64 low=(1ull<<(4*j))-1;
+        queue=(queue&low)|((queue&~low)<<4)|(u64(who)<<(4*j));
+        speed0=put(speed0,who,speed,8);
+        ++count;++regular;
+    }
+#endif
     D void push(int who) {queue|=u64(who)<<(4*count++);}
     D int at(int t) const {return t<regular?int((queue>>(4*t))&15):int((deferred>>(4*(t-regular)))&15);}
     D void start(const Combat &b,const Party &p,Random &r) {
@@ -240,6 +442,10 @@ struct Turns {
             key[i]=(u32(speed)<<22)+__umulhi(r.draw(),10u<<22);
             if((i<6 && (b.slow&bit(i))) || (i>=6 && (b.foe_slow&bit(i-6))))
                 key[i]-=(key[i]>>23)<<22;
+#ifdef CAN_TOOL_SUMMON
+            if(i<6) speed0=put(speed0,i,key[i]>>22,8);
+            else speed1=put(speed1,i-6,key[i]>>22,8);
+#endif
         }
         // Select the largest remaining roll. Keep the queue fixed even
         // when an imp reverts or a combatant dies during this round.
@@ -258,17 +464,28 @@ struct Turns {
 };
 
 
+D void remove_conjured(Combat &b,Party &p,int j) {
+    b.conjured&=~bit(j);
+    b.active&=~bit(j);
+    b.forms.set(j,p.id(j));
+    p.hp.set(j,0);
+#ifdef CAN_TOOL_SUMMON
+    if(b.saved_slots&bit(j)) {
+        p.hp.set(j,b.replaced_hp.get(j));
+        b.saved_slots&=~bit(j);
+    }
+#endif
+    b.ally_dot.clean(j);
+    b.paralyzed&=~bit(j);
+    b.fleeing&=~bit(j);
+    b.feared&=~bit(j);
+    b.ally_imp&=~bit(j);
+}
 D void dismiss_conjured(Combat &b,Party &p,int source) {
     if(!b.conjured) return;
     #pragma unroll 1
     for(int j=0;j<6;j++) if((b.conjured&bit(j)) && (source<0 || byte(b.conjurer,j)==source)) {
-        b.conjured&=~bit(j);
-        b.active&=~bit(j);
-        p.hp.set(j,0);
-        b.forms.set(j,0);
-        b.ally_dot.clean(j);
-        b.paralyzed&=~bit(j);
-        b.fleeing&=~bit(j);
+        remove_conjured(b,p,j);
     }
 }
 
@@ -280,53 +497,35 @@ D void hurt(Combat &b,Party &p,Agent &agent,Episode &ep,int i,int loss) {
     if(!h) {
         b.active&=~bit(i);
         b.fleeing&=~bit(i);
+        b.feared&=~bit(i);
         b.defending&=~bit(i);
         b.paralyzed&=~bit(i);
         b.ally_dot.clean(i);
         b.forms.set(i,p.id(i));
         b.ally_imp&=~bit(i);
-        if(b.conjured&bit(i)) {b.conjured&=~bit(i);return;}
+        if(b.conjured&bit(i)) {remove_conjured(b,p,i);return;}
         dismiss_conjured(b,p,i);
+        if(b.is_summon()) return;
         ++ep.m[M_deaths];
         if(learn) agent.reward(-96);
     }
 }
 
-D int worst_ally(u64 health,u64 ids,int alive) {
-    int best=-1,numer=1,denom=1;
-    #pragma unroll
-    for(int j=0;j<6;j++) if(alive&bit(j)) {
-        int h=lane(health,j),cap=unit_hp[lane(ids,j)];
-        if(h*denom<cap*numer) {best=j;numer=h;denom=cap;}
-    }
-    return best;
-}
 D int worst_friend(const Party &p,const Combat &b,int alive) {
     int best=-1,numer=1,denom=1;
     #pragma unroll
     for(int j=0;j<6;j++) if(alive&bit(j)) {
-        int h=p.life(j),cap=unit_hp[b.forms.get(j)];
+        int h=p.life(j),cap=b.capacity(j);
         if(h*denom<cap*numer) {best=j;numer=h;denom=cap;}
     }
     return best;
 }
 
-D int wight_target(const Combat &b,int targets) {
-    int best=-1,score=-1;
-    #pragma unroll
-    for(int j=0;j<6;j++) if(targets&bit(j)) {
-        int k=b.forms.get(j);
-        if(!unit_lower[k]) continue;
-        int v=10000*unit_level[k]+unit_exp[k]+100000*!(b.fleeing&bit(j));
-        if(v>score) {best=j;score=v;}
-    }
-    return best;
-}
 D void transform(Combat &b,Party &p,int i,int next) {
     int k=b.forms.get(i);
     if(!next || !p.life(i)) return;
     b.forms.set(i,next);
-    p.hp.set(i,scaled_hp(p.life(i),unit_hp[k],unit_hp[next]));
+    p.hp.set(i,scaled_hp(p.life(i),b.cap(i,k),b.cap(i,next)));
     b.ally_wards=put(b.ally_wards,i,ward_flags(next),8);
 }
 D void surrender_spell(Combat &b,int source) {
@@ -342,33 +541,84 @@ D void stun(Combat &b,int j,int source) {
     b.par_source=put(b.par_source,j,source,8);
 }
 
+// A unit under fear is still present, targetable, and liable to die until
+// its next non-disabled turn. Fort defenders and ruin guards are pinned.
+D void fear_enemy(Combat &b,int i,int actor,Episode &ep) {
+    if(fear_protected[b.group]) {
+        ep.m[M_fear_stuns]+=!(b.stone&bit(i));
+        petrify(b,i,actor);
+    } else if(!(b.routed&bit(i))) {
+        b.routed|=bit(i);
+        ++ep.m[M_fear_routes];
+    }
+}
+D void fear_party(Combat &b,int i,Episode &ep) {
+    if(b.fleeing&bit(i)) return;
+    b.fleeing|=bit(i);
+    b.feared|=bit(i);
+    ++ep.m[M_fear_party];
+}
+
+#include "march_enemy_ai.cuh"
+#include "march_gear_battle.cuh"
+
 // Two reserved battle items. The same turn cannot also deal damage or wait.
 // Dead permanent allies can be revived with 1 HP. They earn XP from then on.
 template<bool learn>
-D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
+D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int round,Turns &order) {
     if(!p.hands || ep.capped()) return false;
     int injured=0,dead=0,severe=0;
     #pragma unroll
-    for(int i=0;i<6;i++) if(p.id(i)) {
-        if(!p.life(i) && !(b.escaped&bit(i))) dead|=bit(i);
-        else if((b.active&bit(i)) && p.life(i)<unit_hp[b.forms.get(i)]) {
+    for(int i=0;i<6;i++) if(p.id(i) || (b.conjured&bit(i))) {
+        if(!p.life(i) && !((b.escaped|b.conjured)&bit(i))) {
+            int other=i<3?i+3:i-3;
+            if(!(b.active&bit(other)) || (unit_size[p.id(i)]!=2 && unit_size[b.forms.get(other)]!=2))
+                dead|=bit(i);
+        }
+        else if((b.active&bit(i)) && p.life(i)<b.capacity(i)) {
             injured|=bit(i);
-            if(3*p.life(i)<unit_hp[b.forms.get(i)]) severe|=bit(i);
+            if(3*p.life(i)<b.capacity(i)) severe|=bit(i);
         }
     }
     int choices=0;
     #pragma unroll
     for(int j=0;j<2;j++) {
         int item=p.hand(j);
+#ifdef BATTLE_TOOLS
+        if(item>4) {
+            if(!(b.spent_hands&bit(j)) && p.kit.left(item-5) && tool_targets(b,p,item-5,dead,injured)) choices|=bit(j);
+            continue;
+        }
+#endif
         if(item && potion_count(p,item)>0 && (item==4?dead:injured)) choices|=bit(j);
     }
     if(!choices) return false;
     int flags=bool(severe)+2*bool(severe&bit(p.leader))+4*bool(dead)+8*(b.group==MIZRAEL)
               +16*bool(injured&bit(p.leader));
     int s=USE_ID+choices+4*p.hand(0)+20*p.hand(1)+100*flags;
+#ifdef BATTLE_TOOLS
+    if(p.hand(0)>4 || p.hand(1)>4) {
+        int pair=hand_class(p.hand(0))+HAND_CODES*hand_class(p.hand(1));
+        s=TOOL_USE+(choices-1)+3*(pair+HAND_CODES*HAND_CODES*(flags&15));
+        ++ep.m[M_gear_actions];
+    }
+#endif
     int a=choice<learn>(agent,r,ep,s,-1,true);
     if(a==0 || ep.capped()) return false;
     int hand=a-1,item=p.hand(hand),targets=item==4?dead:injured;
+#ifdef BATTLE_TOOLS
+    if(item>4) {
+        int tool=item-5;
+        targets=tool_targets(b,p,tool,dead,injured);
+        if(!tool_party[tool] && (targets&(targets-1))) {
+            ++ep.m[M_gear_actions];
+            int id=choice<learn>(agent,r,ep,TOOL_TARGET+targets+64*tool_class[tool],-2,true);
+            targets=bit(id);
+        }
+        use_tool(b,p,ep,r,hand,tool,targets,round,order);
+        return true;
+    }
+#endif
     int hint=item==4?first(targets):worst_friend(p,b,targets);
 #ifdef PROGRESS_VIEW
     if(item==4) hint=p.leader;
@@ -384,7 +634,7 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
 #endif // PROGRESS_VIEW
     int i=(targets&(targets-1))?choice<learn>(agent,r,ep,SLOT_ID+targets+64*(hint+1+7*(item==4?10:9)),-2,true):first(targets);
     if(!(targets&bit(i)) || !potion_count(p,item)) return false;
-    int delta=item==4?1:min(int(unit_hp[b.forms.get(i)])-p.life(i),50<<(item-1));
+    int delta=item==4?1:min(b.capacity(i)-p.life(i),50<<(item-1));
     if(item==4) {
         b.forms.set(i,p.id(i));
         b.active|=bit(i);
@@ -396,8 +646,8 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
         ep.m[M_combat_saves]+=bool(severe&bit(i));
     }
     p.hp.set(i,p.life(i)+delta);
-    p.hands&=~(15<<(4*hand));
-    p.inv-=flag64(4*(item-1));
+    p.unhand(hand);
+    p.consume(item-1);
     ++ep.m[M_potion_50+item-1];
     ++ep.m[M_combat_50+item-1];
     ep.m[M_combat_user]=1;
@@ -406,18 +656,34 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
 }
 
 D int summon(Combat &b,Random &r,Episode &ep,int source) {
-    int live=alive_enemies(b.foes),occupied=b.foe_slots(live),k=b.enemy(source);
-    #pragma unroll
-    for(int i=0;i<6;i++) if((live&bit(i)) && unit_size[b.enemy(i)]==2) occupied|=bit(b.slot(i)+3);
-    int made=0;
+    // The summon pools are indexed by base type, even for a copied veteran.
+    int live=alive_enemies(b.foes),occupied=enemy_occupied(b,live),k=unit_base[b.enemy(source)];
+    int made=0,free=63&~occupied;
+    if(unit_reach[k]!=1 && free) {
+        // The single summon picks a random free front cell first.
+        if(free&7) free&=7;
+        int n=r.range(__popc(free));
+        while(n-->0) free&=free-1;
+        free&=-free;
+    }
     #pragma unroll 1
     for(int s=0;s<6;s++) {
-        if(occupied&bit(s)) continue;
+        if(!(free&bit(s)) || (occupied&bit(s))) continue;
         bool large=s<3 && !(occupied&bit(s+3)) && conjure_count2[k];
         int n=large?conjure_count2[k]:conjure_count1[k];
         if(!n) continue;
         int unit=lane(large?conjure2[k]:conjure1[k],r.range(n));
-        int i=first(63&~live),key=bit(i);
+        // Keep the compact index attached to its formation cell if a
+        // dead or routed unit is replaced. Do not lose other corpses.
+        int i=-1;
+        #pragma unroll 1
+        for(int z=63&~live;z;z&=z-1) {
+            int j=first(z);
+            if(b.enemy(j) && b.slot(j)==s) {i=j;break;}
+            if(i<0 || !b.enemy(j)) i=j;
+        }
+        if(i<0) break;
+        int key=bit(i);
         occupied|=bit(s);
         if(large) occupied|=bit(s+3);
         live|=key;
@@ -426,6 +692,16 @@ D int summon(Combat &b,Random &r,Episode &ep,int source) {
         b.slots=int(put(b.slots,i,s,4));
         b.fresh|=key;
         b.summoned|=key;
+        b.routed&=~key;
+        b.foe_slow&=~key;
+        b.acted&=~key;
+        b.add_turns&=~key;
+#ifdef GEAR_TRANSFORM
+        b.original_ids.set(i,0);
+#endif
+#ifdef CAN_TOOL_PARALYSIS
+        b.long_paralysis&=~key;
+#endif
         b.owner=put(b.owner,i,source,8);
         b.foe_dot.clean(i);
         b.stone&=~key;
@@ -443,55 +719,51 @@ D int summon(Combat &b,Random &r,Episode &ep,int source) {
     return made;
 }
 
-D int support(int who,Combat &b,Episode &ep) {
+D int support(int who,Combat &b,Random &r) {
     int k=b.enemy(who),cl=unit_primary[k],num=unit_number[k],live=alive_enemies(b.foes);
-    int best=-1,priority=-1;
-    if(cl==8 || cl==19) {
-        #pragma unroll
-        for(int i=0;i<6;i++) if((live&bit(i)) && i!=who && unit_damage[b.enemy(i)]
-                             && unit_role[b.enemy(i)]!=3 && !(b.imp&bit(i))) {
-            if(cl==19 && (!(b.acted&bit(i)) || b.add_turns&bit(i))) continue;
-            if(cl==8 && byte(b.buff,i)) continue;
-            int value=unit_exp[b.enemy(i)];
-            if(value>priority) {best=i;priority=value;}
-        }
-        if(best>=0) {
-            if(cl==8) b.buff=put(b.buff,best,num==33?25:num==34?50:num==35?75:100,8);
-            else {b.extra=best;b.add_turns|=bit(best);}
-            return best;
-        }
-    }
-    if(cl==6 || cl==24) best=worst_ally(b.foes,b.ids,live);
-    if(unit_second[k]==14) {
-        // Only permanent dead fighters. Restoring one does not issue XP twice.
-        #pragma unroll
-        for(int i=0;i<6;i++) if(b.enemy(i) && !(live&bit(i)) && !(b.summoned&bit(i))
-                              && unit_exp[b.enemy(i)]>priority) {
-            best=i;priority=unit_exp[b.enemy(i)];
-        }
-        if(priority>=0) {
-            b.foes=put(b.foes,best,max(1,int(unit_hp[b.enemy(best)])/2),10);
-            b.fresh|=bit(best);
-            return best;
-        }
-    }
-    int cleanse=unit_second[k]==16?(b.foe_dot.mask()|b.stone|b.imp)&live:0;
-    if(best<0 && cleanse) best=first(cleanse);
-    int protection=cl==24?(num==8034?S_FIRE:num==8035?S_AIR:S_FIRE|S_AIR|S_WATER|S_EARTH):0;
-    if(protection && best<0) {
-        #pragma unroll
-        for(int i=0;i<6;i++) if((live&bit(i)) && (byte(b.foe_wards,i)&protection)!=protection) best=i;
-    }
+    int best=enemy_support_target(b,who,live,r);
     if(best<0) return -1;
+    if(cl==19) {
+        b.extra=best;b.add_turns|=bit(best);
+        return best;
+    }
+    if(unit_second[k]==14 && !(live&bit(best))) {
+        b.foes.set(best,max(1,int(unit_hp[b.enemy(best)])/2));
+        b.fresh|=bit(best);
+        b.foe_revived|=bit(best);
+        b.foe_dot.clean(best);
+        b.stone&=~bit(best);
+        b.imp&=~bit(best);
+#ifdef CAN_TOOL_PARALYSIS
+        b.long_paralysis&=~bit(best);
+#endif
+        return best;
+    }
+    if(cl==8 && best!=who && (enemy_form(b,best)&AI_HITS))
+        b.buff=put(b.buff,best,num==33?25:num==34?50:num==35?75:100,8);
+    int cleanse=unit_second[k]==16?live:0;
+    int protection=cl==24?(num==8034?S_FIRE:num==8035?S_AIR:S_FIRE|S_AIR|S_WATER|S_EARTH):0;
     #pragma unroll
     for(int i=0;i<6;i++) if((live&bit(i)) && (unit_reach[k]==1 || best==i)) {
         if(cl==6 || cl==24)
-            b.foes=put(b.foes,i,min(int(unit_hp[b.enemy(i)]),lane(b.foes,i)+unit_damage[k]),10);
+            b.foes=put(b.foes,i,min(int(unit_hp[b.enemy(i)]),lane(b.foes,i)+
+#ifdef WORLD_MAGIC
+                       spell_scale(unit_damage[k],b.hex.power,300)
+#else
+                       unit_damage[k]
+#endif
+                       ),10);
         if(protection) b.foe_wards|=u64(protection)<<(8*i);
         if(cleanse&bit(i)) {
             b.foe_dot.clean(i);
             b.stone&=~bit(i);
             b.imp&=~bit(i);
+#ifdef GEAR_TRANSFORM
+            b.restore_enemy(i);
+#endif
+#ifdef CAN_TOOL_PARALYSIS
+            b.long_paralysis&=~bit(i);
+#endif
         }
     }
     return best;
@@ -515,6 +787,21 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
         LOG(28,i,dots);
         if(!lane(b.foes,i)) return;
     }
+#ifdef GEAR_TRANSFORM
+    if(lane(b.original_ids,i) && r.range(100)<11+10*(round-byte(b.altered_at,i))) {
+        b.restore_enemy(i);
+        k=b.enemy(i);
+    }
+#endif
+#ifdef CAN_TOOL_PARALYSIS
+    if(b.long_paralysis&key) {
+        if(r.range(100)<11+10*(round-byte(b.paralyzed_at,i))) b.long_paralysis&=~key;
+        // A routed fighter cannot flee on the activation spent recovering.
+        if((b.long_paralysis|b.routed)&key) {
+            ep.m[M_guardian_skips]+=b.group==MIZRAEL;LOG(25,i,6);return;
+        }
+    }
+#endif
     if(b.stone&key) {
 #ifdef STRATEGY_VIEW
         b.denied_turn=true;
@@ -523,59 +810,58 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
         b.stone&=~key;LOG(25,i,byte(b.stone_source,i));return;
     }
     if((b.imp&key) && r.range(100)<11+10*(round-byte(b.changed_at,i))) b.imp&=~key;
+    if(b.routed&key) {
+        b.depart(i);
+        ++ep.m[M_fear_escapes];
+        LOG(50,i,0);
+        return;
+    }
     ++ep.enemy_actions;
     bool natural=!(b.imp&key);
     int cl=natural?unit_primary[k]:1;
     if(cl==17) {
         int count=summon(b,r,ep,i);
-        if(!count) b.enemy_guard|=key;
+        if(!count) {b.enemy_guard|=key;++ep.m[M_ai_guards];}
         LOG(20,i,count);
         return;
     }
     if(cl==20) {
-        // Copy a living single-cell hitter. Preserve the unit's health fraction.
-        int best=0;
-        #pragma unroll
-        for(int j=0;j<6;j++) if((b.active&bit(j)) && unit_size[b.forms.get(j)]==1) {
-            int z=unit_base[b.forms.get(j)];
-            if(unit_primary[z]==1 && unit_damage[z]>unit_damage[best]) best=z;
-        }
-        if(best) {
-            b.foes=put(b.foes,i,scaled_hp(lane(b.foes,i),unit_hp[k],unit_hp[best]),10);
-            b.ids=put(b.ids,i,best,10);
-            b.foe_wards=put(b.foe_wards,i,unit_ward[best],8);
-        } else b.enemy_guard|=key;
-        LOG(33,i,best);
+        if(!enemy_copy(b,p,i,r,ep)) {b.enemy_guard|=key;++ep.m[M_ai_guards];LOG(27,i,0);}
         return;
     }
     if(natural && unit_role[k]==3) {
-        int j=support(i,b,ep);
-        if(j<0) b.enemy_guard|=key;
+        int j=support(i,b,r);
+        if(j<0) {b.enemy_guard|=key;++ep.m[M_ai_guards];}
         LOG(21,i,j);
         return;
     }
     int repeats=1+(natural && unit_twice[k]);
     #pragma unroll 1
     for(int rep=0;rep<repeats && b.active;rep++) {
-        int targets=b.targets(i);
-        if(!targets) {b.enemy_guard|=key;LOG(27,i,0);return;}
         int power_in=b.strength(i);
+        int targets=enemy_attack_targets(b,p,i,power_in,r);
+        if(!targets) {b.enemy_guard|=key;++ep.m[M_ai_guards];LOG(27,i,0);return;}
+        ++ep.m[M_ai_attacks];
         int accuracy=natural?unit_accuracy[k]:(unit_size[k]==2?70:80);
+#ifdef WORLD_MAGIC
+        if(!(b.summoned&key)) accuracy=spell_scale(accuracy,b.hex.accuracy,100);
+#endif
         int primary=natural?unit_source[k]:S_WEAPON;
-        int target=-1,loss=0;
-        if(b.role(i)!=2) {
-            if(natural && unit_second[k]==18) target=wight_target(b,targets);
-            if(target<0) target=b.priority(p,targets,power_in,b.role(i)==1);
-            targets=bit(target);
-        }
+        int target=b.role(i)==2?-1:first(targets),loss=0;
         #pragma unroll 1
         while(targets) {
             int j=first(targets),v=b.forms.get(j),mask=bit(j);
             targets&=targets-1;
             if((cl==3 || cl==9) && round>=40) continue;
-            if(!connects(r,accuracy) || resisted(b.ally_wards,j,v,primary)) continue;
+            if(cl==7 && (b.fleeing&mask)) continue;
+            if(!connects(r,accuracy)) continue;
+#ifdef GEAR_WARDS
+            if(j==p.leader && (gear_ward[b.kit.book]&primary&byte(b.ally_wards,j))
+               && !(unit_immune[v]&primary)) ++ep.m[M_gear_ward];
+#endif
+            if(b.block(j,v,primary,p,ep)) continue;
             if(cl==3 || cl==9) {stun(b,j,i);continue;}
-            if(cl==7) {b.fleeing|=mask;continue;}
+            if(cl==7) {fear_party(b,j,ep);continue;}
             if(cl==22) {
                 if(!(b.ally_imp&mask)) {
                     b.ally_imp|=mask;
@@ -591,7 +877,7 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
             int amount=mitigated(hit,b.armor(j,p),b.defending&mask);
             if(learn && b.group==MIZRAEL && ep.m[M_mizrael_fights]==1 && round==0 &&
                (b.effects(j,p)&1) && amount<p.life(j)) {
-                int no_dose=int(unit_armor[v])+10*int(bool(b.effects(j,p)&64))-byte(b.broken,j);
+                int no_dose=int(unit_armor[v])+potion_armor(b.effects(j,p)&~P_INVULNERABILITY)-byte(b.broken,j);
                 if(mitigated(hit,no_dose,b.defending&mask)>=p.life(j)) ++ep.saved_by_dose;
             }
 #else // SURVIVAL_VIEW
@@ -604,11 +890,12 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
             }
             hurt<learn>(b,p,agent,ep,j,amount);
             int second=natural?unit_second[k]:0;
+            if(second==7 && (b.fleeing&mask)) continue;
             if(!p.life(j) || !second || !amount || !connects(r,unit_chance[k])) continue;
             if((second==3 || second==9) && round>=40) continue;
-            if((second==12 && unit_antitoxin[v]) || resisted(b.ally_wards,j,v,unit_source2[k])) continue;
+            if((second==12 && unit_antitoxin[v]) || b.block(j,v,unit_source2[k],p,ep)) continue;
             if(second==3 || second==9) stun(b,j,i);
-            else if(second==7) b.fleeing|=mask;
+            else if(second==7) fear_party(b,j,ep);
             else if(second==10) b.weak|=mask;
             else if(second==11) b.slow|=mask;
             else if(second==18 && unit_lower[v]) {transform(b,p,j,unit_lower[v]);++ep.m[M_degraded];}
@@ -658,7 +945,7 @@ D bool copy_form(int who,Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) 
         } else k=byte(b.forms,a);
         transform(b,p,who,k);
     }
-    LOG(13,who,a,b.foes);
+    LOG(13,who,a);
     return true;
 }
 
@@ -679,7 +966,7 @@ D int aid_targets(int who,const Combat &b,const Party &p) {
             bool hitter=i!=who && unit_damage[v] && unit_role[v]!=3;
             if(cl==8 && ((hitter && !byte(b.boosts,i)) || cleanse)) mask|=f;
             if(cl==19 && hitter && (b.allied_acted&f) && !(b.allied_bonus&f)) mask|=f;
-        } else if(p.life(i)<unit_hp[v] || cleanse || cl==24) mask|=f;
+        } else if(p.life(i)<b.capacity(i) || cleanse || cl==24) mask|=f;
     }
     return mask;
 }
@@ -693,7 +980,7 @@ D int aid_hint(int who,const Combat &b,const Party &p,int targets) {
         int v=b.forms.get(j);
         int value=cl==8 || cl==19 ?
             unit_damage[v]*(1+int(unit_twice[v]))+50*(j==p.leader && b.claw) :
-            1000-1000*p.life(j)/max(1,int(unit_hp[v]));
+            1000-1000*p.life(j)/max(1,b.capacity(j));
         if(value>score) {score=value;best=j;}
     }
     return best+1;
@@ -720,7 +1007,7 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
     }
     if(unit_second[k]==14 && !p.life(a)) {
         b.forms.set(a,p.id(a));
-        p.hp.set(a,max(1,int(unit_hp[p.id(a)])/2));
+        p.hp.set(a,max(1,b.capacity(a)/2));
         b.active|=bit(a);b.raised|=bit(a);b.revived_once|=bit(a);
         b.revived_at.set(a,b.share);
         ++ep.m[M_patriarch_revives];
@@ -736,9 +1023,12 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
                 ++ep.m[M_allied_damage_boosts];
             }
         } else {
-            int restored=min(int(unit_hp[v])-p.life(i),amount);
+            int restored=min(b.capacity(i)-p.life(i),amount);
             p.hp.set(i,p.life(i)+restored);
             ep.m[M_healed_by_units]+=restored;
+#ifdef SUSTAIN_VIEW
+            if(b.group==MIZRAEL) ep.m[M_guardian_restored]+=restored;
+#endif // SUSTAIN_VIEW
         }
         if(unit_second[k]==16) {
             b.ally_dot.clean(i);b.paralyzed&=~bit(i);
@@ -754,14 +1044,33 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
 D int tactical_id(int who,const Combat &b,const Party &p,int targets,bool area,bool delayed) {
     int k=byte(b.forms,who), damage=b.hero_attack(who,p);
     int h=p.life(who);
-    int flags=delayed | ((2*h<=unit_hp[k])<<1) | ((who==p.leader)<<2) | (area<<3);
+#ifdef SUSTAIN_VIEW
+    // Same attacks, support targets, defend, wait and retreat as the field
+    // policy. In the guardian fight, distinguish healing from dealing damage.
+#ifdef ATTRITION_XP_VIEW
+    // distinguish a source of periodic damage and an active status.
+    // The target and wait masks are identical to the field battle rules.
+    if(b.group==MIZRAEL)
+        return GUARD_TURN_ID+targets+64*int(delayed)+128*bool(b.foe_dot.mask())+
+               256*int(persistent_damage(k));
+#else // ATTRITION_XP_VIEW
+    if(b.group==MIZRAEL)
+        return GUARD_TURN_ID+targets+64*int(delayed)+128*(2*h<=b.capacity(who))+
+               256*int(unit_role[k]==3 || unit_primary[k]==17);
+#endif // ATTRITION_XP_VIEW
+#endif // SUSTAIN_VIEW
+    int flags=delayed | ((2*h<=b.capacity(who))<<1) | ((who==p.leader)<<2) | (area<<3);
     if(unit_role[k]==3 || unit_primary[k]==17)
         return NAV+448*flags+64*aid_hint(who,b,p,targets)+targets;
     int hint=0,best=-100000;
     #pragma unroll
     for(int j=0;j<6;j++) if(targets&bit(j)) {
         int e=b.enemy(j);
+#ifdef BEAST_MAP
+        bool immune=immune_to(e,k) && !(b.imp&bit(j));
+#else // BEAST_MAP
         bool immune=(immune_to(e,k) && !(b.imp&bit(j))) || (e==U_MIZRAEL && unit_primary[k]==22);
+#endif // BEAST_MAP
         if(immune) flags|=16;
 #ifdef PROGRESS_VIEW
         // The lowest remaining HP and the presence of immunities are
@@ -783,27 +1092,48 @@ D void attack(int who,int a,int round,Combat &b,Party &p,Random &r,Episode &ep) 
     if(unit_role[k]==3 || cl==17) {aid(who,a,b,p,ep);return;}
     int live=alive_enemies(b.foes),accuracy=b.accuracy(who,p),loss=0;
     int selected=unit_role[k]==2?live:bit(a);
+#ifdef GEAR_PROCS
+    int primary=selected,connected=0;
+#endif
+#ifdef GEAR_DRAIN
+    int recovered=0;
+#endif
     #pragma unroll 1
     while(selected) {
         int i=first(selected),e=b.enemy(i),key=bit(i);
         selected&=selected-1;
+#ifdef BEAST_MAP
+        // The Beast has its own Mind immunity, no capital guardian rules.
+#else // BEAST_MAP
         if(e==U_MIZRAEL && cl==22) continue;
+#endif // BEAST_MAP
         if((cl==3 || cl==9) && round>=40) continue;
-        if(!connects(r,accuracy) || (!(b.imp&key) && resisted(b.foe_wards,i,e,unit_source[k]))) continue;
-        if(cl==3 || cl==9 || cl==7) {petrify(b,i,who);continue;}
+        if(cl==7 && (b.routed&key)) continue;
+        if(!connects(r,accuracy)) continue;
+#ifdef GEAR_PROCS
+        connected|=key;
+#endif
+        if(!(b.imp&key) && resisted(b.foe_wards,i,e,unit_source[k])) continue;
+        if(cl==3 || cl==9) {petrify(b,i,who);continue;}
+        if(cl==7) {fear_enemy(b,i,who,ep);continue;}
         if(cl==22) {b.imp|=key;b.changed_at=put(b.changed_at,i,round,8);continue;}
         int before=lane(b.foes,i);
         b.wound(i,damage+r.range(6),ep);
         int dealt=before-lane(b.foes,i);
         loss+=dealt;
+#ifdef GEAR_DRAIN
+        recovered+=dealt/4;
+#endif
         if(who==p.leader && b.claw) ++ep.m[M_artifact_hits];
         if(unit_size[e]==2) ++ep.m[M_big_hits];
         int second=unit_second[k];
+        if(second==7 && (b.routed&key)) continue;
         if(!second || !dealt || !lane(b.foes,i) || (second!=25 && !connects(r,unit_chance[k]))) continue;
         if(!(b.imp&key) && ((second==12 && unit_antitoxin[e]) || resisted(b.foe_wards,i,e,unit_source2[k]))) continue;
         if(second==12 || second==13 || second==23)
             b.foe_dot.set(second==12?0:second==13?1:2,i,round,unit_secondary[k]);
         if((second==3 || second==9) && round<40) petrify(b,i,who);
+        if(second==7) fear_enemy(b,i,who,ep);
         if(second==10) b.foe_weak|=key;
         if(second==11) b.foe_slow|=key;
         if(second==25 && !unit_shatterproof[e])
@@ -815,9 +1145,21 @@ D void attack(int who,int a,int round,Combat &b,Party &p,Random &r,Episode &ep) 
             b.foe_wards=put(b.foe_wards,i,ward_flags(v),8);
         }
     }
+#ifdef GEAR_DRAIN
+    if(who==p.leader && !(b.ally_imp&bit(who)) && recovered && b.kit.special(LIFE_DRAIN)) {
+        int add=min(b.capacity(who)-p.life(who),recovered);
+        p.hp.set(who,p.life(who)+add);
+        ep.m[M_gear_drained]+=add;
+        ep.m[M_gear_healing]+=add;
+    }
+#endif
+#ifdef GEAR_PROCS
+    if(who==p.leader && !(b.ally_imp&bit(who)) && connected && b.kit.artifacts())
+        artifact_strikes(b,p,r,ep,round,connected,primary,k);
+#endif
     ep.m[M_damage_done]+=loss;
     if(cl==2 || cl==15) {
-        int healed=min(int(unit_hp[k])-p.life(who),loss/2);
+        int healed=min(b.capacity(who)-p.life(who),loss/2);
         p.hp.set(who,p.life(who)+healed);
         ep.m[M_healed_by_units]+=healed;
         int others=b.active&~bit(who);
@@ -825,7 +1167,7 @@ D void attack(int who,int a,int round,Combat &b,Party &p,Random &r,Episode &ep) 
             int per=(loss/2-healed)/__popc(others);
             #pragma unroll 1
             for(int j=0;j<6;j++) if(others&bit(j)) {
-                int add=min(int(unit_hp[b.forms.get(j)])-p.life(j),per);
+                int add=min(b.capacity(j)-p.life(j),per);
                 p.hp.set(j,p.life(j)+add);
                 ep.m[M_healed_by_units]+=add;
             }
@@ -841,14 +1183,19 @@ D void attack(int who,int a,int round,Combat &b,Party &p,Random &r,Episode &ep) 
 
 D void leave(Combat &b,Party &p,int who,Episode &ep) {
     b.active&=~bit(who);
+    if(b.feared&bit(who)) {
+        ++ep.m[M_fear_party_exits];
+        b.feared&=~bit(who);
+    }
+    b.fleeing&=~bit(who);
     if(b.conjured&bit(who)) {
-        b.conjured&=~bit(who);
-        b.forms.set(who,0);p.hp.set(who,0);
+        remove_conjured(b,p,who);
         return;
     }
     dismiss_conjured(b,p,who);
     b.escaped|=bit(who);
-    grant_xp(p,ep,who,b.share-b.revived_at.get(who),true);
+    if(b.is_summon()) {LOG(14,who);return;}
+    grant_xp(p,ep,who,b.share-b.revived_at.get(who),true,b.tome_xp(),b.master_xp);
     ++ep.m[M_escaped];
     LOG(14,who);
 }
@@ -881,7 +1228,7 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
     }
     int k=b.forms.get(who);
     if(who==p.leader && !(b.ally_imp&self) && p.alive() && p.hands) {
-        if(battle_item<learn>(b,p,agent,r,ep) || ep.capped()) return;
+        if(battle_item<learn>(b,p,agent,r,ep,round,order) || ep.capped()) return;
     }
     if(unit_primary[k]==20 && copy_form<learn>(who,b,p,agent,r,ep)) return;
     if(unit_number[k]==164) {
@@ -898,9 +1245,25 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
         if(!targets && unit_role[k]==0) ++ep.m[M_sword_blocked];
         int s=tactical_id(who,b,p,targets,unit_role[k]==2,delayed||repeat||bool(b.allied_bonus&self));
         int a=choice<learn>(agent,r,ep,s,-2,true);
+#ifdef ATTRITION_XP_VIEW
+        if(b.group==MIZRAEL && persistent_damage(k)) {
+            ep.m[M_dot_attacks]+=a<6;
+            ep.m[M_dot_guards]+=a==6;
+            ep.m[M_dot_active_guards]+=a==6 && b.foe_dot.mask();
+        }
+#endif // ATTRITION_XP_VIEW
         if(a==6) {b.defending|=self;++ep.guards;}
         else if(a==7) {order.wait(who);++ep.m[M_waits];}
-        else if(a==8) {b.fleeing|=self;++ep.m[M_retreat_orders];}
+        else if(a==8) {
+            ++ep.m[M_retreat_orders];
+#ifdef GEAR_ESCAPE
+            if(who==p.leader && b.kit.special(FLEE_NOW)) {
+                ++ep.m[M_gear_fast_retreat];
+                leave(b,p,who,ep);
+            } else
+#endif
+            b.fleeing|=self;
+        }
         else {
             attack(who,a,round,b,p,r,ep);
             b.allied_acted|=self;
@@ -918,13 +1281,17 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
     ++ep.m[M_battle_count];
     if(g==DRAGONS) ++ep.m[M_dragon_encounters];
     if(g>=DRAGONS && g<MASTER && __popc(b.active)>=4 && p.level()>=4) ++ep.m[M_boss_ready];
-    LOG(9,g,0,b.foes);
+    LOG(9,g,0);
     #pragma unroll 1
     for(int i=0;i<6 && !ep.capped();i++) if((b.active&bit(i)) && unit_base[p.id(i)]==16)
         copy_form<learn>(i,b,p,agent,r,ep);
     #pragma unroll 1
+    for(int z=enemy_copiers[g]&alive_enemies(b.foes);z;z&=z-1)
+        enemy_copy(b,p,first(z),r,ep);
+    #pragma unroll 1
     for(int round=0;round<77 && b.active && b.foes && !ep.capped();round++) {
         if(round==75) {
+            if(b.is_summon()) return 0;
             if(learn) agent.reward(-256);
             ++ep.m[M_forced];
         }
@@ -934,10 +1301,14 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
         order.start(b,p,r);
         b.slow=b.foe_slow=0;
         ++ep.init_rounds;
-        LOG(10,round,0,b.foes);
+        LOG(10,round,0);
         #pragma unroll 1
         for(int t=0;t<order.count && b.active && b.foes && !ep.capped();t++) {
             int who=order.at(t);
+#ifdef CAN_TOOL_SUMMON
+            order.current=t;
+            if(who>=12) continue;
+#endif
             if(who<6) {
                 bool bonus=false;
                 #pragma unroll 1
@@ -958,19 +1329,42 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
             }
         }
     }
+    if(b.is_summon()) return !b.foes?1:(!p.hp.any()?-1:0);
     dismiss_conjured(b,p,-1);
     // Copy and Wight transformations expire before any promoted form is applied.
     #pragma unroll
     for(int i=0;i<6;i++) if(p.id(i)!=byte(b.forms,i))
-        p.hp=put(p.hp,i,scaled_hp(p.life(i),unit_hp[byte(b.forms,i)],unit_hp[p.id(i)]),10);
+        p.hp=put(p.hp,i,scaled_hp(p.life(i),b.capacity(i),b.cap(i,p.id(i))),10);
     if(!b.foes) {
 #ifdef STRATEGY_VIEW
         // A single bonus for a victory in which an enemy missed a turn.
         // Repeated stalls, retreats and losses cannot collect it.
         if(learn && b.denied_turn && g!=MIZRAEL) agent.reward(112);
 #endif // STRATEGY_VIEW
+#ifdef ATTRITION_XP_VIEW
+        // A single share earned by a living student. Exclude excess XP lost
+        // on promotion and XP that cannot be used without a building.
+        if(!ep.m[M_mizrael_episodes]) {
+            int best=0;
+            for(int i=0;i<6;i++) if((b.active&bit(i)) && large_student(p.id(i))) {
+                int k=p.id(i),earned=max(1,b.share-b.revived_at.get(i));
+                int room=unit_threshold[k]-p.exp(i)-int(!promotion(p,k));
+                best=max(best,min(earned,room));
+            }
+            ep.m[M_personal_xp]+=best;
+#ifdef FOCUSED_XP_VIEW
+            // Before victory() increments the field total. Count every
+            // recruit, including casualties, so losing a unit gains nothing.
+            if(ep.victories<40) {
+                int members=1+ep.m[M_hires];
+                if(best>0 && members>1) ep.m[M_company_credit]+=400/(members*members);
+                ep.m[M_armor_reserve]+=min(3,potion_count(p,5));
+            }
+#endif // FOCUSED_XP_VIEW
+        }
+#endif // ATTRITION_XP_VIEW
         #pragma unroll
-        for(int i=0;i<6;i++) if(b.active&bit(i)) grant_xp(p,ep,i,b.share-b.revived_at.get(i),false);
+        for(int i=0;i<6;i++) if(b.active&bit(i)) grant_xp(p,ep,i,b.share-b.revived_at.get(i),false,b.tome_xp(),b.master_xp);
         return 1;
     }
     if(!p.hp.any()) return -1;
@@ -980,20 +1374,72 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
 }
 
 template<bool learn>
-D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep) {
-    Combat b(g,p);
-    if(g==RUIN_FIRST) b.foes=ep.ruin_hp0;
-    if(g==RUIN_FIRST+1) b.foes=ep.ruin_hp1;
-    int rounds=ep.init_rounds;
-    int result=fight<learn>(b,p,agent,r,ep);
-    if(!p.alive()) p.hands=0;
-    if(result==0 && g>=RUIN_FIRST && g<MIZRAEL) {
-        if(g==RUIN_FIRST) ep.ruin_hp0=b.foes;
-        else ep.ruin_hp1=b.foes;
+D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit=0) {
+#ifdef WORLD_MAGIC
+    Party saved;
+    if(summoned_unit) {
+        saved=p;
+        p=Party{};
+        p.units=p.hp=Six{};
+        p.inv=p.more=p.hands=p.carried=0;
+        int slot=unit_size[summoned_unit]==2 || unit_source[summoned_unit]==S_WEAPON?0:3;
+        p.place(slot,summoned_unit,unit_hp[summoned_unit]);
+        p.leader=slot;
+        EVENT(39,g,summoned_unit);
     }
+    Combat b(g,p,enemy_id[g],enemy_slot[g],ep.health(g));
+    b.prepare_map(p,ep,summoned_unit!=0);
+    Six original=p.units;
+#else
+    Combat b(g,p);
+    if(g==RUIN_FIRST) b.foes=unpack_six(ep.ruin_hp0);
+    if(g==RUIN_FIRST+1) b.foes=unpack_six(ep.ruin_hp1);
+#endif
+    int rounds=ep.init_rounds;
+#ifdef HERO_EQUIPMENT
+    if(!summoned_unit && p.alive() && (p.kit.data&0xffffffffffull)) ep.m[M_gear_begin]=1;
+#endif
+    int result=fight<learn>(b,p,agent,r,ep);
+#ifdef WORLD_MAGIC
+    if(result!=1) {
+        ep.set_health(g,b.persistent_hp());
+    }
+    if(summoned_unit) {
+        p=saved;
+        ++ep.m[result>0?M_summon_wins:result<0?M_summon_losses:M_summon_retreats];
+        EVENT(40,g,result,b.foes.lo);
+        return result;
+    }
+    if(BOOK_HEALTH && b.boon.health) {
+        #pragma unroll
+        for(int i=0;i<6;i++) if((b.blessed&bit(i)) && p.life(i) && p.id(i)==original.get(i)) {
+            int hp=max(0,p.life(i)-b.boon.health);
+            p.hp.set(i,hp);
+            ep.m[M_deaths]+=hp==0;
+        }
+        if(!p.hp.any() && result==0) result=-1;
+    }
+#endif
+    if(!p.alive()) p.hands=0;
+#ifndef WORLD_MAGIC
+    if(result==0 && g>=RUIN_FIRST && g<MIZRAEL) {
+        if(g==RUIN_FIRST) ep.ruin_hp0=b.persistent_hp();
+        else ep.ruin_hp1=b.persistent_hp();
+    }
+#endif
     if(g==MIZRAEL) {
         int damage=unit_hp[U_MIZRAEL]-lane(b.foes,0);
         ep.m[M_mizrael_rounds]+=ep.init_rounds-rounds;
+#ifdef ATTRITION_XP_VIEW
+        int span=ep.init_rounds-rounds;
+        ep.m[M_max_guardian_hit_rounds]=max(ep.m[M_max_guardian_hit_rounds],(damage<<8)+span);
+        ep.m[M_max_guardian_rounds]=max(ep.m[M_max_guardian_rounds],span);
+#endif // ATTRITION_XP_VIEW
+#ifdef HEALER_GROWTH_VIEW
+        int span=ep.init_rounds-rounds;
+        ep.m[M_max_guardian_hit_rounds]=max(ep.m[M_max_guardian_hit_rounds],(damage<<8)+span);
+        ep.m[M_max_guardian_rounds]=max(ep.m[M_max_guardian_rounds],span);
+#endif // HEALER_GROWTH_VIEW
         ep.m[M_mizrael_retreats]+=result==0;
         if(ep.m[M_mizrael_fights]==1) ep.m[M_mizrael_first_damage]=damage;
         ep.m[M_mizrael_peak_damage]=max(ep.m[M_mizrael_peak_damage],damage);

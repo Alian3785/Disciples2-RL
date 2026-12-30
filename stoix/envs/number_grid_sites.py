@@ -8,13 +8,13 @@ from stoix.envs.number_grid_fog import revealed_at
 from stoix.envs.number_grid_limits import add_resource
 
 from stoix.envs.number_grid_battle_items import MAGIC_BY_KEY
+from stoix.envs.number_grid_item_catalog import SELL_PERCENT
 from stoix.envs.number_grid_items import (
     ARTIFACT, BANNER, BOOK, BOOTS, ITEM_BY_KEY, SCROLL, STAFF, USABLE, VALUABLE, item_counts, remove_items,
 )
 from stoix.envs.number_grid_spells import book_bits, book_shape, knows, shop_spell_ids, spell_book
 
 BOUGHT, TRAINED, SPELL_BOUGHT = 38, 40, 51
-SELL_PERCENT = 20  # Installed Globals/GVars.DBF: SELL_RATIO.
 # [row, column], relative to the upper-left of the 3x3 object.
 APPROACH_OFFSETS = ((1, 3), (2, 3), (3, 1), (3, 2), (3, 3))
 TRAINING_PRICES = json.loads((Path(__file__).parent/'data/training_prices.json').read_text())

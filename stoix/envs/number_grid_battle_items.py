@@ -9,140 +9,18 @@ from stoix.envs.number_grid_combat import ATTACK_TYPES, HP, DAMAGE, ARMOR, INITI
 from stoix.envs.number_grid_effects import source_protection, vampiric_heal, disable_attack_allowed
 from stoix.envs.number_grid_updates import set_rows
 
-SLOTS, TALISMAN_USES, TARGETS = 2, 5, 6
+from stoix.envs.number_grid_item_catalog import (
+    TALISMAN_USES, HEAL, REVIVE, SUMMON, STRIKE, DRAIN, DOT, BUFF, EXTRA_TURN, PARALYSIS, FEAR,
+    TRANSFORM, LYCANTHROPY, WEAKEN, KIND_NAMES, POISON, BURN, WATER, EARTH, FIRE, WATER_SOURCE,
+    DEATH, MIND, AIR, SOURCE_LABELS, DOT_FIELDS, POTION_EFFECTS, SUMMONS, WEREWOLF,
+    EFFECTS, ORB_ONLY, ORBS, TALISMANS, MAGIC_ITEMS, MAGIC_BY_KEY,
+)
+
+SLOTS, TARGETS = 2, 6
 ACTIONS = 2*SLOTS*TARGETS  # own slots 1..6 for both items, then enemy slots
 BATTLE_ITEM, ITEM_EQUIPPED = 52, 53
-(HEAL, REVIVE, SUMMON, STRIKE, DRAIN, DOT, BUFF, EXTRA_TURN, PARALYSIS, FEAR,
- TRANSFORM, LYCANTHROPY, WEAKEN) = range(13)
-KIND_NAMES = ('heal', 'revive', 'summon', 'damage', 'drain', 'dot', 'damage_buff', 'extra_turn',
-              'paralysis', 'fear', 'transform', 'lycanthropy', 'debuff_damage')
-POISON, BURN, WATER = range(3)  # catalogue identifiers; tick order is poison, water, burn
-# One-based JAX attack sources (number_grid_combat.ATTACK_TYPES).
-EARTH, FIRE, WATER_SOURCE, DEATH, MIND, AIR = 2, 3, 4, 6, 7, 9
 # The unit catalogue stores GimmuC's L_POISON immunity in this separate bit.
 POISON_CLASS_BIT = 1 << ATTACK_TYPES.index('poison')
-SOURCE_LABELS = {EARTH: 'Земля', FIRE: 'Огонь', WATER_SOURCE: 'Вода', DEATH: 'Смерть', MIND: 'Разум', AIR: 'Воздух'}
-DOT_FIELDS = ('poison', 'burn', 'water')
-# The four reference battle potions share the map potion inventory.
-POTION_EFFECTS = {'healing': dict(kind=HEAL, amount=50), 'restoration': dict(kind=HEAL, amount=100),
-                  'ointment': dict(kind=HEAL, amount=200), 'life': dict(kind=REVIVE, amount=1)}
-# Reference summon templates (BATTLE_TEMPLATE_BY_NAME), by GUnits ID.
-SUMMONS = (('squire', 'Squire', 'g000uu0001', 'Сквайр', 200),
-           ('angel', 'Angel', 'g000uu0014', 'Ангел', 800),
-           ('venerable_warrior', 'Venerable Warrior', 'g000uu0040', 'Старый ветеран', 800),
-           ('imp', 'Imp', 'g000uu5034', 'Бес', 200),
-           ('infernal_knight', 'Infernal Knight', 'g000uu0166', 'Адский рыцарь', 800),
-           ('incubus', 'Incubus', 'g000uu0065', 'Инкуб', 800),
-           ('zombie', 'Zombie', 'g000uu0087', 'Зомби', 400),
-           ('skeleton_champion', 'Skeleton Champion', 'g000uu0089', 'Скелет-рыцарь', 800),
-           ('vampire', 'Vampire', 'g000uu0083', 'Вампир', 800),
-           ('lich', 'Lich', 'g000uu0084', 'Лич', 800),
-           ('elder_vampire', 'Elder Vampire', 'g000uu0175', 'Высший вампир', 1000),
-           # GItem 9012/9112 share attack g000aa9112 in Gtransf.dbf.
-           ('elf_lord', 'Elf Lord', 'g000uu5008', 'Нейтральный лорд эльфов', 800),
-           ('goblin', 'Goblin', 'g000uu5017', 'Гоблин', 200),
-           ('orc', 'Orc', 'g000uu5013', 'Орк', 600),
-           ('lizard_man', 'Lizard Man', 'g000uu5024', 'Человек-ящер', 600))
-WEREWOLF = 'g000uu0092'
-
-
-def _effect(kind, label, enemy=False, party=False, **values):
-    return dict(kind=kind, label=label, enemy=enemy, party=party, **values)
-
-
-def _damage(amount, source, party=True):
-    who = 'вражескому отряду' if party else 'врагу'
-    return _effect(STRIKE, f'Урон {who}: {amount}, {SOURCE_LABELS[source].lower()}, точность 80%',
-                   True, party, amount=amount, accuracy=80, source=source)
-
-
-def _drain(amount, share=False):
-    extra = '; излишек лечит отряд' if share else ''
-    return _effect(DRAIN, f'Похищение жизни у вражеского отряда: {amount}, точность 80%; '
-                   f'герой лечится на половину урона{extra}', True, True,
-                   amount=amount, accuracy=80, source=DEATH, share=share)
-
-
-def _dot(dot, amount, party):
-    name = ('Яд', 'Ожог', 'Обморожение')[dot]
-    who = 'вражескому отряду' if party else 'врагу'
-    source = (DEATH, FIRE, WATER_SOURCE)[dot]
-    return _effect(DOT, f'{name} {who}, источник {SOURCE_LABELS[source]}, точность 80%, '
-                   f'{amount} HP за срабатывание, растущий шанс снятия', True, party,
-                   amount=amount, dot=dot, source=source, accuracy=80)
-
-
-# Orb/talisman effects by base name; IDs are G000IG90xx (orb) and 91xx (talisman).
-EFFECTS = (
-    ('healing', 'Healing', 16, 400, _effect(HEAL, 'Лечение союзника: +100 HP', amount=100)),
-    ('restoration', 'Restoration', 17, 400, _effect(HEAL, 'Лечение отряда: +30 HP', party=True, amount=30)),
-    ('regeneration', 'Regeneration', 18, 600, _effect(HEAL, 'Лечение отряда: +75 HP', party=True, amount=75)),
-    ('life', 'Life', 19, 800, _effect(REVIVE, 'Воскрешение союзника с 50% HP', amount=1, percent=50)),
-    ('vigor', 'Vigor', 20, 400, _effect(BUFF, 'Отряду: +25% урона до конца боя',
-                                        party=True, multiplier=1.25)),
-    ('strength', 'Strength', 21, 600, _effect(BUFF, 'Отряду: +50% урона до конца боя',
-                                              party=True, multiplier=1.5)),
-    ('fire', 'Fire', 22, 400, _damage(25, FIRE)),
-    ('inferno', 'Inferno', 23, 600, _damage(75, FIRE)),
-    ('nosferat', 'Nosferat', 24, 600, _drain(25)),
-    ('vampire', 'Vampire', 25, 800, _drain(75)),
-    ('elder_vampires', 'Elder Vampires', 26, 1000, _drain(75, True)),
-    ('thunder', 'Thunder', 27, 400, _damage(100, AIR, party=False)),
-    ('lightning', 'Lightning', 28, 600, _damage(50, AIR)),
-    ('earth', 'Earth', 29, 400, _damage(25, EARTH)),
-    ('stone_rain', 'Stone Rain', 30, 600, _damage(75, EARTH)),
-    ('water', 'Water', 31, 400, _damage(25, WATER_SOURCE)),
-    ('icefall', 'Icefall', 32, 600, _damage(75, WATER_SOURCE)),
-    ('poison', 'Poison', 33, 400, _dot(POISON, 20, False)),
-    ('venom', 'Venom', 34, 600, _dot(POISON, 30, False)),
-    ('bane', 'Bane', 35, 400, _dot(POISON, 10, True)),
-    ('thanatos', 'Thanatos', 36, 800, _dot(POISON, 30, True)),
-    ('frost', 'Frost', 37, 400, _dot(WATER, 10, True)),
-    ('freezing', 'Freezing', 38, 600, _dot(WATER, 30, True)),
-    ('fear', 'Fear', 39, 600, _effect(PARALYSIS, 'Длительный паралич врага, Разум, точность 80%, растущий шанс снятия',
-                                     True, source=MIND, accuracy=80)),
-    ('witches', 'Witches', 40, 800, _effect(TRANSFORM, 'Превращение врага в беса, Разум, точность 80%',
-                                           True, source=MIND, accuracy=80)),
-)
-ORB_ONLY = (
-    ('flame', 'Orb of Flame', 'G000IG9041', 1000, _dot(BURN, 15, True)),
-    ('weakening', 'Orb of Weakening', 'G000IG9042', 1000,
-     _effect(WEAKEN, 'Урон врага ×0,67 до конца боя, Разум', True, source=MIND, multiplier=.67)),
-    ('rage', 'Orb of Rage', 'G000IG9043', 1000, _effect(EXTRA_TURN, 'Союзник ходит ещё раз в этом раунде')),
-    # Reference-only: no GItem.dbf row in the installed Rise of the Elves.
-    ('lycanthropy', 'Orb of Lycanthropy', None, 0,
-     _effect(LYCANTHROPY, 'Превращение врага в оборотня, Разум', True, source=MIND, form=WEREWOLF)),
-)
-
-
-def _catalog():
-    orbs, talismans = [], []
-    for key, name, gid, label, price in SUMMONS:
-        index = 1+[s[0] for s in SUMMONS].index(key)
-        effect = _effect(SUMMON, f'Призыв в бой: {label}', summon=gid)
-        orbs.append(dict(key=key+'_orb', name=name+' Orb', game_id=f'G000IG90{index:02d}', price=price, **effect))
-        talismans.append(dict(key=key+'_talisman', name=name+' Talisman', game_id=f'G000IG91{index:02d}',
-                              price=price, **effect))
-    for key, name, index, price, effect in EFFECTS:
-        orbs.append(dict(key='orb_of_'+key, name='Orb of '+name, game_id=f'G000IG90{index:02d}',
-                         price=price, **effect))
-        talismans.append(dict(key='talisman_of_'+key, name='Talisman of '+name,
-                              game_id=f'G000IG91{index:02d}', price=price, **effect))
-    for key, name, gid, price, effect in ORB_ONLY:
-        orbs.append(dict(key='orb_of_'+key, name=name, game_id=gid, price=price, **effect))
-    talismans.append(dict(key='talisman_of_nightmare', name='Talisman of Nightmare', game_id='G000IG9141',
-                          price=600, **_effect(FEAR, 'Страх: враг бежит из боя, Разум', True, source=MIND)))
-    for item in orbs:
-        item.update(category='orb', uses=1, label='Сфера: '+item['label'])
-    for item in talismans:
-        item.update(category='talisman', uses=TALISMAN_USES,
-                    label=f'Талисман, {TALISMAN_USES} зарядов, раз за бой: '+item['label'])
-    return tuple(orbs), tuple(talismans)
-
-
-ORBS, TALISMANS = _catalog()
-MAGIC_ITEMS = ORBS+TALISMANS
-MAGIC_BY_KEY = {item['key']: item for item in MAGIC_ITEMS}
 GAME_IDS = {value['game_id']: key for key, value in UNITS.items()}
 
 
