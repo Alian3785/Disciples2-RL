@@ -61,7 +61,7 @@ def screen(run,seed,seconds):
         a=dict(zip(REF,x.mean(0)))
         v=(a['wins']*1500 + a['mizrael_peak_damage']*.13 + a['mizrael_first_protected_pair']*6
            + min(a['defeated'],42.)*.52 + a['end_incubi']*6 + a['end_knights']*2
-           + a['upgrades']*.84 + a['duke_levels']*.55 - a['deaths']*.62 - a['nights']*.016)
+           + a['upgrades']*.84 + a['hero_levels']*.55 - a['deaths']*.62 - a['nights']*.016)
         return float(v),x
     while time.time()<deadline:
         k=int(rng.integers(1<<31))

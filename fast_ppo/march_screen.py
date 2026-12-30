@@ -6,7 +6,7 @@ import argparse,hashlib,json,shutil,subprocess,sys,os,time
 from pathlib import Path
 import numpy as np
 import march as m,train
-from march_proposals import boost, read
+from march_proposals import boost, menu_bank, read
 
 ROOT=Path(__file__).parent.resolve()
 CACHE=ROOT/".cache"
@@ -23,6 +23,7 @@ PRE=r"""
 #define __syncwarp() ((void)0)
 #define __funnelshift_l(x,y,n) __builtin_rotateleft32((x),(n))
 #define __umulhi(x,y) (unsigned)(((unsigned long long)(x)*(unsigned)(y))>>32)
+#define __double2int_rn(value) static_cast<int>(__builtin_roundeven(value))
 #define API extern "C" __declspec(dllexport)
 template <typename T,typename U> inline int min(T a,U b){return int(a)<int(b)?a:b;}
 template <typename T,typename U> inline int max(T a,U b){return int(a)>int(b)?a:b;}
@@ -44,8 +45,10 @@ API void screen(const int *best,int n,u32 seed,int *out) {
     }
 }
 """
-REF=train.COUNTERS+m.EXTRA_COUNTERS
+REF=list(train.COUNTERS+m.EXTRA_COUNTERS)
 def binary(extra=""):
+    # Configuration may have selected a profile with extra first-contact stats.
+    REF[:] = train.COUNTERS + m.EXTRA_COUNTERS
     def readfile(f):
         return m.policy_source((ROOT/f).read_text(encoding="utf-8"))
     main=PRE+m.tables()+readfile("agent.cuh").split("// Whole warp")[0]
@@ -82,13 +85,13 @@ def samples(lib,best,n,seed):
 from functools import lru_cache
 
 @lru_cache(maxsize=1)
-def _inputs(observations, faction):
+def _inputs(observations, faction, lord, magic, gear):
     return m.features(),m.action_mask()
 
 def inputs():
     # A single comparison process can load checkpoints with different
     # encodings of the same state numbers.
-    return _inputs(m.OBSERVATIONS, m.board.FACTION)
+    return _inputs(m.OBSERVATIONS, m.board.FACTION, m.board.ACADEMY.lord, m.MAGIC, m.GEAR)
 
 def actor(w,base=None,old=None):
     f,legal=inputs()
@@ -105,7 +108,7 @@ def actor(w,base=None,old=None):
 def summary(arr):
     z=arr.mean(axis=0)
     d=dict(zip(REF,z))
-    fields=('defeated','wins','lost','nights','deaths','forced','duke_levels','end_incubi','mizrael_wins')
+    fields=('defeated','wins','lost','nights','deaths','forced','hero_levels','end_incubi','mizrael_wins')
     return " ".join(str(round(float(d[k]),3)) for k in fields)+" #60="+str(round(float(z[len(REF)+60]),3))
 
 def guardian_values(x, exploration=False):
@@ -126,14 +129,14 @@ def value(x,style):
             # rush optimum. These are selection scores, not game rewards.
             v+=(1.3*np.minimum(x[:,2],44)+2.5*np.minimum(x[:,REF.index('upgrades')],22)
                 +9*x[:,REF.index('end_incubi')]+5*x[:,REF.index('end_knights')]
-                +2*x[:,REF.index('duke_levels')]+3*x[:,REF.index('full_formation')]
+                +2*x[:,REF.index('hero_levels')]+3*x[:,REF.index('full_formation')]
                 +6*x[:,REF.index('built_9')]+4*x[:,REF.index('built_3')]
                 -1.0*x[:,REF.index('deaths')]+.0007*x[:,REF.index('xp')]
                 -.015*x[:,5]+.15*x[:,REF.index('mizrael_peak_damage')])
         if style in (17,18,19):
             v+=(1.1*np.minimum(x[:,2],40)+1.55*np.minimum(x[:,REF.index('upgrades')],22)
                 +7*np.minimum(x[:,REF.index('end_incubi')],3)+3*x[:,REF.index('end_knights')]
-                +1.4*x[:,REF.index('duke_levels')]+2*x[:,REF.index('leadership_5')]
+                +1.4*x[:,REF.index('hero_levels')]+2*x[:,REF.index('leadership_5')]
                 +3*x[:,REF.index('end_two_incubi')]-0.6*x[:,REF.index('deaths')])
         if style==15:
             # Seek a population that actually completes the upper promotion
@@ -151,10 +154,10 @@ def value(x,style):
     # discover late-map solutions before its opening becomes reliable.
     reward=(stage+130*a['wins']+23*a['other_clear']+
         .25*np.percentile(x[:,2],85)+6*sites[60]+3*sites[42]+4*sites[41]
-        +6*a['mizrael_wins']+1.5*a['end_incubi']+.35*a['duke_levels']
+        +6*a['mizrael_wins']+1.5*a['end_incubi']+.35*a['hero_levels']
         +.2*a['upgrades']-.12*a['deaths']-.008*a['nights'])
     if style==1:
-        reward+=2.6*a['duke_levels']+2*a['full_formation']-.43*a['deaths']+7*a['leadership_5']
+        reward+=2.6*a['hero_levels']+2*a['full_formation']-.43*a['deaths']+7*a['leadership_5']
     if style==2:
         reward+=.55*np.percentile(x[:,2],90)+9*a['outer']*.08+6*sites[60]
     if style==3:
@@ -180,9 +183,9 @@ def value(x,style):
         reward+=62*a['other_clear']+14*a['mizrael_last']+440*a['wins']+13*a['mizrael_wins']
         reward+=9*a['mizrael_first_protected_pair']-.20*a['deaths']-.024*a['nights']
         if style==9:
-            reward+=np.mean(x[:,2]>=60)*36+4*sites[40]+4*sites[60]+a['duke_levels']*3.
+            reward+=np.mean(x[:,2]>=60)*36+4*sites[40]+4*sites[60]+a['hero_levels']*3.
         if style==7:
-            reward+=np.mean(x[:,2]>=45)*26+.18*np.percentile(x[:,2],22)+a['duke_levels']*2
+            reward+=np.mean(x[:,2]>=45)*26+.18*np.percentile(x[:,2],22)+a['hero_levels']*2
         if style==8:
             reward+=450*a['wins']+8*a['mizrael_wins']+22*a['mizrael_first_protected_pair']
     return reward
@@ -297,7 +300,7 @@ def mutation(rng,base,library,style):
             boost(w,3,[(23,{7:g*1.65})],factor)
             boost(w,8,[(0,{1:g*1.85}),(14,{pick([3,4,5]):g*1.2})],.27)
             if case<3:
-                boost(w,15,[(14,{0:g*1.65}),(12,{0:-g*.8}),(13,{0:g*rng.uniform(-1.,1.)})],factor)
+                boost(w,15,[(16,{0:g*1.65}),(14,{0:-g*.8}),(15,{0:g*rng.uniform(-1.,1.)})],factor)
             if case==2:
                 boost(w,2,[(17,{8:g*.4}),(18,{8:g*.5}),(20,{8:-g*1.4})],.77)
         elif case==4:
@@ -313,7 +316,7 @@ def mutation(rng,base,library,style):
             boost(w,4,[(15+j,{j:g}) for j in range(6)]+[(22,{1:g*1.5}),(30,{1:g})],factor)
         elif case==8:
             boost(w,3,[(24,{6:g*rng.uniform(.25,1.1)}),(22,{7:g*1.15})],.95)
-            boost(w,6,[(6,{6:g,1:g*.32}),(18,{0:g*2,1:g*1.2})],.6)
+            boost(w,6,[(6,{4:g,1:g*.32}),(18,{0:g*2,1:g*1.2})],.6)
         else:
             boost(w,14,[(21,{1:g,2:g}),(25,{1:g*.9}),(26,{2:g*.9}),(23,{0:g*.4})],factor)
     elif style in (7,8) and u<.33:
@@ -333,7 +336,7 @@ def mutation(rng,base,library,style):
         if target==5:
             boost(w,5,[(19,{1:gain}),(18,{1:gain}),(17,{0:gain}),(16,{0:gain})],strength)
         if target==6:
-            boost(w,6,[(18,{0:gain,1:gain*.7,2:gain*.3}),(6,{6:gain*.45})],strength)
+            boost(w,6,[(18,{0:gain,1:gain*.7,2:gain*.3}),(6,{4:gain*.45})],strength)
         if target==7:
             boost(w,7,[(7,{1:gain,2:gain*.85,3:gain*.5,4:gain*.6})],strength)
         if target==11:
@@ -345,7 +348,8 @@ def mutation(rng,base,library,style):
         if target==14:
             boost(w,14,[(21,{1:gain,2:gain}),(25,{1:gain*1.3}),(26,{2:gain*1.3})],strength)
     elif u<.24 or (style in (7,8) and u<.45):
-        group=list(pick([(0,1,2,11),(1,),(2,15),(12,),(5,9),(3,4),(1,11),(3,6,7),(9,),(0,),(5,),(13,14)]))
+        menus=pick([(0,1,2,11),(1,),(2,15),(12,),(5,9),(3,4),(1,11),(3,6,7),(9,),(0,),(5,),(13,14),(16,17)])
+        group=[menu_bank(menu) for menu in menus]
         w[group]=pick(library)[group]
     elif u<.31:
         # Keep or alter number and placement of casters, experiment
@@ -357,7 +361,8 @@ def mutation(rng,base,library,style):
             branch=pick([3,3,3,2])
             boost(w,9,[(0,{1:8,2:9,3:-2,0:4,5:10 if gang[0]==2 else -3}),(22,{branch:15})],.06)
     else:
-        bank=pick([0,1,1,1,1,1,1,2,2,2,3,3,3,4,5,6,7,9,11,11,12,12,12,13,14,15])
+        menu=pick([0,1,1,1,1,1,1,2,2,2,3,3,3,4,5,6,7,9,11,11,12,12,12,13,14,15,16,17])
+        bank=menu_bank(menu)
         b=w[bank,1024:].reshape(32,16)[:,:9]
         a=w[bank,:1024].reshape(32,32)
         scale=pick([.08,.24,.55,1.,1.4])
@@ -373,14 +378,15 @@ def mutation(rng,base,library,style):
                 (2,2,8,9,10,11,12,13,14,15,16,17,18,19,20),(3,12,13,14,16,17,18,19,20,21,22,23,24,25,26,27),
                 tuple(range(15,32)),(5,15,16,17,18,19,21,22),(6,15,16,17,18),(7,13,14,23),
                 (0,14),(0,0,15,16,17,19,20,22),(1,16),tuple(range(8,24)),
-                (2,2,15,16,17,18,19,20,21,22,23,24,25,27,28),(5,12,13,14,15,16),(6,20,21,22,23,24,25,26,27,28),(7,10,11,12,13,14)]
+                (2,2,15,16,17,18,19,20,21,22,23,24,25,27,28),(5,12,13,14,15,16),(6,20,21,22,23,24,25,26,27,28),(7,10,11,12,13,14,15,16),
+                (1,8,9,12,13,14,15),(2,8,9,10,14,15,16,17,23,24)]
             shift=pick([1.5,4,8,14,22])
             terms=[]
             for _ in range(pick([1,1,2,3])):
-                flag=pick(features[bank])
-                changes={int(rng.integers([9,9,9,9,6,5,7,5,6,8,8,2,9,5,3,4][bank])):rng.uniform(-shift,shift) for i in range(3)}
+                flag=pick(features[menu])
+                changes={int(rng.integers([9,9,9,9,6,6,5,6,6,8,8,2,9,5,3,6,3,2][menu])):rng.uniform(-shift,shift) for i in range(3)}
                 terms.append((flag,changes))
-            boost(w,bank,terms,pick([1.,1.,1.,.72]))
+            boost(w,menu,terms,pick([1.,1.,1.,.72]))
     return w
 
 def screen(run,seconds,seed,style,parent):

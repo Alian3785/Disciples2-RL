@@ -24,6 +24,7 @@ import march as frontier
 import train
 from cuda_driver import Cuda, I, U, compile_module
 from march_variation import proposal_generator
+from march_proposals import menu_bank, menu_weights
 
 STAGES = ("selection", "projected", "search", "adaptive", "refine")
 # Fractions of the single budget. The last two stages wait for actual wins.
@@ -151,11 +152,14 @@ def begin(g, prior):
     g.start()
     if prior:
         w = download(g)
-        for bank, bias in prior.items():
+        for menu, bias in prior.items():
+            bank = menu_bank(menu)
             w1 = w[bank, :1024].reshape(32, 32)
             w2 = w[bank, 1024:].reshape(32, 16)
             w1[:, 0] = 0
-            w1[2 if bank == 12 else bank % 8, 0] = 1
+            # The first eight inputs identify the decision family.
+            tag = frontier.features()[frontier.PHASES[bank], :8]
+            w1[tag.argmax(), 0] = 2.0 / tag.max()
             w2[0, :9] = np.array(bias) / np.tanh(2.0)
         load(g, w)
         g.gpu.sync()
@@ -165,7 +169,8 @@ def feature_bias(g, j):
     """Finite initial logits on visible features. All parameters are trainable."""
     w=download(g)
     used={}
-    def effect(bank,feature,weights):
+    def effect(menu,feature,weights):
+        bank=menu_bank(menu)
         row=used.get(bank,1)
         used[bank]=row+1
         x=w[bank,:1024].reshape(32,32)
@@ -249,7 +254,8 @@ def quality(pair):
     return min(q["win_rate"] for q in pair)
 
 
-def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard", faction="legions"):
+def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard", faction="legions",
+        hero="auto", lord="warrior", terrain="mixed"):
     if profile != "baseline" and mission != "mizrael":
         raise ValueError("This search profile requires --objective mizrael")
     warm=profile in ("portfolio","scaled","fast")
@@ -262,7 +268,8 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         import march_routes
     if warm and observations=="standard":
         raise ValueError("The opening portfolio requires economy or campaign observations")
-    frontier.configure_mission(mission, days, limit, min_wins, observations, faction)
+    frontier.configure_mission(mission, days, limit, min_wins, observations, faction,
+                               hero=hero, lord=lord, terrain=terrain)
     if mission != "clear" and from_short is not None:
         raise ValueError("The historic short run required a full clearance")
     if from_short is not None and from_agent is not None:
@@ -361,6 +368,10 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         objective=mission,
         faction=faction,
         hero=frontier.board.UNITS[frontier.board.ACADEMY.hero].key,
+        lord=lord, start_party=frontier.board.start_metadata(),
+        terrain=terrain, landscape=frontier.board.terrain_metadata(),
+        merchant=frontier.gear_rules.sale_metadata(frontier.GEAR,frontier.board),
+        territory=frontier.board.territory_metadata(),
         warrior_regen_pct=frontier.WARRIOR_REGEN,
         initialization="fresh" if from_agent is None and from_short is None else "resume",
         days=frontier.MAX_DAYS,limit=frontier.LIMIT,min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
@@ -674,6 +685,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
             if stage == 3
             else [0.45, 0.95, 1.0, 1.5, 1.0, 0.2, 1.6, 0.65, 0.25, 0.4, 0.1, 0.2, 6.8, 0.5, 1.2, 0.9]
         )
+        bweights = menu_weights(bweights, civic=bweights[9], town=bweights[9])
         ts = clock()
         load(g, w)
         g.gpu.clear(freqptr, 6 * frontier.STATES * 4)
@@ -897,7 +909,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
                 for k in range(2):
                     alt = champion.copy()
                     orig = initial_pool[rng.integers(len(initial_pool))]
-                    bi = int(rng.choice([0, 1, 2, 3, 4, 6, 7, 9, 11, 12]))
+                    bi = menu_bank(rng.choice([0, 1, 2, 3, 4, 6, 7, 9, 11, 12, 16, 17]))
                     alt[bi] = orig[bi]
                     candidates.append(alt)
             propose_child = partial(
@@ -1076,6 +1088,9 @@ def main():
     parser.add_argument("--objective", choices=frontier.OBJECTIVES, default="clear",
                         help="Win by clearing all squads or defeating Mizrael.")
     parser.add_argument("--faction", choices=frontier.FACTIONS, default="legions")
+    parser.add_argument("--hero", default="auto", help="Solo hero. Auto follows the selected lord.")
+    parser.add_argument("--lord", choices=tuple(frontier.magic_rules.LORDS), default="warrior")
+    parser.add_argument("--terrain", choices=("flat", "mixed"), default="mixed")
     parser.add_argument("--days", type=int, default=360, help="Episode day limit")
     parser.add_argument("--decisions", type=int, default=9600, help="Combined strategic and tactical action cap")
     parser.add_argument("--min-wins", type=int, default=0, help="Previous victories needed to open the Imperial gate")
@@ -1097,7 +1112,8 @@ def main():
         parser.error(f"Choose a new directory. {output} already exists.")
     os.environ["NUMBERGRID_COMET_VIEW_SCOPE"] = os.environ.get("COMET_PROJECT_NAME", "march80-"+args.objective)
     run(output.resolve(), args.seed, args.seconds, diverse=args.diverse,from_short=args.from_short,
-        from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,observations=args.observations,faction=args.faction)
+        from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,
+        observations=args.observations,faction=args.faction,hero=args.hero,lord=args.lord,terrain=args.terrain)
 
 
 if __name__ == "__main__":

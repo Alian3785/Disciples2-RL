@@ -6,6 +6,7 @@ module at play time, and neither the legal masks nor the simulator are changed.
 """
 
 import numpy as np
+from march_proposals import menu_bank
 
 
 def training_score(m, stage):
@@ -93,7 +94,7 @@ class Archive:
             w = champion.copy()
             group = rng.choice(6)
             blocks = [(9, 5), (3, 4, 6, 7), (0, 1, 2, 11), (12,13,14), (2, 7, 15), (1, 3)]
-            selected = list(blocks[group])
+            selected = [menu_bank(menu) for menu in blocks[group]]
             w[selected] = donor[selected]
             if rng.random() < 0.5:
                 return ordinary([w])
@@ -113,10 +114,10 @@ def temperature_proposal(parent, rng):
     """
     w = parent.copy()
     logits = w[:, 1024:].reshape(len(w), 32, 16)[:, :, :9]
-    groups = [(1, 2, 11, 15), (0, 1, 2, 11), (12,), (3, 4, 6, 7), (5,9), (13,14), tuple(range(len(w)))]
+    groups = [(1, 2, 11, 15), (0, 1, 2, 11), (12,), (3, 4, 6, 7), (5,9), (13,14), (16,17), None]
     chosen = groups[rng.integers(len(groups))]
     scale = float(rng.choice([0.75, 1.4, 2.0, 3.0, 4.0, 6.0]))
-    for bank in chosen:
+    for bank in (range(len(w)) if chosen is None else map(menu_bank, chosen)):
         logits[bank] *= min(scale, 24.0 / max(0.01, float(logits[bank].std())))
     return w
 
@@ -126,7 +127,8 @@ def correlated(w, rng, level):
     # constraint on the action. In particular these proposals can lose selection.
     used = {}
 
-    def tilt(bank, feature, amounts):
+    def tilt(menu, feature, amounts):
+        bank = menu_bank(menu)
         u = w[bank, :1024].reshape(32, 32)
         v = w[bank, 1024:].reshape(32, 16)[:, :9]
         available = used.setdefault(bank, list(np.argsort(np.linalg.norm(v, axis=1))))

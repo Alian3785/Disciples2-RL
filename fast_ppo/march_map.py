@@ -3,7 +3,9 @@ All enemy positions are assigned before sampling a single episode.
 """
 from functools import lru_cache
 import numpy as np
-from frontier_map import (HOME, EMPIRE, EMPIRE_ARMOR, EMPIRE_GATE, CAPITAL, CHESTS,
+import march_roster as roster
+import march_land as land
+from frontier_map import (HOME, EMPIRE, EMPIRE_ARMOR, EMPIRE_GATE, CAPITAL, CHESTS as ORIGINAL_CHESTS,
     MERCHANT, TRAINER, SHOP, COUNTER, CAMP, LESSONS, site, cell, pack,
     WIDTH, HEIGHT, N, MOVES, TURN, ARTIFACT, CITIES, BLOCKED as BASE_WALLS,
     LOOT as BASE_LOOT, INITIAL as BASE_INITIAL, POTIONS as BASE_POTIONS)
@@ -12,22 +14,116 @@ from march_roster import (PLAYABLE, GUARDIAN_KEY, UNITS, NUM, ID, ACADEMIES, FAC
     source, squad, PATROLS, DRAGON_ROWS, MASTER_ROW, ELITE_ROW,
     CITY_GUARDS, GARRISONS, RUIN_ROWS, _data)
 
-def select_faction(faction):
+from stoix.envs import number_grid_terrain_data as terrain
+import march_terrain as paths
+from stoix.envs.number_grid_potion_catalog import POTION_BY_KEY
+
+TERRAIN = "mixed"
+
+def apply_ranks():
+    global UNITS
+    n=roster.UNITS[ACADEMY.hero].number
+    ranks=roster.hero_ranks(n,ACADEMY.lord)
+    # The optional beast shares the guardian slot, never a playable rank.
+    guardian=UNITS[roster.NUM[3001]]
+    rows=list(roster.UNITS)
+    rows[roster.NUM[3001]]=guardian
+    for i,unit in ranks.items():
+        rows[i]=unit
+    UNITS=tuple(rows)
+
+def start_metadata():
+    a=ACADEMY
+    u=UNITS[a.hero]
+    return dict(name=u.name, key=u.key, game_id=source(u.number)["game_id"],
+                choice=roster.hero_name(u.number),slot=a.slot, hp=u.hp,
+                movement=a.movement, flying=a.flying, at_yx=HOME,
+                formation=[u.key if i==a.slot else None for i in range(6)],
+                skills=roster.skills.skill_list(dict(lord_type=a.lord)))
+
+def select_faction(faction,lord="warrior",hero="auto",ground="mixed"):
     """Select the active player catalogue without changing any enemy."""
     global FACTION, ACADEMY, OFFERS, PRICES, TRANSITIONS, BUILDINGS, REQUIRES, BLOCKS
-    ACADEMY=ACADEMIES[faction]
+    global TERRAIN
+    if ground not in ("mixed","flat"):
+        raise ValueError(f"Unknown terrain {ground}")
+    spec=roster.academy(faction,lord,hero)
+    if "geography" in globals() and (TERRAIN!=ground or spec.flying!=ACADEMY.flying):
+        geography.cache_clear()
+    TERRAIN=ground
+    ACADEMY=spec
+    apply_ranks()
     FACTION=faction
     OFFERS,PRICES=ACADEMY.offers,ACADEMY.prices
     TRANSITIONS=ACADEMY.transitions
     BUILDINGS,REQUIRES,BLOCKS=ACADEMY.buildings,ACADEMY.requires,ACADEMY.blocks
 
 select_faction("legions")
-POTIONS = BASE_POTIONS+("swiftness","vigor","iron_skin")
-INITIAL = BASE_INITIAL+(0,0,0)
-LOOT = tuple(q+(0,0,0) for q in BASE_LOOT)
-WARES = ("healing","invulnerability","accuracy","strength","iron_skin")
-STOCK = (10,3,1,1,1)
-COSTS = (150,700,450,450,800)
+
+def travel_terrain():
+    if TERRAIN=="flat":
+        return np.zeros(N,np.uint8)
+    sites=frozenset(GEAR_CHESTS+sum(ENTRANCES,())+RUIN_GATE)|frozenset(CAPITAL)|frozenset(EMPIRE)
+    return paths.landscape(WIDTH,HOME,tuple(c.gate for c in CITIES),COUNTER[-1],LESSONS[-1],
+                           HIRES[0],PLACES[MIZRAEL],frozenset(BLOCKED),sites-{HOME,PLACES[MIZRAEL]},
+                           frozenset(PLACES))
+
+def terrain_metadata():
+    layer=travel_terrain()
+    walk=N-len(BLOCKED)
+    values=np.bincount(layer,minlength=4)
+    values[0]-=len(BLOCKED)
+    if sum(values)!=walk or (TERRAIN=="mixed" and min(values)<=0):
+        raise ValueError("Invalid campaign terrain")
+    return dict(order=terrain.KINDS, walkable=walk, tiles=dict(zip(terrain.KINDS,map(int,values))),
+                walking=paths.PROFILES[1], flight=paths.PROFILES[0], fallen=paths.PROFILES[5])
+
+POTIONS = BASE_POTIONS+("swiftness","vigor","iron_skin","protection","bark","striking",
+                        "celerity","might","highfather","fortune","quicksilver","titan",
+                        "fire_ward","water_ward","earth_ward","air_ward")
+INITIAL = BASE_INITIAL+(0,)*(len(POTIONS)-len(BASE_INITIAL))
+# The two caches occupy clear ground in the existing patrol and road layout.
+# They are separate map goals and do not replace equipment or carry potions.
+GEAR_CHESTS = ORIGINAL_CHESTS[:4]+ORIGINAL_CHESTS[6:7]+ORIGINAL_CHESTS[5:6]+ORIGINAL_CHESTS[7:]
+TREASURE_CHESTS = ((23,19), (35,30))
+CHESTS = GEAR_CHESTS+TREASURE_CHESTS
+EXTRA_DOSES=(("protection","striking"),("bark","celerity"),(),("might","titan"),
+             ("highfather","fortune"),("quicksilver","earth_ward","fire_ward"),
+             ("water_ward","air_ward"))
+LOOT = tuple(tuple(sum(BASE_LOOT[k][i] for k in group) for i in range(len(BASE_POTIONS)))+
+             tuple(int(key in extra) for key in POTIONS[len(BASE_POTIONS):])
+             for group,extra in zip(((0,), (1,), (2,), (3,), (4,6), (5,), (7,)),EXTRA_DOSES,strict=True))
+LOOT += ((0,)*len(POTIONS),)*len(TREASURE_CHESTS)
+WARES = ("healing","invulnerability","restoration","ointment","life","protection",
+         "bark","accuracy","striking","swiftness","speed","celerity",
+         "vigor","strength","might","iron_skin","highfather","titan",
+         "fortune","quicksilver","fire_ward","water_ward","earth_ward","air_ward")
+STOCK = (10,3)+(1,)*22
+COSTS = tuple(POTION_BY_KEY[k]["price"] for k in WARES)
+# Stable inventory bits, compact context menus (5 families of 4 effects).
+TONICS = ("protection","bark","invulnerability","iron_skin",
+          "striking","accuracy","vigor","strength",
+          "swiftness","speed","celerity","might",
+          "highfather","fortune","quicksilver","titan",
+          "fire_ward","water_ward","earth_ward","air_ward")
+assert len(POTIONS)==len(WARES)==24 and set(POTIONS)==set(WARES)==set(POTION_BY_KEY)
+assert len(TONICS)==20 and set(TONICS)==set(POTIONS[4:])
+
+def tonic_mask(row):
+    return sum((n>0)<<i for i,n in enumerate(row[4:]))
+
+def potion_factors(stat):
+    # Identical multiplication order and double rounding to the JAX table.
+    entries=[p for p in POTION_BY_KEY.values() if p["effect"]==stat and p["duration"]=="temporary"]
+    for mask in range(1<<len(entries)):
+        multiplier=1.
+        for j,p in enumerate(entries):
+            if mask&(1<<j):
+                multiplier*=1+p["amount"]/100.
+        yield multiplier
+
+def shop_stock():
+    return pack(STOCK[:2],4)+sum(n<<(6+i) for i,n in enumerate(STOCK[2:],2))
 MERC = (30,23)
 TENT, HIRES = site(MERC)
 RUINS = ((9,29),(35,11))
@@ -35,9 +131,9 @@ RUIN_AREAS, ENTRANCES = zip(*(site(o) for o in RUINS))
 RUIN_GATE = tuple((y+2,x+2) for y,x in RUINS)
 RELICS = ((300,8),(450,9))
 # Entrance tiles are action targets, never walkable after looting.
-RESERVED = set(HIRES+COUNTER+LESSONS+sum(ENTRANCES,())+CHESTS+RUIN_GATE)
-BLOCKED = frozenset((BASE_WALLS | TENT | RUIN_AREAS[0] | RUIN_AREAS[1]) - RESERVED)
-assert len(RESERVED)==len(HIRES+COUNTER+LESSONS+sum(ENTRANCES,())+CHESTS+RUIN_GATE)
+RESERVED = set(HIRES+COUNTER+LESSONS+sum(ENTRANCES,())+ORIGINAL_CHESTS+RUIN_GATE)
+PATROL_WALLS = frozenset((BASE_WALLS | TENT | RUIN_AREAS[0] | RUIN_AREAS[1]) - RESERVED)
+assert len(RESERVED)==len(HIRES+COUNTER+LESSONS+sum(ENTRANCES,())+ORIGINAL_CHESTS+RUIN_GATE)
 assert not ((set(COUNTER+LESSONS+HIRES+CHESTS+sum(ENTRANCES,())) & (TENT|CAMP|SHOP|EMPIRE|CAPITAL|RUIN_AREAS[0]|RUIN_AREAS[1])))
 
 def danger(row):
@@ -63,7 +159,7 @@ def locations():
     # Pack non-overlapping zones, leaving a ring of safe access at every
     # trading position and at least one adjacent tile for every treasure.
     candidates=[(y,x) for y in range(1,HEIGHT-1) for x in range(1,WIDTH-1)
-                if (y,x) not in BLOCKED and not any(cheb((y,x),t)<=1 for t in keep)
+                if (y,x) not in PATROL_WALLS and not any(cheb((y,x),t)<=1 for t in keep)
                 and cheb((y,x),HOME)>=3 and min(cheb((y,x),g) for g in fixed)>=3]
     rng=np.random.default_rng(20261228)
     best=[]
@@ -90,6 +186,49 @@ def locations():
     return tuple(keep)+fixed+tuple(c.gate for c in CITIES)+RUIN_GATE+(EMPIRE_GATE,)
 
 PLACES=locations()
+# Assign crystals *after* placing patrols. They block the walking fields
+# without changing the order of the scenario's 80 encounters.
+MINES = dict(gold=(25,24), infernal=(21,27), life=(14,19),
+             death=(17,14), runes=(32,33), elves=(35,34))
+MINE_TILES = frozenset(MINES.values())
+if (tuple(MINES) != land.RESOURCE_KINDS or len(MINE_TILES) != len(MINES)
+        or MINE_TILES & (PATROL_WALLS | RESERVED | {HOME} | set(PLACES))
+        or any(not (0 < r < HEIGHT-1 and 0 < c < WIDTH-1) for r,c in MINE_TILES)):
+    raise ValueError("Invalid resource locations")
+BLOCKED = PATROL_WALLS | MINE_TILES
+# Buildings stop movement. Only the cliffs, mines and non-neutral forts
+# stop a land front. The Imperial fort exists on the Mizrael map only.
+CLIFFS = PATROL_WALLS - CAPITAL - EMPIRE - SHOP - CAMP - TENT - RUIN_AREAS[0] - RUIN_AREAS[1]
+
+
+def land_layout():
+    return land.landscape(WIDTH, HOME, CAPITAL, EMPIRE, CLIFFS,
+                       tuple((city.gate, city.level) for city in CITIES), tuple(MINES.values()),
+                       frozenset(divmod(int(k),WIDTH) for k in np.flatnonzero(travel_terrain()==terrain.WATER)),
+                       PLACES)
+
+
+def territory():
+    return land_layout().buffers
+
+
+def territory_metadata():
+    return dict(mines_yx=MINES, resource_order=land.RESOURCE_KINDS,
+                base_income=land.base_income(FACTION), mine_income=land.MINE_INCOME,
+                resource_cap=land.MAX_RESOURCE, capital_growth=land.CAPITAL_GROWTH,
+                enemy_territory_sources=[dict(position=PLACES[MIZRAEL],footprint=sorted(EMPIRE),
+                                                  growth=land.CAPITAL_GROWTH)] if EMPIRE else [],
+                starting_foreign_land=len(EMPIRE), city_growth=[land.CITY_GROWTH[c.level] for c in CITIES],
+                starting_land=len(CAPITAL), land_orders=territory()["land_counts"].tolist(),
+                city_levels=[c.level for c in CITIES],city_growth_by_level=land.CITY_GROWTH,
+                city_bonus_by_level=land.CITY_BONUS, city_costs=city_prices(), temple_cost=ACADEMY.temple)
+
+
+def city_prices():
+    divisor=roster.LORDS[ACADEMY.lord]["city_cost_divisor"]
+    return tuple(g//divisor for g in land.CITY_COST)
+
+
 DRAGONS=len(PATROLS)
 MASTER=DRAGONS+len(DRAGON_ROWS)
 ELITE=MASTER+1
@@ -105,8 +244,7 @@ REGIONS=((0,12),(12,30),(30,48),(48,DRAGONS),(DRAGONS,MASTER))
 VETERAN_LEVEL=3
 GOALS=PLACES+CHESTS+(HOME,COUNTER[-1],LESSONS[-1],HIRES[-1])
 GOAL_COUNT=len(GOALS)
-RANK_GROUPS=(*REGIONS,(len(CAMPS),len(CAMPS)+2),(len(CAMPS)+3,len(CAMPS)+5),
-             (len(CAMPS)+6,len(CAMPS)+8))
+RANK_GROUPS=(*REGIONS,(len(CAMPS),len(CAMPS)+2),(len(CAMPS)+3,len(CAMPS)+5))
 assert all(0<b-a<=32 for a,b in RANK_GROUPS) and len(PLACES)<128
 
 
@@ -136,27 +274,73 @@ SUMMONERS=tuple(v.number for v in UNITS if v.number and v.level==source(v.number
                 and source(v.number)["attack_class"]==17)
 SUMMONS={n:tuple(ID[k] for k in source(n)["summon_pool"]) for n in SUMMONERS}
 
+# Keep the original patrol layout fixed. Removing the capital before
+# locations() would reshuffle the random placement of every other army.
+MAP_NAMES = {"mizrael": "Mizrael", "beast": "Beast Map"}
+MAP = "mizrael"
+_ORIGINAL_PLACES, _ORIGINAL_SQUADS = PLACES, SQUADS
+_ORIGINAL_WALLS, _IMPERIAL_AREA, _CAPITAL_BONUS = BLOCKED, EMPIRE, EMPIRE_ARMOR
+BEAST_SITE = (12, 41)
+
+def select_map(name):
+    """Install one campaign variant before constructing any derived buffers."""
+    global MAP, PLACES, SQUADS, CAMPS, ENEMIES, GOALS, BLOCKED, EMPIRE, EMPIRE_ARMOR
+    global GUARDIAN_KEY, UNITS, NUM, ID
+    if name not in MAP_NAMES:
+        raise ValueError(f"Unknown campaign map: {name}")
+    if name == MAP:
+        return
+    PLACES, SQUADS = _ORIGINAL_PLACES, _ORIGINAL_SQUADS
+    BLOCKED, EMPIRE, EMPIRE_ARMOR = _ORIGINAL_WALLS, _IMPERIAL_AREA, _CAPITAL_BONUS
+    UNITS, NUM, ID, GUARDIAN_KEY = roster.UNITS, roster.NUM, roster.ID, roster.GUARDIAN_KEY
+    if name == "beast":
+        BLOCKED = BLOCKED - EMPIRE
+        EMPIRE, EMPIRE_ARMOR = frozenset(), 0
+        PLACES = PLACES[:MIZRAEL] + (BEAST_SITE,)
+        SQUADS = SQUADS[:MIZRAEL] + ((8004,),) + SQUADS[MIZRAEL+1:]
+        # The two mission opponents are mutually exclusive. Reuse the
+        # dedicated catalogue slot so all playable rank IDs remain stable.
+        NUM, ID = NUM.copy(), ID.copy()
+        slot = NUM.pop(3001)
+        del ID[GUARDIAN_KEY]
+        GUARDIAN_KEY = GAME[8004]
+        NUM[8004] = ID[GUARDIAN_KEY] = slot
+        beast = roster.stat(8004, source(8004)["level"], slot)
+        UNITS = UNITS[:slot] + (beast,) + UNITS[slot+1:]
+    CAMPS = tuple((*p, row) for p, row in zip(PLACES, SQUADS))
+    ENEMIES = tuple(squad(q, UNITS, NUM) for q in SQUADS)
+    GOALS = PLACES + CHESTS + (HOME, COUNTER[-1], LESSONS[-1], HIRES[-1])
+    MAP = name
+    apply_ranks()
+    geography.cache_clear()
+
 @lru_cache(maxsize=1)
 def geography():
-    """Compute one local compass hint per (target, cell) with multi-source BFS.
+    """Compute one local compass hint per (target, cell, movement profile).
     Camps and bags use radius one. City and capital gates require direct entry.
     Merchant and trainer fields terminate at the nearest of five interaction tiles.
     The compass never issues a move and never consults future battles or randomness.
     """
     if not (len(CAMPS)==MIZRAEL+1<192 and len(set(GOALS))==GOAL_COUNT):
         raise ValueError("Invalid camp / goal count")
-    if len(EMPIRE)!=25 or EMPIRE.intersection(CAPITAL|SHOP|CAMP|set(COUNTER+LESSONS)):
+    if MAP == "beast":
+        if (EMPIRE or EMPIRE_ARMOR or BLOCKED & _IMPERIAL_AREA or 3001 in NUM
+                or SQUADS[MIZRAEL] != (8004,) or PLACES[MIZRAEL] != BEAST_SITE):
+            raise ValueError("Invalid Beast Map boss or terrain")
+    elif len(EMPIRE)!=25 or EMPIRE.intersection(CAPITAL|SHOP|CAMP|set(COUNTER+LESSONS)):
         raise ValueError("Invalid Imperial capital footprint")
     if BLOCKED.intersection(GOALS) or any(not(0<=y<HEIGHT and 0<=x<WIDTH) for y,x in BLOCKED):
         raise ValueError("Overlap with terrain")
-    if len(CHESTS)!=len(LOOT) or len(CHESTS)>8 or set(COUNTER+LESSONS)&BLOCKED:
+    if len(CHESTS)!=len(LOOT) or len(CHESTS)!=9 or set(COUNTER+LESSONS)&BLOCKED:
         raise ValueError("Invalid pickups or inaccessible shop")
+    if any(travel_terrain()[cell(p)]==terrain.WATER for p in CHESTS):
+        raise ValueError("A chest cannot be submerged")
     supplies=np.array(INITIAL)+np.sum(LOOT,axis=0)
     for name,q in zip(WARES,STOCK,strict=True):
         supplies[POTIONS.index(name)]+=q
     for gold,idx in RELICS:
         supplies[idx]+=1
-    if np.max(supplies)>15 or len(POTIONS)>16:
+    if np.max(supplies)>15 or len(POTIONS)>24:
         raise ValueError("Inventory overflow")
     walk = np.ones(N,bool)
     walk[[cell(p) for p in BLOCKED]]=False
@@ -173,7 +357,7 @@ def geography():
     legal = ((near!=N)*(1<<np.arange(8))).sum(1).astype(np.uint8)
     zone=np.full(N,255,np.uint8)
     site=np.full(N,255,np.uint8)
-    bags=np.zeros(N,np.uint8)
+    bags=np.zeros(N,np.uint16)
     shop_access=np.zeros(N,np.uint8)
     shop_access[[cell(p) for p in COUNTER]]=1
     trainer_access=np.zeros(N,np.uint8)
@@ -191,7 +375,7 @@ def geography():
             src=shop_access.astype(bool)
         elif j==GOAL_COUNT-4:
             src=(y==r)&(x==c)
-        elif CITY_FIRST<=j<len(CAMPS):
+        elif CITY_FIRST<=j<len(CAMPS) and not (MAP=="beast" and j==MIZRAEL):
             src=(y==r)&(x==c)
             site[cell((r,c))]=j
             if np.any(zone[src]!=255):
@@ -207,98 +391,21 @@ def geography():
         sources[j]=src
     if zone[cell(HOME)]!=255 or not all(np.any(row&(zone==255)) for row in sources[len(CAMPS):]):
         raise ValueError("No safe pickup cell")
+    if any(np.any(row & ((zone!=255) | ((bags & (bags-1))!=0)))
+           for row in sources[len(CAMPS)+len(GEAR_CHESTS):len(CAMPS)+len(CHESTS)]):
+        raise ValueError("Treasure cache overlaps a patrol or another pickup")
     sites=shop_access|trainer_access|merc_access
     if np.any(sites & (zone!=255)) or np.any(sites & (bags!=0)) or np.any(shop_access&trainer_access):
         raise ValueError("Service site overlaps another site, battle or pickup")
-    # Each field is computed once on the CPU. BFS over the reverse adjacency
-    # is vectorized across cells, including all targets at the same depth.
-    # A ruin is a dead end for pathfinding. Reverse BFS may start on a
-    # ruin, but must never plan a shortcut through a looted building.
-    dist=np.full((GOAL_COUNT,N+1),255,np.uint8)
-    dist[:,:N][sources]=0
-    queue=np.flatnonzero(sources)
-    adj=np.where(near==N,0,near)
-    for depth in range(1,WIDTH+HEIGHT):
-        if queue.size==0:
-            break
-        which, pos = np.divmod(queue,N)
-        nei=adj[pos]
-        valid=(near[pos]!=N)&(dist[which[:,None],nei]==255)
-        for gate in RUIN_GATE:
-            valid &= near[pos]!=cell(gate)
-        new=(which[:,None]*N+nei)[valid]
-        queue=np.unique(new)
-        a,b=np.divmod(queue,N)
-        dist[a,b]=depth
-    transit=walk.copy()
-    transit[[cell(g) for g in RUIN_GATE]]=False
-    if np.any(dist[:,:N][:,transit]==255):
-        raise ValueError("Disconnected map")
-    bearing=np.full((GOAL_COUNT,N),255,np.uint8)
-    # Break shortest-path ties by geometric proximity, not by an absolute
-    # north/west bias. Ignore units in this static field; actual ZOC is dynamic.
-    goals=np.array(GOALS,dtype=np.int32)
-    best=np.full((GOAL_COUNT,N),1<<30,np.int32)
-    for d,(dy,dx) in enumerate(MOVES[:8]):
-        geo=(goals[:,0,None]-y-dy)**2+(goals[:,1,None]-x-dx)**2
-        value=dist[:,near[:,d]].astype(np.int32)*4096+geo
-        better=(near[:,d]!=N)&((bearing==255)|(value<best))
-        best[better]=value[better]
-        bearing[better]=d
-    if np.any((bearing[:,walk]==255)):
-        raise ValueError("Stranded cells")
     masks=np.arange(256)
     relative=np.asarray([[sum(((int(m)>>a)&1)<<i for i,a in enumerate(row)) for m in masks]
                          for row in TURN],dtype=np.uint8)
-    # One packed read supplies the static part of the movement observation.
-    # Bit 0 of every relative mask is 1 (the compass points to a legal tile).
-    # The contact field is a byte, including the empty-tile sentinel 255.
-    field=(relative[np.minimum(7,bearing),legal]>>1).astype(np.uint32)
-    field |= bearing.astype(np.uint32)<<13
-    for d in range(8):
-        diff=1+dist[:,near[:,d]].astype(np.int32)-dist[:,:N]
-        field |= (diff.astype(np.uint32)&3)<<(16+2*d)
-    # A second bearing, with a cost for crossing a patrol footprint. This
-    # static atlas does not know which camps have already been cleared.
-    # It only suggests a direction. The network still chooses every step.
-    # Use reverse Dijkstra with small integer edge costs, one queue per cost.
-    path=np.full((GOAL_COUNT,N+1),65535,np.int32)
-    path[:,:N][sources]=0
-    frontier={0:np.flatnonzero(sources)}
-    while frontier:
-        depth=min(frontier)
-        work=frontier.pop(depth)
-        g,p=np.divmod(work,N)
-        current=path[g,p]==depth
-        for weight in (1,9):
-            use=current & (((zone[p]!=255)&(zone[p]!=g))==(weight==9))
-            if not np.any(use): continue
-            cost=depth+weight
-            src=g[use]
-            to=near[p[use]]
-            ok=(to!=N)&(path[src[:,None],to]>cost)
-            for gate in RUIN_GATE:
-                ok &= to!=cell(gate)
-            new=np.unique((src[:,None]*N+to)[ok])
-            if not len(new): continue
-            path[new//N,new%N]=cost
-            frontier[cost]=np.concatenate((frontier[cost],new)) if cost in frontier else new
-    # Store the relative direction in three of the six unused field bits.
-    # Prefer the ordinary compass whenever it is tied for best.
-    safer=bearing.copy()
-    low=np.full_like(best,1<<30)
-    for d,(dy,dx) in enumerate(MOVES[:8]):
-        dst=near[:,d]
-        z=zone[np.minimum(dst,N-1)]
-        risk=(z!=255)&(z!=np.arange(GOAL_COUNT)[:,None])
-        score=(path[:,dst]+8*risk)*8192+((goals[:,0,None]-y-dy)**2+
-              (goals[:,1,None]-x-dx)**2)+4096*(d!=bearing)
-        take=(dst!=N)&(score<low)
-        safer[take]=d
-        low[take]=score[take]
-    reverse=np.argsort(np.asarray(TURN),axis=1)
-    alt=reverse[np.minimum(7,bearing),np.minimum(7,safer)]
-    field |= alt.astype(np.uint32)<<7
+    fields,distances=paths.atlas(near,sources,zone,tuple(map(cell,RUIN_GATE)),travel_terrain(),
+                                legal,relative,TURN,GOALS,MOVES,WIDTH,TERRAIN=="mixed")
+    home_profile=int(not ACADEMY.flying and TERRAIN=="mixed")
+    field=fields[home_profile]
+    bearing=((field>>13)&7).astype(np.uint8)
+    dist=distances[home_profile]
     # Five bitsets encode the ranks of <=20 destinations. Filter the actual
     # remaining units from most significant bit to least. No scanning long
     # lists in a GPU thread. Stable sorting preserves all distance tie breaks.
@@ -313,4 +420,4 @@ def geography():
         danger[(contacts==i).any(1)&(zone!=i)]=i
     return dict(blocked=~walk, legal=legal, relative=relative, zone=zone, site=site, bags=bags,
                 shop=shop_access,trainer=trainer_access,merc=merc_access,gates=gates,danger=danger,
-                bearing=bearing, distance=dist[:,:N].copy(), field=field, ranks=ranks)
+                bearing=bearing, distance=dist, field=field, traffic=fields, ranks=ranks)

@@ -52,9 +52,25 @@ D int nth_bit(int mask,int i) {
 // live here. Each entry is computed by the same small neural network.
 struct alignas(16) Dist { float4 lo,hi; };
 struct Batch { float positive,negative; unsigned count; };
-struct Moments { unsigned steps; float squares; };
+struct Moments {
+    unsigned steps; float squares;
+#ifdef WORLD_MAGIC
+    unsigned joints;
+#endif
+};
 
+#if defined(WORLD_MAGIC) || defined(BATTLE_TOOLS)
+// Encode the pair densely. This leaves 12 signed reward bits even when
+// the cache grows beyond 65536 rows. Each entry is also its Batch index.
+#define DENSE_RECORDS 1
+static_assert(STATES*9 <= (1<<20));
+#ifdef WORLD_MAGIC
+struct JointSample { int root,leaf; float advantage; };
+D JointSample *joint_data(Moments *m) {return reinterpret_cast<JointSample*>(m+1);}
+#endif
+#else
 static_assert(STATES<=(1<<STATE_BITS) && STATE_BITS<=16);
+#endif
 constexpr int REWARD_SHIFT=STATE_BITS+4;
 constexpr int STATE_MASK=(1<<STATE_BITS)-1;
 
@@ -66,6 +82,14 @@ struct Agent {
     int stride;
     int size=0;
     u32 last=0;
+#ifdef WORLD_MAGIC
+    int factors=0;
+    // At most one conditional draw per actual decision. Do not advance
+    // time, charge a reward or insert a second transition into GAE.
+    D void condition(int idx) {
+        path[(TRAJECTORY+factors++)*stride]=idx;
+    }
+#endif
     D int act(int s,int mask,Random &r) const {
         u32 x=r.draw();
         if(evaluation==1) return greedy[s];
@@ -101,17 +125,21 @@ struct Agent {
         }
         return k;
     }
-#ifdef STRATEGY_VIEW
+#if defined(STRATEGY_VIEW) || defined(DENSE_RECORDS)
     D void reward(int amount) {
         int reward=(int(last)>>REWARD_SHIFT)+amount;
         last=(last&((1u<<REWARD_SHIFT)-1u))|(u32(max(-2048,min(2047,reward)))<<REWARD_SHIFT);
     }
-#else // STRATEGY_VIEW
+#else
     D void reward(int amount) {last+=u32(amount)<<REWARD_SHIFT;}
-#endif // STRATEGY_VIEW
+#endif
     D void append(int s,int action,int reward) {
         if(size) path[(size-1)*stride]=last;
+#ifdef DENSE_RECORDS
+        last=u32(s*9+action)|(u32(reward)<<REWARD_SHIFT);
+#else
         last=u32(s)|(u32(action)<<STATE_BITS)|(u32(reward)<<REWARD_SHIFT);
+#endif
         size++;
     }
 };

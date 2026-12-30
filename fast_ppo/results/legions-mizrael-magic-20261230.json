@@ -1,0 +1,663 @@
+{
+  "settings": {
+    "budget": 300,
+    "objective": "mizrael",
+    "faction": "legions",
+    "days": 300,
+    "limit": 6200,
+    "min_wins": 33,
+    "observations": "menus",
+    "seed": 202612296,
+    "profile": "pure_ppo",
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "branch_entropy": 12.0,
+    "holdout_seed": 3854002549,
+    "timed_control_episodes_per_policy": 8192,
+    "timed_schedule": "linear decay during the first 90% of the budget",
+    "gate_stats": true,
+    "reward_scale": 1.0,
+    "initialization": "fresh",
+    "algorithm": "PPO",
+    "ppo": {
+      "epochs": 3,
+      "batch": 1536,
+      "lr": 0.004,
+      "gamma": 0.99975,
+      "gae": 0.999,
+      "vf": 0.004,
+      "entropy": 0.012,
+      "final_entropy": 0.00015,
+      "final_lr": 0.0003,
+      "grad_clip": 0.5,
+      "clip": 0.2,
+      "threads": 32,
+      "holdout": 65536,
+      "control": 2048
+    },
+    "magic": {
+      "lord": "warrior",
+      "terrain": "flat",
+      "disabled": [],
+      "tower_gold": 150,
+      "starting_tower": false,
+      "max_level": 4,
+      "daily_limit": 1,
+      "available": 15
+    }
+  },
+  "notes": [
+    "Локальный CUDA March с ростом земли и всеми источниками дохода. Считаются только решения агента на карте и в бою. Выбор категории и заклинания при применении даёт одно решение PPO, при изучении возможны два.",
+    "Для сравнения скорости используйте paired. В каждом режиме одинаковое число эпизодов и обновлений. Длины и траектории походов меняются. Режим off также отключает сохранение ран полевых противников.",
+    "Время wall включает контроль и периодические сохранения. Подготовка и две итоговые выборки по 65 536 эпизодов учитываются отдельно. Прогон с магией использует кэш компиляции. Исторический прогон с владениями и новый прогон стартовали с нуля. Разное число голов меняет размер весов.",
+    "Итоговые партии сыграны последними весами. Для качества дан результат одного seed. В training_book поля learned и cast суммируют обучение, поля с префиксами sampled и greedy относятся к итоговым партиям."
+  ],
+  "paired": {
+    "updates_per_seed": 512,
+    "episodes_per_seed": 786432,
+    "seeds": [
+      202612295,
+      202612296,
+      202612297
+    ],
+    "timer": "Расчёт по суммарному времени обновлений PPO без контрольных партий, линейное снижение коэффициентов в течение первых 90% обновлений.",
+    "off": {
+      "run": "magic_20261230_fixed_off",
+      "build": "0f6a276ce4ceb203603a",
+      "signature": "b1e3a8b2fa4128b156198f8227706c9373e098c6e5cefce051b8b0d0a9d7b6a2",
+      "episodes": 2359296,
+      "decisions": 3627240110,
+      "ppo_s": 60.84794630000488,
+      "pooled_ppo_steps_per_second": 59611545.34478856,
+      "episodes_per_second": 38773.634008413705,
+      "decisions_per_episode": 1537.4247699313694,
+      "seeds": [
+        {
+          "seed": 202612295,
+          "initial_sha256": "166fd627b399f5259bb1d45b3f713b956b14bd4849004026fe146139f54858c0",
+          "episodes": 786432,
+          "map": 1015002937,
+          "battle": 221682121,
+          "steps": 1236685058,
+          "ppo_s": 20.860047700002724,
+          "ppo_steps_per_second": 59284862.42147177,
+          "nights": 250.57711283365884,
+          "wins": 51150,
+          "weights_sha256": "6d5335331d77470506335871ea25d10dad3976cba2424c0d50a74278bb47c893"
+        },
+        {
+          "seed": 202612296,
+          "initial_sha256": "94bee3daff94c9dd5485ae85460ecbe869a7e5d584592d4db11b087f75abb37d",
+          "episodes": 786432,
+          "map": 972787726,
+          "battle": 219711943,
+          "steps": 1192499669,
+          "ppo_s": 20.233676199999536,
+          "ppo_steps_per_second": 58936381.96108067,
+          "nights": 249.8936398824056,
+          "wins": 74917,
+          "weights_sha256": "59c1dbeb169eecb60e4053532d0afac7bf535608719a1835f6ccfb26266d194a"
+        },
+        {
+          "seed": 202612297,
+          "initial_sha256": "e89bdabcc0e012aa51db2155ba7f8a7329afb85f831d7dbbcfdf96ad8a5e99e5",
+          "episodes": 786432,
+          "map": 977743403,
+          "battle": 220311980,
+          "steps": 1198055383,
+          "ppo_s": 19.754222400002618,
+          "ppo_steps_per_second": 60648065.95474197,
+          "nights": 248.98059463500977,
+          "wins": 56412,
+          "weights_sha256": "06817adb105078b9765c5c1a32a87aa781a774d8e4655501946dba4053c06e4c"
+        }
+      ]
+    },
+    "full": {
+      "run": "magic_20261230_fixed_full",
+      "build": "a59e3e6d73e3e29eed03",
+      "signature": "77b9e7c61001d884c502cf2f08cdc6d29f5f31518e1d33bea4ab7bc4918e1465",
+      "episodes": 2359296,
+      "decisions": 3221066462,
+      "ppo_s": 80.57787940000071,
+      "pooled_ppo_steps_per_second": 39974574.73421634,
+      "episodes_per_second": 29279.698318791685,
+      "decisions_per_episode": 1365.2659361097549,
+      "seeds": [
+        {
+          "seed": 202612295,
+          "initial_sha256": "f6bb4eaa461f6ccb902538f14a416d8f4336b573488361ada3e7d806d71aec5d",
+          "episodes": 786432,
+          "map": 886855163,
+          "battle": 146391311,
+          "steps": 1033246474,
+          "ppo_s": 25.660723100000723,
+          "ppo_steps_per_second": 40265680.35411172,
+          "nights": 242.20185979207358,
+          "wins": 25,
+          "weights_sha256": "7c3ea381b08b8d1c1754f7c3ad326acb54473a62c28478a63418f190bcffac47"
+        },
+        {
+          "seed": 202612296,
+          "initial_sha256": "ad4a711ba2d4ec54918c06e0e5e797ec17e2333c4b788e5b8b0999ff8d992ea0",
+          "episodes": 786432,
+          "map": 899190486,
+          "battle": 156261622,
+          "steps": 1055452108,
+          "ppo_s": 28.526285100002497,
+          "ppo_steps_per_second": 36999283.44332181,
+          "nights": 243.35619735717773,
+          "wins": 30998,
+          "weights_sha256": "101790d93ed65c83491545f5867fd67a6d7bf753e215b349b759c349f84eda14"
+        },
+        {
+          "seed": 202612297,
+          "initial_sha256": "bce2186e1ff15fc6abf47981085d54719518fdd2fe29f08cb6779dc578fb0be5",
+          "episodes": 786432,
+          "map": 979157417,
+          "battle": 153210463,
+          "steps": 1132367880,
+          "ppo_s": 26.39087119999749,
+          "ppo_steps_per_second": 42907559.641309135,
+          "nights": 251.00734202067056,
+          "wins": 4476,
+          "weights_sha256": "a9d39b9d6a7da51562d5ad6fb8f564765de91ba8ac5e6d2675ccd75c50ea26fe"
+        }
+      ],
+      "mean_magic_per_episode": {
+        "tower_rate": 0.9981257120768229,
+        "learned": 6.416920555962457,
+        "casts": 63.706438276502816,
+        "used_rate": 0.9819348653157551,
+        "research_decisions": 21.044327629937065,
+        "cast_decisions": 98.1909408569336,
+        "direct_kills": 0.2778489854600694,
+        "summon_wins": 0.06449127197265625,
+        "damage": 6893.465288374159,
+        "healing": 0.0,
+        "moves": 0.0
+      },
+      "casts_by_kind": {
+        "damage": 50.04317304823134,
+        "summon": 1.6451920403374567,
+        "debuff": 12.018073187934029
+      }
+    },
+    "steps_per_second": {
+      "relative": 0.6705844396921183,
+      "change_pct": -32.94155603078816
+    },
+    "episodes_per_second": {
+      "relative": 0.7551445477728015,
+      "change_pct": -24.48554522271985
+    }
+  },
+  "timed": {
+    "previous_land": {
+      "run": "land_20261230_after",
+      "signature": "00ab022f16a5d92174dc07a4186ad5e88265f41d23679e070417659eba769344",
+      "weights_sha256": "276b20a02e90f7eed3010aca85654ebd2ff1d015f6aea9baca7a1a84e2e57199",
+      "initial_sha256": "94bee3daff94c9dd5485ae85460ecbe869a7e5d584592d4db11b087f75abb37d",
+      "start_utc": "2026-12-29T21:19:57.892476+00:00",
+      "finished_utc": "2026-12-29T21:24:59.714527+00:00",
+      "wall_s": 300.0328371999999,
+      "ppo_s": 286.7870464999992,
+      "setup_s": 63.32000659999994,
+      "finalization_s": 1.7892308999998932,
+      "observation_rows": 65536,
+      "decision_heads": 27,
+      "checks": 28,
+      "updates": 5999,
+      "episodes": 9214464,
+      "decisions": 17884218965,
+      "map": 14031279003,
+      "battle": 3852939962,
+      "decisions_per_episode": 1940.8854345732968,
+      "wall_steps_per_second": 59607538.73443025,
+      "ppo_steps_per_second": 62360623.2682481,
+      "wall_episodes_per_second": 30711.518399093427,
+      "wall_seconds_per_million": 0.016776401462494612,
+      "first_training_win_window_s": 6.0872558999999455,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 54439,
+        "win_rate": 0.8306732177734375,
+        "reached": 63839,
+        "losses": 9939,
+        "timeouts": 1158
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0,
+        "win_rate": 0.0,
+        "reached": 0,
+        "losses": 0,
+        "timeouts": 65536
+      },
+      "first_sampled_controls": {
+        "50": {
+          "elapsed_s": 144.76876649999986,
+          "updates": 2576,
+          "steps": 8288092337,
+          "win_rate": 0.504150390625
+        },
+        "70": {
+          "elapsed_s": 210.03484310000022,
+          "updates": 3840,
+          "steps": 12247558278,
+          "win_rate": 0.7138671875
+        }
+      }
+    },
+    "magic": {
+      "run": "magic_20261230_timed_full",
+      "signature": "77b9e7c61001d884c502cf2f08cdc6d29f5f31518e1d33bea4ab7bc4918e1465",
+      "weights_sha256": "56f769d4272718b2e76e4a002d152de2d01acf606dae5381d25a23c7bf152976",
+      "initial_sha256": "ad4a711ba2d4ec54918c06e0e5e797ec17e2333c4b788e5b8b0999ff8d992ea0",
+      "start_utc": "2026-12-29T22:13:32.873427+00:00",
+      "finished_utc": "2026-12-29T22:18:35.446326+00:00",
+      "wall_s": 300.0383128000003,
+      "ppo_s": 287.21870920000583,
+      "setup_s": 3.683914399999594,
+      "finalization_s": 2.5345985000003566,
+      "observation_rows": 94080,
+      "decision_heads": 38,
+      "checks": 28,
+      "updates": 4723,
+      "episodes": 7254528,
+      "decisions": 12192907356,
+      "map": 9685494225,
+      "battle": 2507413131,
+      "decisions_per_episode": 1680.7306217578869,
+      "wall_steps_per_second": 40637834.689223684,
+      "ppo_steps_per_second": 42451647.35250384,
+      "wall_episodes_per_second": 24178.672157897803,
+      "wall_seconds_per_million": 0.024607610313085393,
+      "first_training_win_window_s": 55.76040019999982,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 48239,
+        "win_rate": 0.7360687255859375,
+        "reached": 63957,
+        "losses": 16910,
+        "timeouts": 387,
+        "magic": {
+          "tower_rate": 1.0,
+          "learned": 3.164154052734375,
+          "casts": 53.43397521972656,
+          "used_rate": 0.997833251953125,
+          "research_decisions": 13.651473999023438,
+          "cast_decisions": 78.43260192871094,
+          "direct_kills": 0.038665771484375,
+          "summon_wins": 0.0003204345703125,
+          "damage": 1236.3303985595703,
+          "healing": 0.0,
+          "moves": 0.0,
+          "kinds": {
+            "damage": 8.19793701171875,
+            "debuff": 45.2288818359375,
+            "summon": 0.0071563720703125,
+            "buff": 0.0,
+            "ward": 0.0,
+            "heal": 0.0,
+            "moves": 0.0,
+            "terrain": 0.0,
+            "health": 0.0
+          },
+          "spent": {
+            "infernal": 12822.56607055664,
+            "life": 3055.9967041015625,
+            "death": 9631.078186035156,
+            "runes": 0.707244873046875,
+            "elves": 0.0
+          }
+        },
+        "spell_decision_fraction": 0.06653383174798803,
+        "summon_guardian_wins": 0
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 20552,
+        "win_rate": 0.3135986328125,
+        "reached": 52213,
+        "losses": 36858,
+        "timeouts": 8126,
+        "magic": {
+          "tower_rate": 1.0,
+          "learned": 3.0,
+          "casts": 43.23448181152344,
+          "used_rate": 1.0,
+          "research_decisions": 16.153305053710938,
+          "cast_decisions": 78.85177612304688,
+          "direct_kills": 0.0,
+          "summon_wins": 0.0,
+          "damage": 116.50848388671875,
+          "healing": 0.0,
+          "moves": 0.0,
+          "kinds": {
+            "damage": 0.8699798583984375,
+            "debuff": 42.364501953125,
+            "summon": 0.0,
+            "buff": 0.0,
+            "ward": 0.0,
+            "heal": 0.0,
+            "moves": 0.0,
+            "terrain": 0.0,
+            "health": 0.0
+          },
+          "spent": {
+            "infernal": 10970.750503540039,
+            "life": 2887.0376586914062,
+            "death": 8083.712844848633,
+            "runes": 0.0,
+            "elves": 0.0
+          }
+        },
+        "spell_decision_fraction": 0.0568888059905846,
+        "summon_guardian_wins": 0
+      },
+      "first_sampled_controls": {
+        "50": {
+          "elapsed_s": 252.14525709999998,
+          "updates": 3728,
+          "steps": 9969036491,
+          "win_rate": 0.5848388671875
+        },
+        "70": {
+          "elapsed_s": 273.5848937999999,
+          "updates": 4144,
+          "steps": 10930514726,
+          "win_rate": 0.7086181640625
+        }
+      },
+      "training_magic_per_episode": {
+        "tower_rate": 0.9997877187874938,
+        "learned": 5.6921874172930345,
+        "casts": 66.42078905753758,
+        "used_rate": 0.9959701030859623,
+        "research_decisions": 20.611088964023573,
+        "cast_decisions": 99.17303220829804,
+        "direct_kills": 0.21043836346072411,
+        "summon_wins": 0.019343367342437717,
+        "damage": 5129.894117301636,
+        "healing": 0.0,
+        "moves": 0.0,
+        "kinds": {
+          "damage": 35.075650269734986,
+          "debuff": 30.583456291022657,
+          "summon": 0.7616824967799422,
+          "buff": 0.0,
+          "ward": 0.0,
+          "heal": 0.0,
+          "moves": 0.0,
+          "terrain": 0.0,
+          "health": 0.0
+        },
+        "spent": {
+          "infernal": 15818.237603466414,
+          "life": 3553.5326557427306,
+          "death": 10443.504450599681,
+          "runes": 144.52380637306797,
+          "elves": 0.0
+        }
+      },
+      "magic_actor_weight_changes": {
+        "65536": 1.631868600845337,
+        "70656": 4.226486682891846,
+        "70912": 1.4711865186691284,
+        "71168": 1.7638019323349,
+        "71424": 0.4119282364845276,
+        "71488": 1.9932489395141602,
+        "72000": 0.0,
+        "72064": 5.846460342407227,
+        "73088": 1.8267980813980103,
+        "89472": 1.4486693143844604,
+        "93568": 0.49021732807159424
+      },
+      "spell_decision_fraction": 0.07126907763900835,
+      "training_magic_totals": {
+        "tower_built": 7252988,
+        "magic_active": 7225293,
+        "magic_wins": 2167106,
+        "research_steps": 149523722,
+        "spells_learned": 41294133,
+        "cast_steps": 719453539,
+        "spell_casts": 481851474,
+        "spell_skips": 237602065,
+        "casts_damage": 254457287,
+        "casts_debuff": 221868540,
+        "casts_summon": 5525647,
+        "spell_kills": 1526631,
+        "summon_wins": 140327,
+        "summon_losses": 5310033,
+        "summon_retreats": 75287,
+        "spell_damage": 37214960511,
+        "spells_blunted": 23765250,
+        "spell_second_casts": 0
+      },
+      "training_book": [
+        {
+          "id": "g000ss0041",
+          "name": "Вызов Адской гончей",
+          "learned": 775894,
+          "cast": 4731199,
+          "sampled_learned": 32,
+          "sampled_cast": 467,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0043",
+          "name": "Блуждающий огонек",
+          "learned": 2265818,
+          "cast": 15140481,
+          "sampled_learned": 1120,
+          "sampled_cast": 4832,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0044",
+          "name": "Сон разума",
+          "learned": 1944447,
+          "cast": 13260599,
+          "sampled_learned": 350,
+          "sampled_cast": 1554,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0045",
+          "name": "Адские муки",
+          "learned": 1787326,
+          "cast": 7536977,
+          "sampled_learned": 135,
+          "sampled_cast": 1341,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0046",
+          "name": "Вызов Белиарха",
+          "learned": 243715,
+          "cast": 794448,
+          "sampled_learned": 1,
+          "sampled_cast": 2,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0048",
+          "name": "Огненный морок",
+          "learned": 1423645,
+          "cast": 8137984,
+          "sampled_learned": 247,
+          "sampled_cast": 751,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0049",
+          "name": "Проклятье демонов",
+          "learned": 2156251,
+          "cast": 12654490,
+          "sampled_learned": 3337,
+          "sampled_cast": 29371,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0050",
+          "name": "Время",
+          "learned": 948139,
+          "cast": 2578955,
+          "sampled_learned": 137,
+          "sampled_cast": 864,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0054",
+          "name": "Ментальный удар",
+          "learned": 7144604,
+          "cast": 113995265,
+          "sampled_learned": 62974,
+          "sampled_cast": 491379,
+          "greedy_learned": 65536,
+          "greedy_cast": 57015
+        },
+        {
+          "id": "g000ss0089",
+          "name": "Проклятие",
+          "learned": 7132546,
+          "cast": 94543847,
+          "sampled_learned": 64508,
+          "sampled_cast": 1260680,
+          "greedy_learned": 65536,
+          "greedy_cast": 1146495
+        },
+        {
+          "id": "g000ss0055",
+          "name": "Отвод глаз",
+          "learned": 6195657,
+          "cast": 101466191,
+          "sampled_learned": 64349,
+          "sampled_cast": 1671663,
+          "greedy_learned": 65536,
+          "greedy_cast": 1629905
+        },
+        {
+          "id": "g000ss0056",
+          "name": "Знак пламени",
+          "learned": 4148787,
+          "cast": 61449991,
+          "sampled_learned": 6658,
+          "sampled_cast": 25624,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0057",
+          "name": "Мощь земли",
+          "learned": 3047639,
+          "cast": 37773102,
+          "sampled_learned": 3321,
+          "sampled_cast": 12608,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0090",
+          "name": "Сила огня",
+          "learned": 1104265,
+          "cast": 4699865,
+          "sampled_learned": 170,
+          "sampled_cast": 512,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0091",
+          "name": "Великий Хронос",
+          "learned": 975400,
+          "cast": 3088080,
+          "sampled_learned": 27,
+          "sampled_cast": 201,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0058",
+          "name": "Вызов Мстителя",
+          "learned": 0,
+          "cast": 0,
+          "sampled_learned": 0,
+          "sampled_cast": 0,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        },
+        {
+          "id": "g000ss0060",
+          "name": "Месть богов",
+          "learned": 0,
+          "cast": 0,
+          "sampled_learned": 0,
+          "sampled_cast": 0,
+          "greedy_learned": 0,
+          "greedy_cast": 0
+        }
+      ],
+      "training_mana": {
+        "infernal": {
+          "credited": 137504113629,
+          "research": 24537864480,
+          "cast": 90215983125,
+          "remaining": 22750266024
+        },
+        "life": {
+          "credited": 87033581991,
+          "research": 5714628300,
+          "cast": 20064573850,
+          "remaining": 61254379841
+        },
+        "death": {
+          "credited": 87886600590,
+          "research": 14974599180,
+          "cast": 60788096275,
+          "remaining": 12123905135
+        },
+        "runes": {
+          "credited": 68906396913,
+          "research": 585240000,
+          "cast": 463212000,
+          "remaining": 67857944913
+        },
+        "elves": {
+          "credited": 63758313721,
+          "research": 0,
+          "cast": 0,
+          "remaining": 63758313721
+        }
+      },
+      "adam_steps": 14169,
+      "adam_sha256": "c5ffbd24aafb9dd86107bf067df5a9359638cd6f555b95ec6aed0978ef849d5e"
+    },
+    "comparisons": {
+      "wall_steps_per_second": {
+        "relative": 0.6817566293129065,
+        "change_pct": -31.82433706870935
+      },
+      "ppo_steps_per_second": {
+        "relative": 0.6807444365957576,
+        "change_pct": -31.925556340424244
+      },
+      "wall_episodes_per_second": {
+        "relative": 0.7872835150544537,
+        "change_pct": -21.27164849455463
+      },
+      "decisions_per_episode": {
+        "relative": 0.8659607578163907,
+        "change_pct": -13.40392421836093
+      }
+    }
+  }
+}

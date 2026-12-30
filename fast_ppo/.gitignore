@@ -3,3 +3,10 @@ __pycache__/
 runs/
 *.tmp
 /*-site/
+!/results/
+/results/*
+!/results/legions-mizrael-land-20261230.json
+!/results/legions-mizrael-magic-20261230.json
+!/results/legions-mizrael-gear-20261230.json
+!/results/legions-mizrael-counselor-20261230.json
+!/results/legions-mizrael-ai-fear-20261230.json

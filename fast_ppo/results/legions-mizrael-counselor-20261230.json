@@ -1,0 +1,411 @@
+{
+  "run": "counselor_20261230_timed",
+  "signature": "126a82b152ae67864c485d6153bd8aa0be3a86df971b24189bd4f50b63f8fd47",
+  "weights_sha256": "2fe6b609ad59a83c64749e17ef8d980e8b3ce67a55a4c44119b39f1d8460c19c",
+  "initial_sha256": "8463fc8281ed1906e527f0068b357e6e0e9c7da3c8f19a245f0836d3b0613df8",
+  "start_utc": "2026-12-29T23:36:36.168041+00:00",
+  "finished_utc": "2026-12-29T23:41:38.229331+00:00",
+  "wall_s": 300.03952610000124,
+  "ppo_s": 287.6380752999903,
+  "setup_s": 3.1128920999999536,
+  "finalization_s": 2.0217829999983223,
+  "observation_rows": 93888,
+  "decision_heads": 42,
+  "checks": 28,
+  "updates": 4590,
+  "episodes": 7050240,
+  "decisions": 11321095227,
+  "map": 9660117925,
+  "battle": 1660977302,
+  "decisions_per_episode": 1605.7744455507898,
+  "wall_steps_per_second": 37732012.75896814,
+  "ppo_steps_per_second": 39358819.98651512,
+  "wall_episodes_per_second": 23497.70409132762,
+  "wall_seconds_per_million": 0.026502694313923665,
+  "first_training_win_window_s": 172.1223398000002,
+  "sampled": {
+    "episodes": 65536,
+    "wins": 61629,
+    "win_rate": 0.9403839111328125,
+    "start_solo": 65536,
+    "gate": 63930,
+    "reached": 63897,
+    "losses": 3702,
+    "timeouts": 205,
+    "initial_recruits_per_episode": 2.9461212158203125,
+    "movement": {
+      "tiles": {
+        "plain": 185.129150390625,
+        "road": 102.34750366210938,
+        "forest": 141.69984436035156,
+        "water": 49.09263610839844
+      },
+      "flight": 478.20074462890625,
+      "spent": 950.9955596923828,
+      "level_gain": 10.899444580078125
+    },
+    "settlements": {
+      "temple_rate": 0.9999542236328125,
+      "upgrades": [
+        0.0587310791015625,
+        0.0
+      ],
+      "upgrade_gold": 4.6886444091796875,
+      "heal": 2.08563232421875,
+      "revive": 0.1538543701171875
+    },
+    "castle_illegal_service": 0,
+    "level_at_contact": 4.020204391442478,
+    "protected_incubi_pair": 0.7564204892248463,
+    "armored_allies": 4.851088470507222,
+    "ward_blocks": 0,
+    "xp_from_master": 0,
+    "magic_casts": 3715098,
+    "boot_bonus": 702114,
+    "hero_level": 4.901580810546875
+  },
+  "greedy": {
+    "episodes": 65536,
+    "wins": 65526,
+    "win_rate": 0.999847412109375,
+    "start_solo": 65536,
+    "gate": 65531,
+    "reached": 65531,
+    "losses": 10,
+    "timeouts": 0,
+    "initial_recruits_per_episode": 3.0,
+    "movement": {
+      "tiles": {
+        "plain": 132.59298706054688,
+        "road": 88.40504455566406,
+        "forest": 135.34518432617188,
+        "water": 44.99839782714844
+      },
+      "flight": 401.34161376953125,
+      "spent": 798.3311920166016,
+      "level_gain": 10.995849609375
+    },
+    "settlements": {
+      "temple_rate": 1.0,
+      "upgrades": [
+        0.0,
+        0.0
+      ],
+      "upgrade_gold": 0.0,
+      "heal": 2.6140899658203125,
+      "revive": 0.000244140625
+    },
+    "castle_illegal_service": 0,
+    "level_at_contact": 4.0,
+    "protected_incubi_pair": 0.9262181257725352,
+    "armored_allies": 5.0,
+    "ward_blocks": 0,
+    "xp_from_master": 0,
+    "magic_casts": 3684100,
+    "boot_bonus": 890736,
+    "hero_level": 4.995849609375
+  },
+  "first_sampled_controls": {
+    "50": {
+      "elapsed_s": 219.0608661999995,
+      "updates": 3184,
+      "steps": 8058672187,
+      "win_rate": 0.5650634765625
+    },
+    "70": {
+      "elapsed_s": 251.61057590000019,
+      "updates": 3680,
+      "steps": 9291762881,
+      "win_rate": 0.8377685546875
+    }
+  },
+  "training": {
+    "episodes": 7050240,
+    "wins": 2090342,
+    "win_rate": 0.29649231799201164,
+    "start_solo": 7050240,
+    "gate": 5424148,
+    "reached": 5066373,
+    "losses": 3358604,
+    "timeouts": 1601294,
+    "initial_recruits_per_episode": 2.427236519607843,
+    "movement": {
+      "tiles": {
+        "plain": 165.28665634077706,
+        "road": 106.98600161129266,
+        "forest": 151.61088927469135,
+        "water": 46.02606223334241
+      },
+      "flight": 466.88908760552835,
+      "spent": 944.7019563873002,
+      "level_gain": 10.045359306917211
+    },
+    "settlements": {
+      "temple_rate": 0.9996063963779956,
+      "upgrades": [
+        2.0560558222131444,
+        0.07585372980210603
+      ],
+      "upgrade_gold": 420.49309314292844,
+      "heal": 2.217546920388526,
+      "revive": 0.7847849151234568
+    },
+    "castle_illegal_service": 0,
+    "level_at_contact": 3.974201859989385,
+    "protected_incubi_pair": 0.3702315246034984,
+    "armored_allies": 2.6160685366039966,
+    "ward_blocks": 7203,
+    "xp_from_master": 0,
+    "magic_casts": 439301053,
+    "boot_bonus": 183794352,
+    "hero_level": 4.105445062863108,
+    "services": {
+      "temple_built": 7047465,
+      "temple_heal": 15634238,
+      "temple_revive": 5532922,
+      "city_heals": 7690275,
+      "city_revives": 514434,
+      "town0_upgrades": 14495687,
+      "town1_upgrades": 534787,
+      "town_cost": 2964577225,
+      "upgrade_from_1": 4247143,
+      "upgrade_from_2": 3751853,
+      "upgrade_from_3": 3677955,
+      "upgrade_from_4": 3353523
+    },
+    "terrain_total": {
+      "plain": 1165310596,
+      "road": 754276988,
+      "forest": 1068893156,
+      "water": 324494785,
+      "flying": 3291680121,
+      "mp": 6660375521
+    },
+    "map": {
+      "order": [
+        "plain",
+        "road",
+        "forest",
+        "water"
+      ],
+      "walkable": 2035,
+      "tiles": {
+        "plain": 1105,
+        "road": 111,
+        "forest": 613,
+        "water": 206
+      },
+      "walking": [
+        2,
+        1,
+        4,
+        6
+      ],
+      "flight": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "fallen": [
+        4,
+        4,
+        8,
+        12
+      ]
+    },
+    "gate_early_contacts": 0,
+    "gear_failures": 0
+  },
+  "potions": {
+    "healing": {
+      "used": 68836325,
+      "bought": 62679348,
+      "remaining": 21860657
+    },
+    "restoration": {
+      "used": 45958680,
+      "bought": 6319776,
+      "remaining": 2117936
+    },
+    "ointment": {
+      "used": 38052538,
+      "bought": 5997005,
+      "remaining": 2478497
+    },
+    "life": {
+      "used": 32228876,
+      "bought": 5978379,
+      "remaining": 22378635
+    },
+    "invulnerability": {
+      "used": 13861924,
+      "bought": 20351722,
+      "remaining": 12362823
+    },
+    "accuracy": {
+      "used": 5884943,
+      "bought": 6228564,
+      "remaining": 6780099
+    },
+    "strength": {
+      "used": 5082401,
+      "bought": 5608432,
+      "remaining": 3468686
+    },
+    "speed": {
+      "used": 5353237,
+      "bought": 6036852,
+      "remaining": 6550301
+    },
+    "swiftness": {
+      "used": 5520581,
+      "bought": 6440855,
+      "remaining": 3644890
+    },
+    "vigor": {
+      "used": 2957252,
+      "bought": 6133915,
+      "remaining": 3675169
+    },
+    "iron_skin": {
+      "used": 1705670,
+      "bought": 4382324,
+      "remaining": 2676654
+    },
+    "protection": {
+      "used": 6228232,
+      "bought": 6376867,
+      "remaining": 7015549
+    },
+    "bark": {
+      "used": 6589452,
+      "bought": 6261962,
+      "remaining": 6544802
+    },
+    "striking": {
+      "used": 6534797,
+      "bought": 6500108,
+      "remaining": 6832225
+    },
+    "celerity": {
+      "used": 6196309,
+      "bought": 5845514,
+      "remaining": 6521497
+    },
+    "might": {
+      "used": 4372707,
+      "bought": 4703205,
+      "remaining": 3260868
+    },
+    "highfather": {
+      "used": 5998189,
+      "bought": 4444677,
+      "remaining": 1389143
+    },
+    "fortune": {
+      "used": 6165358,
+      "bought": 4784683,
+      "remaining": 1561980
+    },
+    "quicksilver": {
+      "used": 8359545,
+      "bought": 5001443,
+      "remaining": 3078376
+    },
+    "titan": {
+      "used": 6274522,
+      "bought": 4732472,
+      "remaining": 1388320
+    },
+    "fire_ward": {
+      "used": 4356744,
+      "bought": 4621225,
+      "remaining": 6700959
+    },
+    "water_ward": {
+      "used": 3638549,
+      "bought": 4372057,
+      "remaining": 6600194
+    },
+    "earth_ward": {
+      "used": 3897522,
+      "bought": 4244201,
+      "remaining": 6783157
+    },
+    "air_ward": {
+      "used": 4198778,
+      "bought": 4615195,
+      "remaining": 6283103
+    }
+  },
+  "conditions": {
+    "algorithm": "PPO",
+    "faction": "legions",
+    "objective": "mizrael",
+    "lord": "guildmaster",
+    "hero": "g000uu0071",
+    "min_wins": 33,
+    "terrain": "mixed",
+    "seed": 202612296,
+    "limit": 6200,
+    "days": 300,
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "budget": 300,
+    "observations": "menus",
+    "start": {
+      "name": "Советник",
+      "key": "g000uu0071",
+      "game_id": "g000uu0071",
+      "choice": "counselor",
+      "slot": 3,
+      "hp": 90,
+      "movement": 35,
+      "flying": true,
+      "at_yx": [
+        23,
+        23
+      ],
+      "formation": [
+        null,
+        null,
+        null,
+        "g000uu0071",
+        null,
+        null
+      ]
+    },
+    "faction_spells": 15,
+    "unlock": {
+      "artifact_1": 9,
+      "artifact_2": 9,
+      "banner": 7,
+      "book": 11,
+      "boots": 1
+    },
+    "gpu_build": "4efe920ca6063276ebe5",
+    "compile_and_setup_seconds_external": 143.3037891,
+    "args": {
+      "batch": 1536,
+      "epochs": 3,
+      "gamma": 0.99975,
+      "gae": 0.999,
+      "vf": 0.004,
+      "clip": 0.2,
+      "lr": 0.004,
+      "final_lr": 0.0003,
+      "entropy": 0.012,
+      "final_entropy": 0.00015
+    }
+  },
+  "first80_s": 251.6052055,
+  "first90_s": 273.9534027000009,
+  "command": "python -B -u march_ppo.py --map mizrael --faction legions --observations menus --magic full --equipment price --lord guildmaster --hero counselor --terrain mixed --equipment-skills --seconds 300 --seed 202612296 --branch-entropy 12 --batch 1536 --epochs 3 --lr .004 --final-lr .0003 --gamma .99975 --gae .999 --vf .004 --entropy .012 --final-entropy .00015 --output runs/counselor_20261230_timed",
+  "historical": {
+    "run": "gear_20261230_timed_price",
+    "wall_steps_per_second": 35626875.32460388,
+    "ppo_steps_per_second": 37129427.052496046,
+    "percent_change": 5.908846664726886,
+    "caveat": "Different leader, lord, interface, terrain, economy, gear requirements and episode lengths. Single run per setup."
+  }
+}

@@ -6,92 +6,17 @@ campaign_env_data.py / campaign_env_inventory.py. See docs/ITEMS.md.
 import jax
 import jax.numpy as jnp
 
-from stoix.envs.number_grid_battle_items import MAGIC_ITEMS, TALISMAN_USES
+from stoix.envs.number_grid_item_catalog import (
+    ARTIFACT, BANNER, BOOK, BOOTS, VALUABLE, USABLE, SCROLL, STAFF, SLOT_NAMES,
+    BASE_ITEMS, MAGIC_ITEMS, TALISMAN_USES,
+)
 from stoix.envs.number_grid_hero_skills import lore_levels
 from stoix.envs.number_grid_fog import revealed_at
 from stoix.envs.number_grid_spell_items import SPELL_ITEMS
 from stoix.envs.number_grid_updates import set_column, set_rows
 
-ARTIFACT, BANNER, BOOK, BOOTS, VALUABLE, USABLE, SCROLL, STAFF = range(8)
-SLOT_NAMES = ('Артефакт 1', 'Артефакт 2', 'Знамя', 'Книга', 'Сапоги')
-
-
-def _item(key, name, gid, category, price, label, **effects):
-    return dict(key=key, name=name, game_id='G000IG'+gid, category=category,
-                price=price, label=label, **effects)
-
-
 ITEMS = (
-    _item('runic_key', 'Рунический ключ', '7114', VALUABLE, 0,
-          'Ключ от Соляной темницы: доставьте его ко входу; не продаётся'),
-    _item('shadow_scroll', 'Свиток: Тень', '5068', VALUABLE, 400,
-          'Свиток невидимости: трофей, продажа за 80 золота', sell_price=80),
-    # S101 trophies: invisibility is not implemented; the zero-value quest totem
-    # must survive automatic sales until its scripted exchange.
-    _item('sanctuera_scroll', 'Sanctuera scroll', '5051', VALUABLE, 600,
-          'Свиток невидимости: эффект пока недоступен, продажа за 120 золота', sell_price=120),
-    _item('agshlisga_totem', 'Agshlisga Totem', '7101', VALUABLE, 0,
-          'Тотем Агшлисга: сценарный предмет для обмена'),
-    # GItem G000IG5092. Its invisibility spell is unavailable in both campaign
-    # catalogues; preserve the Charmed Child trophy and its 20% resale value.
-    _item('illudere_terra_scroll', 'Illudere terra scroll', '5092', VALUABLE, 2000,
-          'Свиток невидимости: трофей, продажа за 400 золота', sell_price=400),
-    _item('runestone','Runestone','2001',ARTIFACT,500,'Герою: +10 брони',armor=10),
-    _item('holy_chalice','Holy Chalice','2002',ARTIFACT,1000,'Герою: +15 брони',armor=15),
-    _item('skull_bracers','Skull Bracers','2003',ARTIFACT,1500,'Герою: +20 брони',armor=20),
-    _item('horn_of_awareness','Horn of Awareness','2004',ARTIFACT,2000,'Герою: +25 брони',armor=25),
-    _item('etched_circlet','Etched Circlet','2005',ARTIFACT,2500,'Герою: +35 брони',armor=35),
-    _item('rusted_shackles','Rusted Shackles','2007',ARTIFACT,1500,'Герой отступает немедленно',instant_retreat=True),
-    _item('dwarven_bracer','Dwarven Bracer','3001',ARTIFACT,500,'Герою: +10% урона',damage=1.10),
-    _item('unholy_chalice','Unholy Chalice','3002',ARTIFACT,1000,'Герою: +15% урона',damage=1.15),
-    _item('ring_of_strength','Ring of Strength','3003',ARTIFACT,1500,'Герою: +20% урона',damage=1.20),
-    _item('runic_blade','Runic Blade','3004',ARTIFACT,2000,'Герою: +25% урона',damage=1.25),
-    _item('mjolnirs_crown',"Mjolnir's Crown",'3005',ARTIFACT,2500,'Герою: +35% урона',damage=1.35),
-    _item('ring_of_ages','Ring of the Ages','3006',ARTIFACT,3750,'Герою: +40% урона, +25% инициативы',damage=1.40,initiative=1.25),
-    _item('bethrezens_claw',"Bethrezen's Claw",'3007',ARTIFACT,5000,'Герою: +40% урона, +50% инициативы',damage=1.40,initiative=1.50),
-    _item('soul_crystal','Soul Crystal','3015',ARTIFACT,2000,'После попадания: паралич, 80%, Разум',status='paralysis',chance=.8,source=7),
-    _item('horn_of_incubus','Horn of Incubus','3016',ARTIFACT,2000,'После попадания: окаменение, 80%, Земля',status='paralysis',chance=.8,source=2),
-    _item('unholy_dagger','Unholy Dagger','3017',ARTIFACT,1500,'Герою: лечение на 25% нанесённого урона',drain=True),
-    _item('wight_blade','Wight Blade','3018',ARTIFACT,5000,'После попадания: понижение формы, 75%, Смерть',status='decay',chance=.75,source=6),
-    _item('thanatos_blade','Thanatos Blade','3019',ARTIFACT,1500,'После попадания: яд 20 HP, 80%, 1–6 ходов',status='poison',chance=.8,source=6,poison=20),
-    _item('skull_of_thanatos','Skull of Thanatos','3020',ARTIFACT,3750,'После попадания: яд 35 HP, 80%, 1–6 ходов',status='poison',chance=.8,source=6,poison=35),
-    _item('hags_ring',"Hag's Ring",'3021',ARTIFACT,2500,'После попадания: превращение, 70%, Разум',status='imp',chance=.7,source=7),
-    _item('lute_of_charming','Lute of Charming','3022',ARTIFACT,1500,'Скидка 10% у торговцев',discount=10),
-    _item('banner_protection','Banner of Protection','1001',BANNER,1000,'Отряду: +10 брони',armor=10,priority=3),
-    _item('banner_resistance','Banner of Resistance','1002',BANNER,3000,'Отряду: +15 брони',armor=15,priority=7),
-    _item('banner_striking','Banner of Striking','1003',BANNER,1000,'Отряду: +10% точности',accuracy_percent=10,priority=2),
-    _item('banner_battle','Banner of Battle','1004',BANNER,3000,'Отряду: +15% точности',accuracy_percent=15,priority=6),
-    _item('banner_speed','Banner of Speed','1005',BANNER,1000,'Отряду: +10% инициативы',initiative=1.10,priority=1),
-    _item('banner_celerity','Banner of Celerity','1006',BANNER,3000,'Отряду: +15% инициативы',initiative=1.15,priority=5),
-    _item('banner_strength','Banner of Strength','1007',BANNER,1000,'Отряду: +10% урона',damage=1.10,priority=4),
-    _item('banner_might','Banner of Might','1008',BANNER,3000,'Отряду: +15% урона',damage=1.15,priority=8),
-    _item('banner_fortitude','Banner of Fortitude','1015',BANNER,5000,'Отряду: +20 брони',armor=20,priority=10),
-    _item('banner_war','Banner of War','1016',BANNER,5000,'Отряду: +20% урона',damage=1.20,priority=11),
-    _item('banner_health','Banner of Health','1017',BANNER,5000,'Отряду: +10% регенерации при отдыхе',regeneration=1,priority=9),
-    _item('tome_air','Tome of Air','4001',BOOK,400,'Герою: защита от первой атаки Воздуха',ward=256),
-    _item('tome_water','Tome of Water','4002',BOOK,400,'Герою: защита от первой атаки Воды',ward=8),
-    _item('tome_earth','Tome of Earth','4003',BOOK,400,'Герою: защита от первой атаки Земли',ward=2),
-    _item('tome_fire','Tome of Fire','4004',BOOK,400,'Герою: защита от первой атаки Огня',ward=4),
-    _item('tome_war','Tome of War','4005',BOOK,600,'Отряду: +25% опыта за бой',experience=True),
-    _item('tome_arcanum','Tome of Arcanum','4006',BOOK,900,'Разрешает сферы в боевых слотах героя',orbs=True),
-    _item('tome_sorcery','Tome of Sorcery','4007',BOOK,1200,'Разрешает талисманы в боевых слотах героя',talismans=True),
-    _item('tome_mind','Tome of Thought','4008',BOOK,900,'Герою: защита от первой атаки Разума',ward=64),
-    _item('elven_boots','Elven Boots','1010',BOOTS,1200,'Движение по лесу: 2 очка',forest=True),
-    _item('elemental_boots','Boots of the Elements','1011',BOOTS,1600,'Движение по воде: 2 очка',water=True),
-    _item('boots_speed','Boots of Speed','8003',BOOTS,400,'Отряду: +20% очков движения',movement_percent=20),
-    _item('boots_traveling','Boots of Traveling','8004',BOOTS,1200,'Отряду: +40% очков движения',movement_percent=40),
-    _item('boots_seven_leagues','Boots of Seven Leagues','8005',BOOTS,2000,'Отряду: +60% очков движения',movement_percent=60),
-    *(_item(key,name,str(7001+i),VALUABLE,price,
-            f'Цена продажи: {price//5} золота',sell_price=price//5)
-      for i,(key,name,price) in enumerate((
-          ('bronze_ring','Bronze Ring',250),('silver_ring','Silver Ring',500),
-          ('emerald','Emerald',750),('gold_ring','Gold Ring',1000),('ruby','Ruby',1250),
-          ('sapphire','Sapphire',1500),('diamond','Diamond',1750),
-          ('ancient_relic','Ancient Relic',2000),('royal_scepter','Royal Scepter',2500),
-          ('imperial_crown','Imperial Crown',5000)))),
-    # Orbs and talismans: hero battle slots, number_grid_battle_items.
-    *(dict(key=p['key'],name=p['name'],game_id=p['game_id'],category=USABLE,price=p['price'],label=p['label'])
-      for p in MAGIC_ITEMS),
+    *BASE_ITEMS,
     # Scrolls and staves: map casts, number_grid_casting / number_grid_spell_items.
     *(dict(key=p['key'],name=p['name'],game_id=p['game_id'],category=SCROLL if p['category']=='scroll' else STAFF,
            price=p['price'],label=p['label']) for p in SPELL_ITEMS),

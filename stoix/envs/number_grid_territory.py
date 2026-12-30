@@ -4,29 +4,23 @@ Each source's land front order is built once at load; a growth step reads a smal
 window of that order against the land owners grid, one source after another.
 """
 from collections import deque
-from functools import lru_cache
+
 import jax
 import jax.numpy as jnp
-from stoix.envs.number_grid_fog import revealed_at
-from stoix.envs.number_grid_limits import add_resource
 
+from stoix.envs.number_grid_fog import revealed_at
+from stoix.envs.number_grid_land import (
+    CAPITAL_GROWTH, CITY_CAPTURE_PERCENT, CITY_GROWTH, CITY_BONUS, CITY_COST, MINE_INCOME,
+    MANA_KINDS as MANA_KINDS, RESOURCE_KINDS, RESOURCE_NAMES, base_income,
+    fort_center as fort_center, land_layout, land_order as land_order, mine_masks,
+)
+from stoix.envs.number_grid_limits import add_resource
 from stoix.envs.number_grid_lords import lord_settings
 from stoix.envs.number_grid_updates import set_rows, take_rows
 
-MANA_KINDS = ('infernal', 'life', 'death', 'runes', 'elves')
-RESOURCE_KINDS = ('gold',) + MANA_KINDS
-RESOURCE_NAMES = ('Золото', 'Мана преисподней', 'Мана жизни', 'Мана смерти', 'Мана рун', 'Мана эльфов')
 CITY_CAPTURED, CITY_UPGRADED, OBSTACLE = 43, 44, 45
 CAPITAL_ARMOR, CAPITAL_REGENERATION = 50, 35  # GVars PROT_CAP and the capital REGEN bonus
-CITY_GROWTH = (0, 15, 15, 20, 20, 25)
-CITY_CAPTURE_PERCENT = 100  # Installed GVars T_CAPTURE; see docs/WORLD.md.
-CITY_BONUS = (0, 10, 15, 20, 25, 30)
-CITY_COST = (0, 150, 250, 500, 750, 0)
 LAND_CHUNK = 64  # Tiles of a source's order read at once; a daily quota is at most 25.
-# Discipl2.exe table 0x6ef018 as (dr, dc): the land front spreads in four directions.
-LAND_STEPS = ((1,0),(-1,0),(0,1),(0,-1))
-# Discipl2.exe table 0x6f1690 as (dr, dc): the ring a painted tile checks for a mine.
-MINE_RING = ((-1,-1),(0,-1),(1,-1),(-1,0),(1,0),(-1,1),(0,1),(1,1))
 
 
 def reachable_tiles(size, start, blocked):
@@ -42,71 +36,6 @@ def reachable_tiles(size, start, blocked):
                     seen.add(tile)
                     queue.append(tile)
     return seen
-
-
-def _heap_push(heap, item):
-    """MSVC push_heap of a minimum-depth heap; equal depths keep the original's order."""
-    heap.append(item)
-    hole = len(heap)-1
-    while hole > 0 and item[0] < heap[(hole-1)//2][0]:
-        heap[hole] = heap[(hole-1)//2]
-        hole = (hole-1)//2
-    heap[hole] = item
-
-
-def _heap_pop(heap):
-    """MSVC pop_heap: Discipl2.exe 0x5e1f2f, sift the hole down, then the last item up."""
-    top, last = heap[0], heap.pop()
-    if not heap:
-        return top
-    hole, child = 0, 2
-    while child < len(heap):
-        if heap[child-1][0] < heap[child][0]:
-            child -= 1
-        heap[hole] = heap[child]
-        hole, child = child, 2*child+2
-    if child == len(heap):
-        heap[hole] = heap[child-1]
-        hole = child-1
-    while hole > 0 and last[0] < heap[(hole-1)//2][0]:
-        heap[hole] = heap[(hole-1)//2]
-        hole = (hole-1)//2
-    heap[hole] = last
-    return top
-
-
-@lru_cache(maxsize=64)
-def land_order(size, start, rejected):
-    """Tiles one source's land front visits, in the original order (Discipl2.exe 0x5e1499).
-
-    A rejected tile (0x5e119b) is neither painted nor spread through. Tiles the owner
-    already has are spread through for free, so the order does not depend on ownership.
-    The start tile itself, the middle of a fort, is never painted.
-    """
-    heap, seen, order = [], {start}, []
-
-    def spread(tile, depth):
-        for dr, dc in LAND_STEPS:
-            r, c = tile[0]+dr, tile[1]+dc
-            if 0 < r < size-1 and 0 < c < size-1:
-                _heap_push(heap, (depth+1, r, c))
-
-    spread(start, 1)
-    while heap:
-        depth, r, c = _heap_pop(heap)
-        if (r, c) in seen:
-            continue
-        seen.add((r, c))
-        if (r, c) not in rejected:
-            order.append(r*size+c)
-            spread((r, c), depth)
-    return tuple(order)
-
-
-def fort_center(tiles):
-    """Where a fort's front starts: corner + size/2, Discipl2.exe 0x5dac34."""
-    rows, columns = [t[0] for t in tiles], [t[1] for t in tiles]
-    return (min(rows)+(max(rows)-min(rows)+1)//2, min(columns)+(max(columns)-min(columns)+1)//2)
 
 
 class TerritoryRules:
@@ -129,12 +58,10 @@ class TerritoryRules:
         lord = lord_settings(game_map)
         self.lord = lord['id']
         self.lord_regen = lord['regeneration']
-        faction_mana = dict(legions=0, empire=1, undead_hordes=2, mountain_clans=3, elves=4)
         self.passive_mana_income = game_map.get('passive_mana_income_enabled', True)
         if type(self.passive_mana_income) is not bool:
             raise ValueError('passive_mana_income_enabled must be a boolean')
-        self.base_income = jnp.array([100]+[25 if self.passive_mana_income and
-            i == faction_mana[game_map['faction']] else 0 for i in range(5)], jnp.int32)
+        self.base_income = jnp.array(base_income(game_map['faction'], self.passive_mana_income), jnp.int32)
         self.heroes = jnp.array([bool(r.get('hero')) for r in progression.rows])
         self.regen = jnp.array([int(r.get('regeneration',r.get('game_data',{}).get('REGEN',0)) or 0) for r in progression.rows],jnp.int32)
         self.growth = jnp.array(CITY_GROWTH,jnp.int32)
@@ -263,7 +190,7 @@ class TerritoryRules:
             self.observation_size += 25+len(self.mines)
         self.metadata = dict(cities=[dict(c,action=start+i) for i,c in enumerate(self.cities)],
             mines=self.mines, resource_kinds=RESOURCE_KINDS, resource_names=RESOURCE_NAMES,
-            mine_income=50,base_income=self.base_income.tolist(),capital_growth=10,
+            mine_income=MINE_INCOME,base_income=self.base_income.tolist(),capital_growth=CAPITAL_GROWTH,
             city_growth=CITY_GROWTH,city_bonus=CITY_BONUS,city_costs=self.costs.tolist(),
             city_capture_percent=CITY_CAPTURE_PERCENT,
             capital_regeneration=35,capital_armor=50,own_land_regeneration=10,
@@ -278,29 +205,10 @@ class TerritoryRules:
         Sources: docs/WORLD.md#territory-владения-и-доход. A captured neutral city also stops
         other sources' fronts in the original; these orders treat it as neutral throughout.
         """
-        tiles = lambda points: {tuple(p) for p in points}
-        capital = tiles(game_map.get('capital_footprint', [self.capital]))
-        cities = [tiles(c.get('footprint', [c['position']])) for c in self.cities]
-        opponents = [tiles(s.get('footprint', [s['position']])) for s in self.opponent_sources]
-        # Discipl2.exe 0x5e119b, 0x5e5c82: real players' forts stop a front except its own
-        # source. Neutral cities, sites, ruins and ordinary landmarks do not stop it.
-        real_forts = [capital, *(f for f, c in zip(cities, self.cities) if not c.get('neutral', True)), *opponents,
-                      *(tiles(c.get('footprint', [c['position']])) for c in game_map.get('enemy_capitals', []))]
-        ground = tiles(game_map.get('land_blocked', game_map.get('obstacles', []))) | water | mine_tiles
-        forts = (capital, *cities, *opponents)
-        orders = [land_order(self.size, fort_center(fort),
-                             frozenset(ground.union(*(f for f in real_forts if f is not fort))-fort))
-                  for fort in forts]
-        owners = [0]*(self.size*self.size)
-        for r, c in game_map.get('foreign_land', []):
-            owners[r*self.size+c] = 2
-        for fort in opponents:
-            for r, c in fort:
-                owners[r*self.size+c] = 2
-        for r, c in game_map.get('starting_land', capital):
-            owners[r*self.size+c] = 1
+        orders, owners = land_layout(game_map, self.capital, mine_tiles, water)
         self.initial_owners = jnp.array(owners, jnp.int8)
-        self.source_owner = jnp.array([1]*(1+self.count)+[2]*len(opponents), jnp.int8)
+        me = [1]*(1+self.count)+[2]*len(self.opponent_sources)
+        self.source_owner = jnp.array(me, jnp.int8)
         # Padded so that a window read at the end of an order needs no clamping; a tile outside
         # the order has a rank no pointer reaches.
         width = max(map(len, orders))+LAND_CHUNK
@@ -314,41 +222,11 @@ class TerritoryRules:
         self.reachable_counts = self.land_lengths[:1+self.count]
         self.opponent_counts = self.land_lengths[1+self.count:]
         # Everything before a source's pointer is already the owner's: fronts skip it next time.
-        me = [1]*(1+self.count)+[2]*len(opponents)
         pointers = [next((i for i, cell in enumerate(o) if owners[cell] != m), len(o)) for o, m in zip(orders, me)]
         self.initial_claims = jnp.array(pointers[:1+self.count], jnp.int32)
         self.initial_opponent_claims = jnp.array(pointers[1+self.count:], jnp.int32)
-        # Discipl2.exe 0x60c3b5/0x60c411: a painted tile that touches a mine also paints the
-        # mine and its ring, outside the quota; those tiles can touch further mines in turn.
-        # Both tables hold one bit per mine: a tile's touch_bits name the mine it touches, its
-        # paint_bits every mine whose touch paints it.
         mines = [tuple(m['position']) for m in self.mines]
-        if len(mines) > 32:
-            raise ValueError('A map holds at most 32 mines')
-        index = {tile: i for i, tile in enumerate(mines)}
-
-        def touched(r, c):
-            return next((index[(r+dr, c+dc)] for dr, dc in MINE_RING if (r+dr, c+dc) in index),
-                        index.get((r, c), -1))
-
-        touch = [0]*(self.size*self.size)
-        paint = [0]*(self.size*self.size)
-        inside = lambda r, c: 0 < r < self.size-1 and 0 < c < self.size-1
-        for i, (r, c) in enumerate(mines):
-            for dr, dc in ((0,0), *MINE_RING):
-                if inside(r+dr, c+dc):
-                    touch[(r+dr)*self.size+c+dc] = 1 << touched(r+dr, c+dc)
-            pending, done = [i], {i}
-            while pending:
-                mr, mc = mines[pending.pop()]
-                for dr, dc in ((0,0), *MINE_RING):
-                    tile = (mr+dr, mc+dc)
-                    if inside(*tile) and tile not in water:
-                        paint[tile[0]*self.size+tile[1]] |= 1 << i
-                        chained = touched(*tile)
-                        if chained >= 0 and chained not in done:
-                            done.add(chained)
-                            pending.append(chained)
+        touch, paint = mine_masks(self.size, mines, water)
         self.touch_bits = jnp.array(touch, jnp.uint32)
         self.paint_bits = jnp.array(paint, jnp.uint32)
 
@@ -472,7 +350,7 @@ class TerritoryRules:
 
     def income(self,state,known=True):
         sources = self.mine_ownership(state) & known
-        income = self.base_income+50*jnp.sum(self.mine_onehot*sources[:,None],axis=0)
+        income = self.base_income+MINE_INCOME*jnp.sum(self.mine_onehot*sources[:,None],axis=0)
         return income if self.passive_mana_income else income.at[1:].set(0)
 
     def next_turn(self,state,resting=True):
@@ -480,7 +358,7 @@ class TerritoryRules:
 
         A flag rather than lax.cond: under vmap a cond would select over every field of the state.
         """
-        state = self._spread(state, jnp.where(resting, jnp.concatenate((jnp.array([10],jnp.int32),
+        state = self._spread(state, jnp.where(resting, jnp.concatenate((jnp.array([CAPITAL_GROWTH],jnp.int32),
             jnp.where(state.city_owned,self.growth[state.city_levels],0), self.opponent_growth)), 0))
         income = self.income(state)
         return state.replace(gold=jnp.where(resting,add_resource(state.gold,income[0]),state.gold),
