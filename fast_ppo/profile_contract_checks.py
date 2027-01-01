@@ -97,6 +97,8 @@ class ProfileContract(unittest.TestCase):
             for value in ("0", "-1", "nan", "inf"):
                 with self.assertRaises(SystemExit):
                     parse_args([*args, "--seconds", value])
+            with self.assertRaises(SystemExit):
+                parse_args([*args, "--summary-interval", "0"])
             (Path(output)/"prior").touch()
             with self.assertRaises(SystemExit):
                 parse_args(args)

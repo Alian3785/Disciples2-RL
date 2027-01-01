@@ -16,6 +16,7 @@ from stoa import ArraySpace, DictSpace, DiscreteSpace, StepType, TimeStep
 
 from cuda_driver import Cuda, DEV, REF, S
 import march
+import train
 from profile_spec import ROOT, METRICS, Profile
 
 
@@ -49,7 +50,12 @@ class MarchEnv:
         self.spec = spec
         self.launcher = _load_launcher()
         gpu = self.gpu = Cuda()
-        gpu.build(spec.source, ["-DREST_HP=97", "-DCAST_HP=25", "--diag-suppress=177"])
+        # March overrides the generic arena's HP thresholds. In particular
+        # the saga uses Party::wounded to open the healing spell window.
+        native = train.parse(["--arena", "march"])
+        self.hp_thresholds = dict(rest_hp=native.rest_hp, cast_hp=native.cast_hp)
+        gpu.build(spec.source, [f"-DREST_HP={native.rest_hp}", f"-DCAST_HP={native.cast_hp}",
+                                "--diag-suppress=177"])
         march.upload(gpu)
         ptr, size = DEV(), S()
         gpu.call("cuModuleGetGlobal_v2", REF(ptr), REF(size), gpu.module, b"profile_bytes")

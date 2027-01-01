@@ -175,7 +175,9 @@ def parse_args(argv=None):
     a = parser.parse_args(argv)
     if not math.isfinite(a.seconds) or a.seconds <= 0 or not 0 <= a.seed < 2**31:
         parser.error("Use a positive time budget and seed in 0..2^31-1")
-    if a.output.exists() and any(a.output.iterdir()):
+    if a.summary_interval <= 0:
+        parser.error("--summary-interval must be positive")
+    if a.output.exists() and (not a.output.is_dir() or any(a.output.iterdir())):
         parser.error("--output must be new or empty")
     return a
 
@@ -190,6 +192,7 @@ def train(args, output, env, prepare_start):
     descriptor = dict(map=args.map, backend="cuda_march", policy="stoix_ff_ppo", seed=args.seed,
                       budget_seconds=args.seconds, gpu=env.gpu.name, sm=env.gpu.sm, jax=jax.__version__,
                       signature=march.signature(spec.source), cubin=env.gpu.build_id, block=args.block,
+                      hp_thresholds=env.hp_thresholds,
                       days=march.MAX_DAYS, limit=march.LIMIT, parties=len(getattr(march.board, "CONTROL", [0])),
                       planters=march.PLANTERS if args.map in march.SAGA else "not_present",
                       start=march.board.start_metadata(), target=march.board.target_metadata(),

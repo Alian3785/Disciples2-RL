@@ -24,7 +24,8 @@ __device__ __noinline__ void ProfileStep::finish(Episode &ep,Party &p) {
     metrics[PM_VICTORIES]=ep.victories;
     metrics[PM_PERSONAL]=s.personal;metrics[PM_SQUADS]=s.won;
     metrics[PM_TOWNS]=s.city_peak;metrics[PM_LEVEL]=p.level();
-    metrics[PM_DAYS]=ep.nights+1;metrics[PM_HIRES]=ep.m[M_hires];
+    // Salt ends after night DAYS. No order was issued on day DAYS+1.
+    metrics[PM_DAYS]=min(DAYS,ep.nights+1);metrics[PM_HIRES]=ep.m[M_hires];
     metrics[PM_KILL]=s.tracked;metrics[PM_KEY]=s.key;
     metrics[PM_FRESH]=s.visits_total;metrics[PM_BAGS]=s.loot;
     metrics[PM_WALKS]=ep.m[M_walks];metrics[PM_SPELLS]=s.spells;
