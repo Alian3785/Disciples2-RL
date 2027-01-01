@@ -164,6 +164,7 @@ class ProgressionRules:
         used_ids = set(hero) | {i for squad in enemies for i in squad}
         if self.capital_defender_id is not None:
             used_ids.add(self.capital_defender_id)
+        used_ids.update(self.ids[r['unit']] for r in game_map.get('initial_capital_reserves', []))
         # Feature pruning must include every recruit and its later promotions.
         # This host-only closure runs at construction, never in the JAX step.
         reached = set(hero)
@@ -229,7 +230,10 @@ class ProgressionRules:
         self.secondary_early = jnp.array([r['growth'].get('secondary_early', [0, 0]) for r in rows], jnp.float32)
         self.secondary_late = jnp.array([r['growth'].get('secondary_late', [0, 0]) for r in rows], jnp.float32)
         self.capital_guards = jnp.array([r['name'] in CAPITAL_GUARDS for r in rows])
-        self.lockable = jnp.array([i > 0 and not (r.get('leader') or r.get('hero'))
+        type_locks_enabled = game_map.get('unit_type_locks', False)
+        if type(type_locks_enabled) is not bool:
+            raise ValueError('unit_type_locks must be true or false')
+        self.lockable = jnp.array([type_locks_enabled and i > 0 and not (r.get('leader') or r.get('hero'))
                                   for i, r in enumerate(rows)]) & ~self.capital_guards
         self.secondary_sources = jnp.array([_source(r['secondary_attack_type'])+1
             if r.get('secondary_attack_type') else 0 for r in rows], jnp.uint32)
@@ -411,6 +415,13 @@ class ProgressionRules:
             locks = jnp.where(state.garrison_battle, state.garrison_type_locked[site], locks)
         return locks
 
+    def rewardable_promotions(self, state, promoted):
+        """Keep the party promotion bits for fighters without a type lock."""
+        slots = jnp.arange(6, dtype=jnp.uint32)
+        bits = jnp.uint32(1) << slots
+        unlocked = jnp.sum(jnp.where(self.type_locks(state), jnp.uint32(0), bits), dtype=jnp.uint32)
+        return promoted & unlocked
+
     def missing_upgrade_building(self, state, ids, levels):
         """An own-faction, permitted evolution is waiting for its building."""
         bits = self.building_bits[ids]
@@ -435,7 +446,7 @@ class ProgressionRules:
         return blocked.astype(jnp.float32)
 
     def training_reward(self, state, gains, promoted, victory):
-        """Pay real party promotions; charge once per fighter/battle for discarded XP."""
+        """Pay eligible party promotions; charge once per fighter/battle for discarded XP."""
         ids, levels = state.unit_ids[:6], state.unit_levels[:6]
         required = self.required_xp(ids, levels)
         wasted = (self.missing_upgrade_building(state, ids, levels)

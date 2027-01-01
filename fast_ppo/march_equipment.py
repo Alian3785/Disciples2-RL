@@ -11,7 +11,7 @@ import numpy as np
 
 import march_land  # set up standalone imports of the campaign data
 from stoix.envs import number_grid_item_catalog as db
-from stoix.envs.number_grid_hero_skills import lore_levels
+import march_skills as skills
 
 # Three non-castable scroll trophies are VALUABLE in the JAX campaigns.
 ITEMS = {p["key"]:p for p in db.BASE_ITEMS if not p["key"].endswith("_scroll")}
@@ -27,7 +27,7 @@ RUIN_START, CITY_START, START = N_CHESTS, N_CHESTS+2, N_CHESTS+4
 # The two caches also exist in the reduced Claw-only equipment profile.
 CLAW_GOODS = ({},)*len(DEFAULT_CHESTS)+GEMS+({},)*5
 SALE_COUNTERS = ("gear_sale","sale_gold","sale_count","sale_events",
-                 *(f"sold_source_{i}" for i in range(START+1)))
+                 *(f"sold_source_{i}" for i in range(16)))
 SLOTS = ("artifact_1", "artifact_2", "banner", "book", "boots")
 COUNTERS = ("gear_found","gear_equips","gear_replacements","gear_boot_mp","gear_xp",
             "gear_drained","gear_proc","gear_fast_retreat","gear_discount",
@@ -90,8 +90,15 @@ def pickups_by_chest(a):
     return [a["artifact" if i==2 else f"bag{i}"] for i in range(N_CHESTS)]
 
 
-def sale_metrics(a, n, gear):
+def acquisitions(a,n,gear):
     sources = pickups_by_chest(a)+[a["ruin0"],a["ruin1"],a["city0"],a["city1"],n]
+    if gear:
+        sources.extend(a[f"event_gear_{i}"] for i in range(len(gear.sources)-START-1))
+    return sources
+
+
+def sale_metrics(a, n, gear):
+    sources = acquisitions(a,n,gear)
     prices = sale_prices()
     acquired, sold = {}, {}
     for i,(items,count) in enumerate(zip(merchandise(gear),sources,strict=True)):
@@ -102,7 +109,7 @@ def sale_metrics(a, n, gear):
             acquired[key] = acquired.get(key,0)+q*count
             sold[key] = sold.get(key,0)+q*trades
     gross = sum(prices[key]*count for key,count in sold.items())
-    batches = sum(a[f"sold_source_{i}"] for i in range(START+1))
+    batches = sum(a[f"sold_source_{i}"] for i in range(len(sources)))
     credited = a["sale_gold"]
     if (gross!=a["gear_sale"] or sum(sold.values())!=a["sale_count"]
             or not 0<=gross-credited<=a["gold_overflow"]
@@ -117,7 +124,7 @@ def sale_metrics(a, n, gear):
 
 
 class Equipment:
-    def __init__(self, spec, start, lord, require_skills=True):
+    def __init__(self, spec, start, *, require_skills=True, gifts=()):
         if spec is None:
             spec = DEFAULT
         if not isinstance(spec,dict) or set(spec)-{"chests","initial_items","cities","ruins"}:
@@ -128,6 +135,19 @@ class Equipment:
                 raise ValueError(f"{group} allows up to {number} loot lists")
             return raw+[{} for _ in range(number-len(raw))]
         sources = contents("chests",N_CHESTS)+contents("ruins",2)+contents("cities",2)+[spec.get("initial_items",{})]
+        self._init_sources([*sources,*gifts], start, require_skills)
+        self.layout = dict(chests=self.sources[:RUIN_START],ruins=self.sources[RUIN_START:CITY_START],
+                           cities=self.sources[CITY_START:START],initial_items=self.sources[START])
+
+    @classmethod
+    def from_sources(cls, sources, start):
+        """Maps with explicit source indices need no padded empty treasure rows."""
+        instance = cls.__new__(cls)
+        instance._init_sources(sources, start, True)
+        instance.layout = None
+        return instance
+
+    def _init_sources(self, sources, start, require_skills):
         self.sources = []
         for i,raw in enumerate(sources):
             if isinstance(raw,dict) and set(raw)=={"items"}:
@@ -138,16 +158,12 @@ class Equipment:
             self.sources.append({k:n for k,n in raw.items() if n})
         if sum(sum(s.values()) for s in self.sources)>1000:
             raise ValueError("Equipment capacity is 1000 per scenario")
-        self.layout = dict(chests=self.sources[:RUIN_START],ruins=self.sources[RUIN_START:CITY_START],
-                           cities=self.sources[CITY_START:START],initial_items=self.sources[START])
         self.keys = list(dict.fromkeys(k for s in self.sources for k in s))
         self.rows = [{}]+[ITEMS[k] for k in self.keys]
         self.tools = []
         self.tokens = []
         self.offsets = [0]
-        self.lord = lord
         self.require_skills = require_skills
-        self.unlock = lore_levels(dict(lord_type=lord)) if require_skills else (1,)*5
         for items in self.sources:
             for k,n in items.items():
                 index=self.keys.index(k)+1
@@ -210,7 +226,8 @@ class Equipment:
 
     def metadata(self, board):
         return dict(policy="price",layout=self.layout,positions_yx=board.CHESTS,slots=SLOTS,
-                    require_skills=self.require_skills, unlock_levels=dict(zip(SLOTS,self.unlock)),
+                    require_skills=self.require_skills, unlock_skills=dict(zip(SLOTS,skills.SLOT_LORE)),
+                    tool_skills=dict(orb="orb_lore", talisman="talisman_lore"),
                     items=self.rows[1:],combat_copies=[item["key"] for item in self.tools],
                     battle_selection="by_key",equip_actions=self.root,
                     equip_groups=self.groups,equip_pages=self.pages,
@@ -283,14 +300,16 @@ class Equipment:
         ids={k:i+1 for i,k in enumerate(self.keys)}
         constants = dict(GEAR_CLAW=ids.get("bethrezens_claw",-1),
                          GEAR_RUIN=RUIN_START,GEAR_CITY=CITY_START,GEAR_START=START,
-                         GEAR_MAGE=int(self.lord=="mage"),N_TOOLS=len(self.tools))
+                         GEAR_REQUIRE_SKILLS=int(self.require_skills),N_TOOLS=len(self.tools))
         # ID zero is empty. Item lookup and strict price comparison preserve
         # arrival order, except the banner ordering defined in the catalogue.
         def field(name,fn,typ="int"):
             lut("gear_"+name,(fn(p) for p in self.rows),typ)
         lut("gear_offsets",self.offsets)
-        lut("gear_unlock",self.unlock)
+        lut("gear_skill",map(skills.bit,skills.SLOT_LORE))
         lut("gear_loot",self.tokens or [0])
+        if self.tools:
+            lut("tool_skill",(skills.bit(t["category"]+"_lore") for t in self.tools))
         field("score",lambda p:16*p.get("price",0)+p.get("priority",0) if p else -1)
         field("slot",lambda p:(0,2,3,4,5,6)[p.get("category",4)])
         field("armor",lambda p:p.get("armor",0))
@@ -341,7 +360,7 @@ class Equipment:
 
     def metrics(self,a,n):
         pickups=pickups_by_chest(a)
-        sources=pickups+[a["ruin0"],a["ruin1"],a["city0"],a["city1"],n]
+        sources=acquisitions(a,n,self)
         awarded=sum(count*sum(s.values()) for count,s in zip(sources,self.sources,strict=True))
         uses=sum(count*q*db.MAGIC_BY_KEY[k]["uses"] for count,s in zip(sources,self.sources,strict=True)
                  for k,q in s.items() if k in db.MAGIC_BY_KEY)

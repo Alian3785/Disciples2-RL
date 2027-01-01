@@ -1,0 +1,890 @@
+{
+  "setup": {
+    "map_name": "Соляная темница",
+    "objective": "the_salty_dungeon",
+    "faction": "legions",
+    "hero": "duke",
+    "lord": "warrior",
+    "algorithm": "PPO",
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "seed": 202612430,
+    "holdout_seed": 3854002675,
+    "observations": "menus",
+    "observation_rows": 105280,
+    "decision_heads": 54,
+    "signature": "c727556252d3ecac6fc45e7af55e6197e87414410c4811035eaae0ab86a54cce",
+    "terrain": "mixed",
+    "landscape": {
+      "size": 74,
+      "terrain": {
+        "forest": 958,
+        "water": 1001,
+        "road": 75
+      },
+      "enemies": 97,
+      "cities": 8,
+      "ruins": 7,
+      "merchants": 3,
+      "towers": 1,
+      "chests": 37
+    },
+    "days": 300,
+    "limit": 5000,
+    "start_utc": "2026-12-30T05:00:28.619032+00:00",
+    "finished_utc": "2026-12-30T05:10:46.547880+00:00",
+    "budget": 600,
+    "weights_sha256": "27d03e0063851710d20c7aaabcde820b5d095619c7de52f51c6daa1b63383b4a",
+    "adam_sha256": "1348aa67fb9632f00e266c22716f84c7d22c59b3a6ee3a85d5f8a0b0b39b7b96",
+    "initialization": "fresh",
+    "target": {
+      "item": "runic_key",
+      "ruin": "Древняя крепость гномов",
+      "entrance_yx": [
+        60,
+        3
+      ],
+      "position_yx": [
+        11,
+        40
+      ],
+      "radius": 1,
+      "tracked_enemy": "S103KC002B",
+      "description": "Доставить рунический ключ ко входу в темницу",
+      "source_sha256": "b9a324141d8f8c5b0c7f0a4764cb06c855a9d3a9cc6a6291bdc71a0e76fb10ae"
+    },
+    "initial_party": {
+      "formation": [
+        "possessed",
+        "duke",
+        null,
+        "cultist",
+        null,
+        null
+      ],
+      "levels": [
+        1,
+        4,
+        0,
+        1,
+        0,
+        0
+      ],
+      "health": [
+        64,
+        195,
+        0,
+        45,
+        0,
+        0
+      ],
+      "at_yx": [
+        11,
+        16
+      ],
+      "garrison": {
+        "name": "Ашкаэль",
+        "key": "g000uu3003",
+        "slot": 4,
+        "hp": 900,
+        "armor_bonus": 50
+      },
+      "gold": 650,
+      "mana": [
+        25,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "batch": 1536,
+    "epochs": 3,
+    "scenario_sha256": "b9a324141d8f8c5b0c7f0a4764cb06c855a9d3a9cc6a6291bdc71a0e76fb10ae",
+    "route_count": "One PPO click can move multiple cells. Battle and management choices are separate decisions.",
+    "validation": "Control uses 8192 episodes per mode every ~10 seconds. Final weights are checked separately over the same holdout seed for all runs. Comparisons are single-seed.",
+    "progression": "Hire credit for new peak party load only. Field victory reward includes personal army XP and promotions.",
+    "hyperparameters": {
+      "batch": 1536,
+      "epochs": 3,
+      "gamma": 0.99975,
+      "gae": 0.999,
+      "clip": 0.2,
+      "lr": 0.0032,
+      "final_lr": 0.0003,
+      "vf": 0.018,
+      "entropy": 0.022,
+      "final_entropy": 0.0003,
+      "branch_entropy": 12.0,
+      "reward_scale": 0.05,
+      "seed": 202612430,
+      "holdout": 65536
+    },
+    "navigation": {
+      "phases": [
+        "siege",
+        "before_day_20",
+        "from_day_20",
+        "delivery"
+      ],
+      "travel_cost_per_tile": 0.015625,
+      "rest_in_direction_menu": "only_if_no_exit",
+      "stalled_after_nights": 3
+    },
+    "rewards": {
+      "SALT_KEY_REWARD": 100,
+      "SALT_DRAGON_REWARD": 100,
+      "SALT_WIN_REWARD": 102
+    }
+  },
+  "performance": {
+    "updates": 2160,
+    "warmup_seconds": 4.091119699998671,
+    "wall_seconds": 603.350150600003,
+    "active_training_seconds": 530.956158500001,
+    "time_with_final_check": 617.9288636000019,
+    "active_steps_per_second": 7672233.360110828,
+    "wall_steps_per_second": 6751667.415594377,
+    "active_episodes_per_second": 6248.65150707164,
+    "cells_per_second": 6236621.159748717,
+    "first_win": {
+      "update": 320,
+      "elapsed": 31.165099100002408,
+      "steps": 237928471,
+      "wins": 2,
+      "episodes": 24576
+    },
+    "first_key_battle": {
+      "update": 144,
+      "elapsed": 7.42112580000321,
+      "steps": 71898904,
+      "visits": 54,
+      "episodes": 24576
+    }
+  },
+  "training": {
+    "episodes": 3317760,
+    "steps": 4073619552,
+    "win_rate": 0.17676384066358025,
+    "loss_rate": 0.7755304783950617,
+    "timeout_rate": 0.047705680941358075,
+    "key_rate": 0.44136766975308644,
+    "beat_dragon": 0.28392077787422837,
+    "wins_with_key": 0.4004911387425974,
+    "days_to_win": 259.02945639941345,
+    "days_to_key": 102.30629998798103,
+    "nights": 123.27096565152392,
+    "fights_won": 29.210183075327933,
+    "map_steps": 919.904800226659,
+    "battle_steps": 307.91745093074843,
+    "hero_level": 4.5183313440393515,
+    "hires": 2.029337866512346,
+    "hire_expansion": 1.9921025028935184,
+    "party_xp": 6852.383450882523,
+    "party_promotions": 7.259358121141975,
+    "skills": {
+      "picks": 0.5183229046103395,
+      "pending": 8.439429012345678e-06,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.0005316840277777777,
+        "banner_bearer": 0.0005190248842592592,
+        "orb_lore": 0.0004831573109567901,
+        "marching_lore": 0.0005075713734567901,
+        "talisman_lore": 0.00044427565586419753,
+        "leadership": 0.0008876470871913581,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.002063741801697531,
+        "weapon_master": 0.0009633005401234568,
+        "forestwalk": 0.0,
+        "keen_sight": 1.2056327160493827e-06,
+        "might": 0.21986973138503085,
+        "natural_armor": 0.29159794560185187,
+        "accuracy": 0.00045361930941358026,
+        "first_strike": 0.0,
+        "toughness": 0.0,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 1.1115050516010803,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 1.8486044801311727,
+    "ruins": 0.5746988932291667,
+    "chests": 5.263973584587191,
+    "siege_rate": 0.9997359664351851,
+    "defenses": 0.027649980709876544,
+    "garrison_win_rate": 1.0,
+    "capital_loss_rate": 0.0024462287808641975,
+    "totals": {
+      "wins": 586460,
+      "lost": 2573024,
+      "decision_limit": 39,
+      "day_limit": 158237,
+      "key_acquired": 1464352,
+      "key_delivered": 586460,
+      "dragon_beaten": 941981,
+      "salt_start": 3317760,
+      "siege_arrivals": 13317178,
+      "siege_cleared": 3310083,
+      "party_defenses": 13224085,
+      "party_defense_wins": 13187299,
+      "garrison_battles": 91736,
+      "garrison_decisions": 245916,
+      "garrison_wins": 91736,
+      "reserve_hires": 11156118,
+      "reserve_transfers": 320765,
+      "guardian_dead": 0,
+      "capital_losses": 8116,
+      "guardian_hp": 2985899183,
+      "walks": 3311372413,
+      "army_steps": 351070215,
+      "ambush_fights": 1444646,
+      "pursuit_fights": 4041626,
+      "zone_stops": 70865298,
+      "blocked_zones": 135791,
+      "spell_casts": 96498783,
+      "spell_kills": 8785,
+      "casts_summon": 17032751,
+      "summon_wins": 290500,
+      "summon_losses": 16411565,
+      "summon_retreats": 330686,
+      "hired_places": 6609318,
+      "party_battle_xp": 22734563718,
+      "party_promotions": 24084808,
+      "tower_buys": 699593,
+      "town_upgrades": 12946874,
+      "gear_found": 4229790,
+      "gear_equips": 47048,
+      "sale_count": 271174,
+      "skill_picks": 1719671,
+      "illegal_service": 0
+    },
+    "timeout_episodes": 158276,
+    "events": {
+      "S103EV000D": 1122390,
+      "S103EV000E": 3317760,
+      "S103EV0010": 696535,
+      "S103EV0014": 1444646,
+      "S103EV001B": 2986240
+    },
+    "loss_leaders": [
+      {
+        "index": 29,
+        "source": "S103KC001C",
+        "at": [
+          57,
+          7
+        ],
+        "name": "Тамплиер",
+        "losses": 392929
+      },
+      {
+        "index": 41,
+        "source": "S103KC002D",
+        "at": [
+          58,
+          50
+        ],
+        "name": "Жезловик гномов",
+        "losses": 348332
+      },
+      {
+        "index": 17,
+        "source": "S103KC000F",
+        "at": [
+          28,
+          14
+        ],
+        "name": "Человек ящер",
+        "losses": 301112
+      },
+      {
+        "index": 32,
+        "source": "S103KC0022",
+        "at": [
+          52,
+          15
+        ],
+        "name": "Орк",
+        "losses": 214908
+      },
+      {
+        "index": 20,
+        "source": "S103KC0012",
+        "at": [
+          33,
+          27
+        ],
+        "name": "Виверна",
+        "losses": 194455
+      }
+    ]
+  },
+  "sampled": {
+    "episodes": 65536,
+    "steps": 94253224,
+    "win_rate": 0.6728363037109375,
+    "loss_rate": 0.2812652587890625,
+    "timeout_rate": 0.0458984375,
+    "key_rate": 0.864471435546875,
+    "beat_dragon": 0.790069580078125,
+    "wins_with_key": 0.7783210364669749,
+    "days_to_win": 244.71078353554825,
+    "days_to_key": 71.43841564585026,
+    "nights": 202.3234100341797,
+    "fights_won": 67.10026550292969,
+    "map_steps": 993.7955322265625,
+    "battle_steps": 444.39453125,
+    "hero_level": 5.5084686279296875,
+    "hires": 2.0078125,
+    "hire_expansion": 2.0023193359375,
+    "party_xp": 18362.904693603516,
+    "party_promotions": 13.028884887695312,
+    "skills": {
+      "picks": 1.5084686279296875,
+      "pending": 0.0,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.0022735595703125,
+        "banner_bearer": 0.0016632080078125,
+        "orb_lore": 0.00164794921875,
+        "marching_lore": 0.001922607421875,
+        "talisman_lore": 0.0015716552734375,
+        "leadership": 0.00433349609375,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.0059814453125,
+        "weapon_master": 0.0051116943359375,
+        "forestwalk": 0.0,
+        "keen_sight": 0.0,
+        "might": 0.7734375,
+        "natural_armor": 0.7088165283203125,
+        "accuracy": 0.001708984375,
+        "first_strike": 0.0,
+        "toughness": 0.0,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 6.0934295654296875,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 5.997406005859375,
+    "ruins": 0.893157958984375,
+    "chests": 9.043792724609375,
+    "siege_rate": 0.999969482421875,
+    "defenses": 0.00286865234375,
+    "garrison_win_rate": 1.0,
+    "capital_loss_rate": 7.62939453125e-05,
+    "totals": {
+      "wins": 44095,
+      "lost": 18433,
+      "decision_limit": 0,
+      "day_limit": 3008,
+      "key_acquired": 56654,
+      "key_delivered": 44095,
+      "dragon_beaten": 51778,
+      "salt_start": 65536,
+      "siege_arrivals": 262201,
+      "siege_cleared": 65536,
+      "party_defenses": 262013,
+      "party_defense_wins": 262006,
+      "garrison_battles": 188,
+      "garrison_decisions": 532,
+      "garrison_wins": 188,
+      "reserve_hires": 254150,
+      "reserve_transfers": 511,
+      "guardian_dead": 0,
+      "capital_losses": 5,
+      "guardian_hp": 58982400,
+      "walks": 124556981,
+      "army_steps": 10025278,
+      "ambush_fights": 56268,
+      "pursuit_fights": 138057,
+      "zone_stops": 3304985,
+      "blocked_zones": 273,
+      "spell_casts": 2839633,
+      "spell_kills": 408,
+      "casts_summon": 209151,
+      "summon_wins": 3783,
+      "summon_losses": 204196,
+      "summon_retreats": 1172,
+      "hired_places": 131224,
+      "party_battle_xp": 1203431322,
+      "party_promotions": 853861,
+      "tower_buys": 6809,
+      "town_upgrades": 785462,
+      "gear_found": 100190,
+      "gear_equips": 1140,
+      "sale_count": 3167,
+      "skill_picks": 98859,
+      "illegal_service": 0
+    },
+    "timeout_episodes": 3008,
+    "events": {
+      "S103EV000D": 54148,
+      "S103EV000E": 65536,
+      "S103EV0010": 47072,
+      "S103EV0014": 56268,
+      "S103EV001B": 64199
+    },
+    "loss_leaders": [
+      {
+        "index": 29,
+        "source": "S103KC001C",
+        "at": [
+          57,
+          7
+        ],
+        "name": "Тамплиер",
+        "losses": 5595
+      },
+      {
+        "index": 71,
+        "source": "S103KC006B",
+        "at": [
+          50,
+          54
+        ],
+        "name": "Метатель топоров",
+        "losses": 2951
+      },
+      {
+        "index": 39,
+        "source": "S103KC002B",
+        "at": [
+          57,
+          44
+        ],
+        "name": "Зелёный дракон",
+        "losses": 2185
+      },
+      {
+        "index": 42,
+        "source": "S103KC002E",
+        "at": [
+          64,
+          65
+        ],
+        "name": "Скальной гигант",
+        "losses": 1264
+      },
+      {
+        "index": 41,
+        "source": "S103KC002D",
+        "at": [
+          58,
+          50
+        ],
+        "name": "Жезловик гномов",
+        "losses": 1154
+      }
+    ]
+  },
+  "greedy": {
+    "episodes": 65536,
+    "steps": 121989591,
+    "win_rate": 0.8411865234375,
+    "loss_rate": 0.1580810546875,
+    "timeout_rate": 0.000732421875,
+    "key_rate": 0.9218292236328125,
+    "beat_dragon": 0.889892578125,
+    "wins_with_key": 0.912518828728916,
+    "days_to_win": 194.60745900449862,
+    "days_to_key": 66.59465677917005,
+    "nights": 174.8199920654297,
+    "fights_won": 74.20941162109375,
+    "map_steps": 1408.5509338378906,
+    "battle_steps": 452.8625030517578,
+    "hero_level": 5.7174530029296875,
+    "hires": 2.0,
+    "hire_expansion": 2.0,
+    "party_xp": 19911.283782958984,
+    "party_promotions": 13.931182861328125,
+    "skills": {
+      "picks": 1.7174530029296875,
+      "pending": 0.0,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.0,
+        "banner_bearer": 0.0,
+        "orb_lore": 0.0,
+        "marching_lore": 0.0,
+        "talisman_lore": 0.0,
+        "leadership": 0.0,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.0,
+        "weapon_master": 0.0,
+        "forestwalk": 0.0,
+        "keen_sight": 0.0,
+        "might": 0.8984527587890625,
+        "natural_armor": 0.819000244140625,
+        "accuracy": 0.0,
+        "first_strike": 0.0,
+        "toughness": 0.0,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 0.0,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 6.9304656982421875,
+    "ruins": 0.9218292236328125,
+    "chests": 8.67486572265625,
+    "siege_rate": 1.0,
+    "defenses": 0.0,
+    "garrison_win_rate": 0.0,
+    "capital_loss_rate": 0.0,
+    "totals": {
+      "wins": 55128,
+      "lost": 10360,
+      "decision_limit": 0,
+      "day_limit": 48,
+      "key_acquired": 60413,
+      "key_delivered": 55128,
+      "dragon_beaten": 58320,
+      "salt_start": 65536,
+      "siege_arrivals": 262388,
+      "siege_cleared": 65536,
+      "party_defenses": 262388,
+      "party_defense_wins": 262388,
+      "garrison_battles": 0,
+      "garrison_decisions": 0,
+      "garrison_wins": 0,
+      "reserve_hires": 229843,
+      "reserve_transfers": 0,
+      "guardian_dead": 0,
+      "capital_losses": 0,
+      "guardian_hp": 58982400,
+      "walks": 122667434,
+      "army_steps": 9104144,
+      "ambush_fights": 60114,
+      "pursuit_fights": 111653,
+      "zone_stops": 3693641,
+      "blocked_zones": 605,
+      "spell_casts": 2419838,
+      "spell_kills": 0,
+      "casts_summon": 0,
+      "summon_wins": 0,
+      "summon_losses": 0,
+      "summon_retreats": 0,
+      "hired_places": 131072,
+      "party_battle_xp": 1304905894,
+      "party_promotions": 912994,
+      "tower_buys": 0,
+      "town_upgrades": 113790,
+      "gear_found": 59371,
+      "gear_equips": 0,
+      "sale_count": 0,
+      "skill_picks": 112555,
+      "illegal_service": 0
+    },
+    "timeout_episodes": 48,
+    "events": {
+      "S103EV000D": 59508,
+      "S103EV000E": 65536,
+      "S103EV0010": 55176,
+      "S103EV0014": 60114,
+      "S103EV001B": 65095
+    },
+    "loss_leaders": [
+      {
+        "index": 71,
+        "source": "S103KC006B",
+        "at": [
+          50,
+          54
+        ],
+        "name": "Метатель топоров",
+        "losses": 3031
+      },
+      {
+        "index": 29,
+        "source": "S103KC001C",
+        "at": [
+          57,
+          7
+        ],
+        "name": "Тамплиер",
+        "losses": 2786
+      },
+      {
+        "index": 41,
+        "source": "S103KC002D",
+        "at": [
+          58,
+          50
+        ],
+        "name": "Жезловик гномов",
+        "losses": 1698
+      },
+      {
+        "index": 39,
+        "source": "S103KC002B",
+        "at": [
+          57,
+          44
+        ],
+        "name": "Зелёный дракон",
+        "losses": 1188
+      },
+      {
+        "index": 28,
+        "source": "S103KC001B",
+        "at": [
+          63,
+          3
+        ],
+        "name": "Дракон смерти",
+        "losses": 445
+      }
+    ]
+  },
+  "control": [
+    {
+      "seconds": 0.12,
+      "steps": 0,
+      "sampled": 0.0,
+      "key": 0.0,
+      "dragon": 0.0,
+      "greedy": 0.0
+    },
+    {
+      "seconds": 61.68,
+      "steps": 434721428,
+      "sampled": 0.0,
+      "key": 0.1004638671875,
+      "dragon": 0.000244140625,
+      "greedy": 0.0
+    },
+    {
+      "seconds": 125.38,
+      "steps": 845995211,
+      "sampled": 0.007080078125,
+      "key": 0.3223876953125,
+      "dragon": 0.07421875,
+      "greedy": 0.0
+    },
+    {
+      "seconds": 182.24,
+      "steps": 1202043436,
+      "sampled": 0.0706787109375,
+      "key": 0.4400634765625,
+      "dragon": 0.153564453125,
+      "greedy": 0.0447998046875
+    },
+    {
+      "seconds": 243.85,
+      "steps": 1608798730,
+      "sampled": 0.11962890625,
+      "key": 0.5340576171875,
+      "dragon": 0.2613525390625,
+      "greedy": 0.3695068359375
+    },
+    {
+      "seconds": 292.59,
+      "steps": 1941764138,
+      "sampled": 0.1451416015625,
+      "key": 0.572998046875,
+      "dragon": 0.30419921875,
+      "greedy": 0.3472900390625
+    },
+    {
+      "seconds": 358.11,
+      "steps": 2383182560,
+      "sampled": 0.2296142578125,
+      "key": 0.6234130859375,
+      "dragon": 0.419189453125,
+      "greedy": 0.48681640625
+    },
+    {
+      "seconds": 421.59,
+      "steps": 2809512033,
+      "sampled": 0.34521484375,
+      "key": 0.7020263671875,
+      "dragon": 0.5372314453125,
+      "greedy": 0.63818359375
+    },
+    {
+      "seconds": 486.07,
+      "steps": 3245667651,
+      "sampled": 0.408203125,
+      "key": 0.7523193359375,
+      "dragon": 0.654296875,
+      "greedy": 0.8192138671875
+    },
+    {
+      "seconds": 543.77,
+      "steps": 3639196271,
+      "sampled": 0.5582275390625,
+      "key": 0.823974609375,
+      "dragon": 0.7496337890625,
+      "greedy": 0.864501953125
+    }
+  ],
+  "checks": {
+    "scenario_flags": 47,
+    "probe_lanes": 32,
+    "identical_probes": 2,
+    "paired_replay_episodes_per_mode": 32,
+    "examples": [
+      {
+        "file": "replay-greedy-0.html",
+        "mode": "greedy",
+        "index": 0,
+        "day": 189,
+        "delivered": true,
+        "defeated": 84,
+        "walks": 2149,
+        "level": 6,
+        "key_day": 52,
+        "dragon_day": 108,
+        "delivery_yx": [
+          12,
+          39
+        ]
+      },
+      {
+        "file": "replay-sampled-0.html",
+        "mode": "sampled",
+        "index": 0,
+        "day": 261,
+        "delivered": true,
+        "defeated": 79,
+        "walks": 1990,
+        "level": 5,
+        "key_day": 86,
+        "dragon_day": 173,
+        "delivery_yx": [
+          12,
+          39
+        ]
+      },
+      {
+        "file": "replay-sampled-128.html",
+        "mode": "sampled",
+        "index": 128,
+        "day": 73,
+        "delivered": false,
+        "defeated": 16,
+        "walks": 574,
+        "level": 4,
+        "garrison_hp_at_start": [
+          900,
+          891
+        ],
+        "garrison_fights": 2,
+        "garrison_wins": 2,
+        "garrison_day": 3,
+        "party_yx": [
+          17,
+          22
+        ],
+        "garrison_decisions": 5,
+        "capital_lost": false
+      }
+    ],
+    "additional_garrison_replay_warp": [
+      128,
+      159
+    ],
+    "additional_garrison_replay_rule": "First holdout episode with a garrison fight, regardless of mission outcome."
+  },
+  "previous_navigation": {
+    "signature": "9dba2d511ed109fe67979d3d51c60845d8068244db9e6a54fe000404329cdb73",
+    "budget": 600,
+    "before_final_check": 602.3446140000015,
+    "updates": 2656,
+    "decision_heads": 52,
+    "wall_steps_per_second": 5657447.420954264,
+    "seed": 202612430,
+    "holdout_seed": 3854002675,
+    "initialization": "fresh",
+    "steps": 3407732983,
+    "active_steps_per_second": 6302066.596924596,
+    "sampled": {
+      "episodes": 65536,
+      "win_rate": 0.622344970703125,
+      "loss_rate": 0.34033203125,
+      "timeout_rate": 0.037322998046875,
+      "key_rate": 0.8142242431640625,
+      "beat_dragon": 0.7053375244140625,
+      "days_to_win": 235.2189721963419,
+      "wins": 40786,
+      "walks": 91945694
+    },
+    "greedy": {
+      "episodes": 65536,
+      "win_rate": 0.0,
+      "loss_rate": 1.52587890625e-05,
+      "timeout_rate": 0.9999847412109375,
+      "key_rate": 0.0,
+      "beat_dragon": 0.0,
+      "days_to_win": 0.0,
+      "wins": 0,
+      "walks": 0
+    },
+    "difference": "Duplicate REST via STEP, before/after key heads without siege/stall/temple signals, no per-cell cost. Different simulation signature. Weights incompatible."
+  },
+  "before_progression": {
+    "signature": "9a4c5c428f69e5f1cb234af5407550d41d6a09a4f3cce28a5eda6b8f7993994a",
+    "budget": 600,
+    "before_final_check": 600.0037367000004,
+    "updates": 54390,
+    "decision_heads": 54,
+    "wall_steps_per_second": 38275660.535565436,
+    "seed": 202612430,
+    "holdout_seed": 3854002675,
+    "initialization": "fresh",
+    "steps": 22965539346,
+    "active_steps_per_second": 38799030.958487794,
+    "sampled": {
+      "episodes": 65536,
+      "win_rate": 0.0,
+      "loss_rate": 1.0,
+      "timeout_rate": 0.0,
+      "key_rate": 0.1139678955078125,
+      "beat_dragon": 0.0,
+      "days_to_win": 0.0,
+      "wins": 0,
+      "walks": 6902795
+    },
+    "greedy": {
+      "episodes": 65536,
+      "win_rate": 0.0,
+      "loss_rate": 1.0,
+      "timeout_rate": 0.0,
+      "key_rate": 0.0,
+      "beat_dragon": 0.0,
+      "days_to_win": 0.0,
+      "wins": 0,
+      "walks": 4784031
+    },
+    "difference": "Same navigation. Hire bonus on every recruitment including vacated slots. Smaller victory bonus with no experience term, lr 0.004 and entropy 0.012 to 0.00015. Different simulation signature."
+  }
+}

@@ -4,7 +4,7 @@ In the user's save SaveGame/6789.sg (turn 21) the Empire hero Edwin, a level-2
 Pegasus Knight with two Knights and a Marksman, had won 12 battles. The armies he
 destroyed start absent (`absent_enemies`); one of their slots holds his party,
 which appears on the hero's tile when day `day` begins and attacks at once,
-without any movement or withdrawal. From day `raids.first_day`, one randomly
+without any movement or withdrawal unless `edwin_enabled` is false. From day `raids.first_day`, one randomly
 drawn `raids.enemies` party waits at `raids.position`. It never initiates combat;
 after destruction a fresh party returns `raids.respawn_days` days later. Only one
 can be alive, and an occupied spawn tile delays arrival until it is free. Every
@@ -25,6 +25,7 @@ class BotAttackRules:
             return
         count = len(game_map['opponent_positions'])
         absent = game_map.get('absent_enemies', [])
+        self.edwin_enabled = spec.get('edwin_enabled', True)
         self.enemy, self.day = spec.get('enemy'), spec.get('day')
         if (type(self.enemy) is not int or not 0 <= self.enemy < count
                 or type(self.day) is not int or self.day < 2):
@@ -73,8 +74,9 @@ class BotAttackRules:
 
     def spawn(self, state, resting, key):
         """Edwin attacks on REST; reinforcements wait at their fixed location once due."""
-        state = self._arrive(state, self.enemy, resting & (state.day == self.day) & ~state.done,
-                             state.position, True)
+        if self.edwin_enabled:
+            state = self._arrive(state, self.enemy, resting & (state.day == self.day) & ~state.done,
+                                 state.position, True)
         if self.raid_enemies:
             occupied = (jnp.all(state.position == self.position)
                         | jnp.any(state.alive & jnp.all(state.enemy_positions == self.position, axis=1)))

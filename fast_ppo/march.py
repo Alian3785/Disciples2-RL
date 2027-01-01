@@ -9,9 +9,28 @@ import march_map as board
 import march_land as land
 import march_magic as magic_rules
 import march_equipment as gear_rules
+import march_events as event_rules
+import march_skills as skill_rules
 from stoix.envs import number_grid_enemy_rules as enemy_rules
 
 NAME = "march"
+DEFAULT_BOARD = board
+SALTY = "the_salty_dungeon"
+SEAL = "the_broken_seal"
+WILD = "wild_mountains"
+WILD_ROUTES = False
+CONTEXT_ROUTES = False
+WILD_DEFENSE = False
+WILD_NEUTRAL_GAP = False
+SIMPLER_TIMES = ("default", "default-blue-dragon", "default-capital")
+CHARMED = "the_charmed_child"
+TRADE = "trade_train"
+STANDALONE = (*SIMPLER_TIMES, CHARMED, TRADE)
+SAGA = tuple(f"saga_{i}" for i in range(2,8)) + STANDALONE
+CAMPAIGNS = (SALTY, WILD, SEAL, *SAGA)
+PLANTER_MODES = ("both", "none", "agent", "ai")
+DEFAULT_PLANTERS = "none"
+PLANTERS = DEFAULT_PLANTERS
 TRACE_WORDS = 29
 OBJECTIVE = "clear"
 OBJECTIVES = ("clear", "mizrael")
@@ -20,16 +39,35 @@ FACTIONS = tuple(board.FACTIONS)
 WARRIOR_REGEN = 15
 MAGIC = None
 GEAR = None
+EVENTS = None
 
 
-def set_objective(name):
+def default_planters(objective):
+    # S100–S106 and standalone maps share the same rod rules.
+    return DEFAULT_PLANTERS if objective == SEAL or objective in SAGA else "both"
+
+
+def add_planters_argument(parser, *, default=DEFAULT_PLANTERS):
+    parser.add_argument("--planters", choices=PLANTER_MODES, default=default,
+                        help="Enable rod planters in the Legions saga or standalone scenarios for neither side "
+                             "(none, default), both sides, the Agent only or enemies only")
+
+
+def scenario_config():
+    if OBJECTIVE in CAMPAIGNS:
+        return board.scenario_config()
+    return EVENTS.spec if EVENTS else {}
+
+
+def set_objective(name, events=None):
     """Select one mission per process, before compiling either backend."""
-    if name not in OBJECTIVES and name not in BOSS_OBJECTIVES:
+    if name not in OBJECTIVES and name not in BOSS_OBJECTIVES and name not in CAMPAIGNS:
         raise ValueError(f"Unknown march objective: {name}")
     global OBJECTIVE, SQUADS
     variant = name if name in BOSS_OBJECTIVES else "mizrael"
-    if board.MAP != variant:
-        board.select_map(variant)
+    if name not in CAMPAIGNS and (board.MAP != variant or board.EVENTS is not events):
+        board.select_map(variant,events)
+    if SQUADS is not board.SQUADS or OBJECTIVE != name or events is not None:
         SQUADS = board.SQUADS
         inputs.cache_clear()
         _static_buffers.cache_clear()
@@ -44,7 +82,7 @@ def configure_run(folder, *, days=None, min_wins=None):
     items = settings.get("equipment") or {}
     configure_mission(settings.get("objective", "clear"),
                       settings.get("days", 360) if days is None else days,
-                      settings.get("limit", 9600),
+                      settings.get("limit"),
                       settings.get("min_wins", 0) if min_wins is None else min_wins,
                       settings.get("observations","standard"),settings.get("faction","legions"),
                       branch_entropy=settings.get("branch_entropy", 1.),
@@ -54,7 +92,11 @@ def configure_run(folder, *, days=None, min_wins=None):
                       hero=settings.get("hero","auto"),
                       banned=book.get("disabled", ()), terrain=settings.get("terrain",book.get("terrain", "mixed")),
                       equipment=bool(items),loot=items.get("layout"),
-                      equipment_skills=items.get("require_skills",True))
+                      equipment_skills=items.get("require_skills",True), events=settings.get("scenario_events",{}),
+                      wild_routes=settings.get("wild_routes",False),
+                      wild_defense=settings.get("wild_defense",False),
+                      wild_neutral_gap=settings.get("wild_neutral_gap",False), carry=settings.get("duke"),
+                      planters=settings.get("planters", "both"))
     restore_navigation(settings)
     return settings
 
@@ -66,7 +108,16 @@ def restore_navigation(settings):
         set_goal_contexts(settings["goal_contexts"])
 
 SOURCE = "march.cu"
-HEADERS = ("march_gear.cuh","march_land.cuh","march_party.cuh","march_magic.cuh","march_battle.cuh")
+HEADERS = ("march_gear.cuh","march_land.cuh","march_party.cuh","march_skills.cuh","march_magic.cuh","march_battle.cuh","march_events.cuh")
+DEFAULT_HEADERS = HEADERS
+SALTY_HEADERS = ("march_gear.cuh","salty_land.cuh","march_party.cuh","march_skills.cuh",
+                 "march_magic.cuh","march_battle.cuh","campaign_world.cuh","salty_world.cuh","salty_fort.cuh")
+WILD_HEADERS = (*SALTY_HEADERS[:-2],"wild_world.cuh","wild_fort.cuh")
+SEAL_HEADERS = ("march_gear.cuh","rod_land.cuh","seal_land.cuh",*SALTY_HEADERS[2:-2],
+                "salty_fort.cuh","seal_ai.cuh","seal_baroness.cuh","seal_world.cuh")
+SAGA_CORE = ("march_gear.cuh", "rod_land.cuh", "saga_land.cuh", *SALTY_HEADERS[2:6],
+             "saga_world.cuh", "saga_events.cuh", "saga_battle.cuh", "saga_ai.cuh", "saga_orders.cuh")
+SAGA_HEADERS = (*SAGA_CORE, "saga_checks.cuh")
 SQUADS = board.SQUADS
 # Paired horizon comparison against the same actor is in march_limits.py.
 MAX_DAYS = 360
@@ -182,11 +233,11 @@ def set_goal_contexts(values):
 def set_patrol_preferences(values):
     """Freeze the navigation parameters for subsequent PPO and replay."""
     global _patrol_ranks
-    _patrol_ranks = None if values is None else board.destination_ranks(
-        board.geography()["distance"],values)
+    _patrol_ranks = None if values is None else np.stack([
+        board.destination_ranks(board.geography(stage)["distance"],values) for stage in board.stages()])
 
 
-def policy_source(src):
+def policy_source(src, *, wild_guide=False):
     """Omit unused observation code before hashing and compiling either backend.
 
     This keeps NVRTC and the CPU replay cache independent of work on an
@@ -194,12 +245,66 @@ def policy_source(src):
     a matching, named end marker and may not nest another with the same name.
     """
     import re
-    for header in ("march_enemy_ai.cuh", "march_gear_battle.cuh"):
+    src = src.replace("// MARCH_EVENT_PROGRAM", EVENTS.program if EVENTS else "")
+    for header in ("march_enemy_ai.cuh", "march_gear_battle.cuh", "salty_episode.cuh", "wild_episode.cuh",
+                   "seal_episode.cuh","saga_episode.cuh","saga_trace.cuh","campaign_episode.cuh","campaign_play.cuh",
+                   "wild_routes.cuh", "wild_route_loss.cuh", "wild_defense.cuh", "seal_routes.cuh", "saga_nav.cuh"):
+        if f'#include "{header}"' not in src:
+            continue
         src=src.replace(f'#include "{header}"', Path(__file__).with_name(header).read_text(encoding="utf-8"))
     def omit(source, name):
         def fallback(match):
             return match.group(1).partition(f"#else // {name}\n")[2]
         return re.sub(rf"(?ms)^#ifdef {name}\n(.*?)^#endif // {name}\n", fallback, source)
+    if OBJECTIVE == "default-capital":
+        src="#define SIMPLER_CAPITAL 1\n"+src
+    else:
+        src=omit(src,"SIMPLER_CAPITAL")
+    if OBJECTIVE == TRADE:
+        src="#define TRADE_TRAIN 1\n"+src
+    else:
+        src=omit(src,"TRADE_TRAIN")
+    if OBJECTIVE == CHARMED:
+        src="#define CHARMED_CHILD 1\n"+src
+    else:
+        src=omit(src,"CHARMED_CHILD")
+    if OBJECTIVE in STANDALONE:
+        src="#define SIMPLER_TIMES 1\n"+src
+    else:
+        src=omit(src,"SIMPLER_TIMES")
+    if OBJECTIVE == SEAL or OBJECTIVE in SAGA:
+        for side in ("agent", "ai"):
+            name = f"NO_{side.upper()}_PLANTERS"
+            if PLANTERS in ("both", side):
+                src = omit(src, name)
+            else:
+                src = f"#define {name} 1\n" + src
+    if OBJECTIVE not in SAGA:
+        src=omit(src,"SAGA_GROWTH")
+    if OBJECTIVE=="saga_5" and getattr(board,"TOWN_FINISH",False):
+        src="#define TOWN_FINISH 1\n"+src
+    else:
+        src=omit(src,"TOWN_FINISH")
+    if OBJECTIVE=="saga_5" and getattr(board,"TOWN_FOCUS",False):
+        src="#define TOWN_FOCUS 1\n"+src
+    else:
+        src=omit(src,"TOWN_FOCUS")
+    if OBJECTIVE=="saga_4" and getattr(board,"SALT_CLEARING",False):
+        src="#define SALT_CLEARING 1\n"+src
+    else:
+        src=omit(src,"SALT_CLEARING")
+    if OBJECTIVE=="saga_4" and getattr(board,"SALT_EXPLORATION",False):
+        src="#define SALT_EXPLORATION 1\n"+src
+    else:
+        src=omit(src,"SALT_EXPLORATION")
+    if not wild_guide:
+        src = omit(src, "WILD_GUIDE")
+    if not WILD_NEUTRAL_GAP:
+        src = omit(src, "WILD_NEUTRAL_GAP")
+    if not WILD_DEFENSE:
+        src = omit(src, "WILD_DEFENSE")
+    if not CONTEXT_ROUTES:
+        src = omit(src, "WILD_ROUTES")
     if REWARD_SCALE == 1.:
         src = omit(src, "SCALE_REWARDS")
     if OBJECTIVE != "beast":
@@ -238,18 +343,85 @@ def policy_source(src):
     return re.sub(r"(?ms)^#ifdef CAMPAIGN_VIEW\n.*?^#endif // CAMPAIGN_VIEW\n","",src)
 
 
-def configure_mission(objective, days=360, limit=9600, min_wins=0, observations="standard", faction=None,
+def configure_mission(objective, days=360, limit=None, min_wins=0, observations="standard", faction=None,
                       *, branch_entropy=1., reward_scale=1., shaping=None, gate_stats=False,
                       magic=False, lord="warrior", hero="auto", banned=(), terrain="mixed", equipment=False, loot=None,
-                      equipment_skills=True):
+                      equipment_skills=True, events=None, wild_routes=True, wild_defense=True,
+                      wild_neutral_gap=True, carry=None, planters=None):
     """Set one immutable set of mission parameters before building either backend."""
+    global board, HEADERS, SOURCE, TRACE_WORDS, WILD_ROUTES, WILD_DEFENSE, CONTEXT_ROUTES
+    global WILD_NEUTRAL_GAP, PLANTERS
+    if planters is None:
+        planters = default_planters(objective)
+    if planters not in PLANTER_MODES:
+        raise ValueError(f"Unknown rod planter mode: {planters}")
+    if planters != "both" and objective != SEAL and objective not in SAGA:
+        raise ValueError("Rod planter modes only apply to the Legions saga and standalone maps")
+    PLANTERS = planters
+    WILD_NEUTRAL_GAP = objective == WILD and wild_neutral_gap
+    WILD_ROUTES = objective == WILD and wild_routes
+    CONTEXT_ROUTES = WILD_ROUTES or objective == SEAL or (objective in SAGA and wild_routes)
+    WILD_DEFENSE = WILD_ROUTES and wild_defense
+    campaign = objective in CAMPAIGNS
+    if campaign:
+        if objective == TRADE:
+            from trade_train import Board
+            if carry is not None or planters != "none":
+                raise ValueError("Trade Train uses a fresh Duke and has no rod planters or mines")
+            scenario_board=Board(days)
+            HEADERS,SOURCE,TRACE_WORDS=(*SAGA_CORE,"trade_checks.cuh"),"saga.cu",88
+        elif objective == CHARMED:
+            from charmed_child import Board
+            if carry is not None:
+                raise ValueError("The Charmed Child starts with its own Royal Guard")
+            scenario_board=Board(days)
+            HEADERS,SOURCE,TRACE_WORDS=(*SAGA_CORE,"charmed_checks.cuh"),"saga.cu",88
+        elif objective in SIMPLER_TIMES:
+            from simpler_times import Board
+            if carry is not None:
+                raise ValueError("Simpler Times starts with its own Duke")
+            scenario_board=Board(objective,days)
+            # The campaign's scenario probes use specific S101–S106 event IDs.
+            HEADERS,SOURCE,TRACE_WORDS=(*SAGA_CORE,"simpler_checks.cuh"),"saga.cu",88
+        elif objective in SAGA:
+            from saga_map import Board
+            scenario_board=Board(int(objective[-1]),days,carry)
+            HEADERS,SOURCE,TRACE_WORDS=SAGA_HEADERS,"saga.cu",88
+        elif objective == WILD:
+            import wild_map as scenario_board
+            HEADERS, SOURCE, TRACE_WORDS = WILD_HEADERS, "wild.cu", 54
+        elif objective == SEAL:
+            import seal_map as scenario_board
+            HEADERS, SOURCE, TRACE_WORDS = SEAL_HEADERS, "seal.cu", 116
+        else:
+            import salty_map as scenario_board
+            HEADERS, SOURCE, TRACE_WORDS = SALTY_HEADERS, "salty.cu", 38
+        personal_wins = getattr(scenario_board, "PERSONAL_WINS", 0)
+        fixed_hero = getattr(scenario_board, "HERO", "duke")
+        if (faction not in (None,scenario_board.FACTION) or lord!="warrior" or hero not in (fixed_hero,"auto")
+                or terrain!="mixed" or observations not in ("standard","menus") or loot is not None
+                or banned or not equipment_skills or gate_stats or min_wins not in (0,personal_wins) or shaping):
+            raise ValueError(f"{objective} uses {fixed_hero}, Warrior, {scenario_board.FACTION}, mixed terrain and fixed loot")
+        if events and events != scenario_board.scenario_config():
+            raise ValueError(f"{objective} uses the events from its campaign JSON")
+        board = scenario_board
+        min_wins = personal_wins
+        observations, hero, magic, equipment = "menus", fixed_hero, True, True
+        if limit is None:
+            limit = board.SCENARIO["max_steps"]
+        elif objective != WILD:
+            limit = min(limit, board.SCENARIO["max_steps"])
+    else:
+        board, HEADERS, SOURCE, TRACE_WORDS = DEFAULT_BOARD, DEFAULT_HEADERS, "march.cu", 29
+        if limit is None:
+            limit = 9600
     if not (1 <= days <= 4095 and 32 <= limit <= 32768):
         raise ValueError("Days must be in [1,4095], decisions in [32,32768]")
-    if not 0 <= min_wins < len(SQUADS) or (objective not in BOSS_OBJECTIVES and min_wins):
+    if not 0 <= min_wins < len(DEFAULT_BOARD._ORIGINAL_SQUADS) or (not campaign and objective not in BOSS_OBJECTIVES and min_wins):
         raise ValueError("A win threshold is only supported for boss missions (0..79)")
     global MAX_DAYS, LIMIT, MAX_MAP_STEPS, MAX_BATTLE_STEPS, MIN_WINS, OBSERVATIONS
     global STATES, PHASES, BANKS, BRANCH_ENTROPY, EXTRA_COUNTERS, REWARD_SCALE
-    global SHAPING, MAGIC, GEAR, PATH_BYTES, WARRIOR_REGEN
+    global SHAPING, MAGIC, GEAR, SKILLS, WARRIOR_REGEN, EVENTS
     defaults = FORMATION_DEFAULTS if observations in FORMATION_VIEWS else {}
     if observations == "assault":
         defaults = ASSAULT_DEFAULTS
@@ -284,7 +456,7 @@ def configure_mission(objective, days=360, limit=9600, min_wins=0, observations=
     if not 0 <= branch_entropy <= 100 or (observations not in BINARY_VIEWS and branch_entropy != 1.):
         raise ValueError("A branch entropy multiplier in [0,100] requires a separate branch decision")
     BRANCH_ENTROPY = branch_entropy
-    if observations not in VIEWS or (observations!="standard" and objective not in BOSS_OBJECTIVES):
+    if observations not in VIEWS or (observations!="standard" and objective not in BOSS_OBJECTIVES and not campaign):
         raise ValueError("Enhanced observations require a guardian mission")
     if faction is None:
         faction=board.FACTION
@@ -299,18 +471,42 @@ def configure_mission(objective, days=360, limit=9600, min_wins=0, observations=
         raise ValueError(f"The {observations} profile is for the Undead Hordes")
     if not magic and banned:
         raise ValueError("Spell restrictions require magic")
-    academy=board.roster.academy(faction,lord,hero)
+    academy=board.ACADEMY if campaign else board.roster.academy(faction,lord,hero)
     base_rows = DURATION + (256 if observations in TIMED_VIEWS else 0)
     if loot is not None and not equipment:
         raise ValueError("Custom loot requires price-based hero equipment")
-    gear = gear_rules.Equipment(loot,base_rows,lord,equipment_skills) if equipment else None
-    book = magic_rules.Book(faction,lord,banned,gear.end if gear else base_rows,terrain) if magic else None
+    script = None if campaign else event_rules.scenario(objective,events,board)
+    gifts = script.gifts if script else ()
+    if campaign:
+        gear = gear_rules.Equipment.from_sources(board.SOURCES,base_rows)
+        book = magic_rules.Book(faction,lord,banned,gear.end,terrain,shop_spells=board.SPELLS,
+                                compact=objective==WILD or objective in SAGA,
+                                level_cap=board.MAX_SPELL if objective==SEAL or objective in SAGA else None,
+                                paraseus=objective in SAGA)
+    else:
+        gear = gear_rules.Equipment(loot,base_rows,require_skills=equipment_skills,gifts=gifts) if equipment else None
+        book = magic_rules.Book(faction,lord,banned,gear.end if gear else base_rows,terrain) if magic else None
     EXTRA_COUNTERS = BASE_COUNTERS
+    if campaign:
+        EXTRA_COUNTERS += board.COUNTERS
+    if objective in SAGA and CONTEXT_ROUTES:
+        EXTRA_COUNTERS+=("nav_choices",)
+    if WILD_ROUTES:
+        EXTRA_COUNTERS += ("nav_choices","return_detours","return_blocked")
+    if WILD_DEFENSE:
+        EXTRA_COUNTERS += ("fort_choices","fort_alerts","fort_early_alerts",
+                           *(f"approach_{d}" for d, _ in board.APPROACH))
+    if WILD_NEUTRAL_GAP:
+        EXTRA_COUNTERS += ("neutral_wins","neutral_wins_20","duke_wins_20","neutral_gaps",
+                           "neutral_gap_episodes","neutral_penalty_days","neutral_penalty",
+                           "longest_neutral_gap")
     if gear:
         EXTRA_COUNTERS += gear.counters
     if book:
         EXTRA_COUNTERS += (*magic_rules.COUNTERS, *(f"learned_{i}" for i in range(len(book.rows))),
                            *(f"cast_{i}" for i in range(len(book.rows))))
+        if campaign:
+            EXTRA_COUNTERS += tuple(f"event_learned_{i}" for i in range(len(book.rows)))
     if observations in SUSTAIN_VIEWS:
         EXTRA_COUNTERS += SUSTAIN_COUNTERS
     elif observations in LINEAGE_VIEWS:
@@ -360,9 +556,9 @@ def configure_mission(objective, days=360, limit=9600, min_wins=0, observations=
             or book or MAGIC or gear or GEAR):
         GEAR = gear
         MAGIC = book
-        PATH_BYTES = 8 if book else 4
         WARRIOR_REGEN = magic_rules.LORDS[lord]["regeneration"]
-        board.select_faction(faction,lord,hero,terrain)
+        if not campaign:
+            board.select_faction(faction,lord,hero,terrain)
         OBSERVATIONS=observations
         PHASES = BASE_PHASES + ((DURATION,) if observations in TIMED_VIEWS else ())
         if observations in BINARY_VIEWS:
@@ -376,6 +572,17 @@ def configure_mission(objective, days=360, limit=9600, min_wins=0, observations=
             PHASES = tuple(sorted((*PHASES, GOAL+512*8,
                                    *(FIELD+256*6*j for j in range(1,6)))))
         STATES = base_rows
+        if campaign:
+            # Siege, early expedition, pursuit from day 20 and key delivery.
+            # The menus profile already splits GOAL at +4096.
+            PHASES = tuple(sorted((*PHASES,GOAL+2048,GOAL+6144,
+                                   LANDMARK+2048,LANDMARK+4096,LANDMARK+6144)))
+        if objective==WILD:
+            PHASES = tuple(sorted((*PHASES,3328,3584,4096,5120,LANDMARK+7168)))
+        if objective==SEAL:
+            PHASES = tuple(sorted((*PHASES,4096,4352,4608,4864,LANDMARK+6144+7*256)))
+        if objective in SAGA:
+            PHASES = tuple(sorted((*PHASES,2048,4096,4352,4608,4864,5120)))
         if observations in STUDY_VIEWS:
             # Learn late patrol selection separately from the opening,
             # and merchant trips with valuables separately from other visits.
@@ -399,17 +606,34 @@ def configure_mission(objective, days=360, limit=9600, min_wins=0, observations=
         if book:
             PHASES += tuple(book.banks)
             STATES = book.end
+        SKILLS = skill_rules.Menus(STATES)
+        PHASES += SKILLS.banks
+        STATES = SKILLS.end
         BANKS = len(PHASES)
         inputs.cache_clear()
         _static_buffers.cache_clear()
-    set_objective(objective)
+    set_objective(objective,script)
+    EVENTS = script.compile(book,gear,element) if script else None
+    if EVENTS:
+        # collect() reduces the trailing peak counters by max, the rest by sum.
+        first_peak = next((i for i,k in enumerate(EXTRA_COUNTERS) if k in MAX_COUNTERS), len(EXTRA_COUNTERS))
+        EXTRA_COUNTERS = EXTRA_COUNTERS[:first_peak] + EVENTS.counters + EXTRA_COUNTERS[first_peak:]
     set_patrol_preferences(None)
     set_goal_contexts(None)
     MAX_DAYS = days
     LIMIT = MAX_MAP_STEPS = MAX_BATTLE_STEPS = limit
     MIN_WINS = min_wins
 
-PATH_BYTES = 4
+PATH_BYTES = 8  # Worst case for replay buffers, including conditional decisions.
+
+def joint_capacity(limit):
+    return limit if MAGIC else min(limit, skill_rules.LAST_LEVEL-1)
+
+
+def reward_capacity(limit):
+    # One 32-bit Duke reward per decision, independent of joint samples.
+    return limit if OBJECTIVE in SAGA else 0
+
 COMBAT_HEAD = 0
 COMBAT_OUTPUTS = 9
 # Each range is a finite set of observations of one decision. Unused rows
@@ -436,19 +660,24 @@ STALLED = BUILD+128*32
 GUARD_TURN = BUILD+32*32
 CAPITAL = COPY+256
 NAV = CAPITAL+256
+# Area attacks (flags 30 and 31) only use offset 65: target 1, hint 1.
+# Fit six 64-row healing menus between them without growing the path format.
+POST_HEAL = NAV+30*448+128
 EQUIP = NAV+64*7*32
 USE = EQUIP+512
 SPECIAL = USE+3200
 DURATION = SPECIAL+64*8
 BRANCH = DURATION+192
-STATES = DURATION
+SKILLS = skill_rules.Menus(DURATION)
+STATES = SKILLS.end
 BASE_PHASES = (MOVE,GOAL,LANDMARK,FIELD,SLOT,HIRE,TONIC,SHOP,CIVIC,TOWN,TRAINER,BUILD,COPY,CAPITAL,NAV,EQUIP,USE,SPECIAL)
-PHASES = BASE_PHASES
+PHASES = BASE_PHASES + SKILLS.banks
 BANKS = len(PHASES)
 assert all(a%64==0 for a in (*PHASES,STATES))
 assert DURATION+256<=65536
 
 EXTRA_COUNTERS = BASE_COUNTERS = (
+    *skill_rules.COUNTERS,
     "upgrades","houses","spent","swaps","waits","retreat_orders","escaped","retreats","forced",
     "potion_50","potion_100","potion_200","potion_life","temple_heal","temple_revive",
     "temple_cost","bag0","bag1","artifact","bag3","bag4","bag5","bag6","bag7","bag8","artifact_hits","returns","hires","big_hires",
@@ -521,6 +750,20 @@ def roster_ids():
 
 
 def extra_metrics(a,n):
+    if OBJECTIVE == WILD:
+        return board.metrics(a,n,MAGIC,LIMIT)
+    if PLANTERS != "both" and (OBJECTIVE == SEAL or OBJECTIVE in SAGA):
+        # Rival AI factions can remove each other's rods without a Baroness.
+        forbidden = ["rod_lost", "rod_replaced", "rods_removed", "removed_rods"]
+        if PLANTERS != "agent":
+            forbidden.extend(("baroness", "baroness_offers", "baroness_mp", "rod_count", "rods", "rod_income"))
+        if PLANTERS != "ai":
+            forbidden.extend(("clans_rods", "ai_rods", "ai_rod_hires", "ai_removed_rods"))
+        unexpected = {key:a[key] for key in forbidden if a.get(key)}
+        if unexpected:
+            raise RuntimeError(f"Unexpected rod activity in {PLANTERS} mode: {unexpected}")
+    if OBJECTIVE in CAMPAIGNS:
+        return board.metrics(a,n,MAGIC)
     gate = {}
     combat_potions=sum(a["combat_"+k] for k in ("50","100","200","life"))
     combat_items=combat_potions+a.get("gear_orbs",0)+a.get("gear_talisman",0)
@@ -532,11 +775,25 @@ def extra_metrics(a,n):
                 and 0 <= a["field_wins_45"] <= a["field_wins_40"] <= a["field_wins_33"] <= n):
             raise RuntimeError("Invalid gate progression or early guardian contact")
         gate = dict(gate_rate=unlocked/n, mean_nights_to_gate=a["gate_nights"]/unlocked if unlocked else None)
+    learned = {s.key:a["learned_"+s.key] for s in skill_rules.SKILLS}
+    if not (a["skill_picks"] == sum(learned.values())
+            and a["skill_picks"]+a["skill_pending"] <= min(a["hero_levels"]-n, (skill_rules.LAST_LEVEL-1)*n)
+            and learned["leadership"] == a["leadership_4"]+a["leadership_5"]
+            and a["leadership_5"] <= a["leadership_4"] <= n
+            and all(v<=n for key,v in learned.items() if key!="leadership")):
+        raise RuntimeError("Hero skills, ranks and party capacity disagree")
+    gate["skills"] = dict(picks=a["skill_picks"]/n, pending=a["skill_pending"]/n,
+                          learned={k:v/n for k,v in learned.items()}, master_xp=a["master_xp"]/n,
+                          critical_damage=a["skill_critical_damage"]/n, ward_blocks=a["skill_ward_blocks"]/n,
+                          healing=a["skill_healing"]/n, revealed=a["skill_reveals"]/n,
+                          thief_blocks=a["skill_thief_blocks"]/n)
     if MAGIC:
         gate["magic"] = MAGIC.metrics(a,n)
     if GEAR:
         gate["equipment"] = GEAR.metrics(a,n)
     gate["sales"] = gear_rules.sale_metrics(a,n,GEAR)
+    if EVENTS:
+        gate["events"] = EVENTS.metrics(a,n)
     if a["fear_escapes"]>a["fear_routes"] or a["fear_party_exits"]>a["fear_party"]:
         raise RuntimeError("Fear escapes exceed the number of affected units")
     gate["fear"]=dict(routes=a["fear_routes"]/n,escapes=a["fear_escapes"]/n,
@@ -630,15 +887,16 @@ def extra_metrics(a,n):
             and a["walk_flying"]<=int(board.ACADEMY.flying)*a["walks"]):
         raise RuntimeError("Inconsistent terrain or travel cost")
     purchases=[a["buy_"+k] for k in board.WARES]
-    required = a["wins"] if OBJECTIVE == "clear" else 0
-    if OBJECTIVE in BOSS_OBJECTIVES and a["wins"] != a["mizrael_wins"]:
+    ordinary = a["wins"]-a.get("event_wins",0)
+    required = ordinary if OBJECTIVE == "clear" and not EVENTS else 0
+    if OBJECTIVE in BOSS_OBJECTIVES and ordinary != a["mizrael_wins"]:
         raise RuntimeError("Boss mission must finish exactly on defeating its target")
     if not (a["defeated"]==sum(a[k] for k in defeated_by_kind)+a.get("vacant0",0)+a.get("vacant1",0)
-            and a["lost"]==sum(a[k] for k in losses)
+            and a["lost"]==sum(a[k] for k in losses)+a.get("event_losses",0)
             and all(required<=a[f"city{i}"]+a.get(f"vacant{i}",0)<=a[f"guard{i}"]<=n for i in range(2))
             and required<=a["master_wins"]<=min(n,a["master_fights"]+a.get("magic_master",0))
             and required<=a["elite_wins"]<=min(n,a["elite_fights"]+a.get("magic_elite",0))
-            and a["wins"]<=a["mizrael_wins"]<=a["mizrael_half"]<=a["mizrael_episodes"]<=min(n,a["mizrael_fights"])
+            and required<=a["mizrael_wins"]<=a["mizrael_half"]<=a["mizrael_episodes"]<=min(n,a["mizrael_fights"])
             and required<=a["other_clear"]<=n
             and a["mizrael_last"]<=min(a["other_clear"],a["mizrael_episodes"])
             and a["loss_mizrael"]+a["mizrael_wins"]<=a["mizrael_episodes"]
@@ -657,7 +915,7 @@ def extra_metrics(a,n):
             and a["bosses"]>=sum(a[k] for k in ("dragon_wins","blue_wins","white_wins","black_wins","red_wins"))
             and all(q<=n for q in gear_rules.pickups_by_chest(a))
             and a["spent"]+a["final_gold"]+a["gold_overflow"]==
-                400*n+land.base_income(board.FACTION)[0]*a["nights"]+a["mine_gold"]+a["ruin_income"]+a["gear_sale"]
+                400*n+land.base_income(board.FACTION)[0]*a["nights"]+a["mine_gold"]+a["ruin_income"]+a["gear_sale"]+a.get("event_gold",0)
             and a["final_gold"]<=land.MAX_RESOURCE*n
             and a["mine_gold"]<=land.MINE_INCOME*a["nights"]
             and a["mine_gold"]%land.MINE_INCOME==0
@@ -707,7 +965,9 @@ def extra_metrics(a,n):
         found=sum(a[f"bag{j}"]*loot[i] for j,loot in enumerate(board.LOOT) if j!=2)
         found+=sum(a[f"ruin{j}"] for j,(_,idx) in enumerate(board.RELICS) if idx==i)
         bought=a.get("buy_"+board.POTIONS[i],0)
-        if a[k]+a["left_"+board.POTIONS[i]]!=n*board.INITIAL[i]+found+bought:
+        received = a.get("event_gain_"+board.POTIONS[i],0)
+        removed = a.get("event_spent_"+board.POTIONS[i],0)
+        if a[k]+a["left_"+board.POTIONS[i]]+removed!=n*board.INITIAL[i]+found+bought+received:
             raise RuntimeError(f"Inventory accounting mismatch for {board.POTIONS[i]}")
     reached=max(1,a["mizrael_episodes"])
     territory = dict(tiles=a["land_tiles"]/n, own_land_rests=a["own_land_rests"]/n,
@@ -980,6 +1240,14 @@ def inputs():
     f[:,29]=1-f[:,25]
     f[:,30]=1-f[:,21]
     f[:,31]=1.
+    # One native healer action after victory. The six target bits include
+    # the healer, so the lowest-HP hint always names a real party slot.
+    f,q,m=rows(POST_HEAL,POST_HEAL+6*64,2)
+    m[:]=(q&63)|128  # target or skip, never defend/retreat
+    f[:,8:]=0.
+    bits(f,8,q,6)
+    f[q,15+q//64]=1.
+    f[:,26]=1.  # post-victory phase
     # Equip one of four kinds. Zero always defers without consuming a dose.
     f,q,m=rows(EQUIP,USE,5)
     m[:]=1+2*(q&15)
@@ -1001,7 +1269,7 @@ def inputs():
     m[:]=np.maximum(q&63,1)
     bits(f,8,q,6)
     bits(f,14,q>>6,3)
-    base_rows = GEAR.start if GEAR else MAGIC.study if MAGIC else STATES
+    base_rows = GEAR.start if GEAR else MAGIC.study if MAGIC else SKILLS.root
     if OBSERVATIONS in TIMED_VIEWS:
         f,q,m=rows(DURATION,BRANCH if OBSERVATIONS in BINARY_VIEWS else base_rows,0)
         m[:]=511
@@ -1022,10 +1290,42 @@ def inputs():
         GEAR.inputs(x,allowed)
     if MAGIC:
         MAGIC.inputs(x,allowed)
+    SKILLS.inputs(x,allowed)
+    if OBJECTIVE in CAMPAIGNS:
+        board.inputs(x,allowed,GOAL,LANDMARK)
     return x,allowed
 
 def features():
     return inputs()[0]
+
+def route_banks():
+    rows=[0,3328,3584,*(GOAL+2048*j for j in range(4)),LANDMARK+6144+5*256+64]
+    if OBJECTIVE==SEAL:
+        rows=[0,4352,4608,4864,*(GOAL+2048*j for j in range(4))]
+    if OBJECTIVE in SAGA:
+        rows=[0,2048,*(GOAL+2048*j for j in range(4)),LANDMARK+2048,LANDMARK+4096]
+        if getattr(board,"TOWN_FINISH",False):
+            rows.append(LANDMARK+6144)
+    ids=np.unique(np.searchsorted(PHASES,rows,side="right")-1)
+    if ids[-1]>=16:
+        raise ValueError("Route heads exceed the CUDA gradient workspace")
+    return ids
+
+def init_route_weights(flat):
+    """Reserve otherwise unused W2 columns. Old action logits and values stay intact."""
+    layer=flat.reshape(BANKS,-1)[:,1024:].reshape(BANKS,32,16)
+    layer[route_banks(),:20,12:16]=0.
+
+def defense_banks():
+    rows=[5120, LANDMARK+2048, LANDMARK+4096]
+    ids=np.unique(np.searchsorted(PHASES,rows,side="right")-1)
+    if ids[-1]>=16 or np.intersect1d(ids,route_banks()).size:
+        raise ValueError("Invalid S143 defense context layout")
+    return ids
+
+def init_defense_weights(flat):
+    layer=flat.reshape(BANKS,-1)[:,1024:].reshape(BANKS,32,16)
+    layer[defense_banks(),:28,12:16]=0.
 
 def action_mask():
     return (inputs()[1][:,None]&(1<<np.arange(9)))!=0
@@ -1060,6 +1360,8 @@ def unit_arrays():
         table("unit_"+name,(element(v.get(key,"")) for v in meta))
     for name,key in (("ward","protections"),("immune","immunities")):
         table("unit_"+name,(sum(element(k) for k in v.get(key,())) for v in meta))
+    for idx,wards in getattr(board,"WARD_OVERRIDES",{}).items():
+        out["unit_ward"][idx]=sum(element(k) for k in wards)
     table("unit_antitoxin",(12 in v.get("attack_class_immunities",()) or "poison" in v.get("immunities",()) for v in meta))
     if GEAR:
         table("unit_neutral",(v.get("faction")=="neutral" for v in meta))
@@ -1077,7 +1379,7 @@ def unit_arrays():
         table("roster_slot", (indices.get(v.base, ROSTER_SIZE-1) for v in u))
     # Fixed dimensions let all five armies share one compiled simulator.
     out["army"]=np.array([a.hero,u[a.hero].hp,a.movement,a.capacity,a.hire_gate,
-                          FACTIONS.index(board.FACTION),a.slot,a.pathfinding,a.flying],np.int32)
+                          FACTIONS.index(board.FACTION),a.slot,a.flying],np.int32)
     for name,values in (("offer",a.offers),("price",a.prices),("unit_line",a.line),
                         ("branch_links",a.options),("fork_code",a.fork_codes)):
         out[name]=np.asarray(values,np.int32).ravel()
@@ -1102,22 +1404,34 @@ def buffers():
     if OBSERVATIONS=="planning":
         ctx=_goal_contexts if _goal_contexts is not None else np.zeros(len(SQUADS)+5,np.int32)
         base=dict(base,goal_contexts=ctx)
-    if not MIN_WINS:
+    # Campaign gates use the scenario's own counters. The arena parameter
+    # controls the total-win features of the solo boss policies only.
+    if not MIN_WINS or OBJECTIVE in CAMPAIGNS:
         return base
     return dict(base, mission_settings=np.array([MIN_WINS, MAX_DAYS, LIMIT], np.uint32))
 
 
 @lru_cache(maxsize=1)
 def _static_buffers():
-    geo=board.geography()
+    if OBJECTIVE in CAMPAIGNS:
+        return dict(legal=inputs()[1],capital_income=np.array(land.base_income(board.FACTION),np.int32),
+                    **board.buffers(),**MAGIC.buffers(board,element),**unit_arrays(),
+                    **(board.route_buffers() if WILD_ROUTES else {}),
+                    **(board.defense_buffers() if WILD_DEFENSE else {}))
+    geos=[board.geography(t) for t in board.stages()]
+    def layers(name):
+        return np.stack([m[name] for m in geos]) if len(geos)>1 else geos[0][name]
+    geo=geos[0]
     extra = MAGIC.buffers(board,element) if MAGIC else {}
-    extra["travel_terrain"] = board.travel_terrain()
-    return dict(legal=inputs()[1],site_at=geo["site"],zone_at=geo["zone"],
-                pickups=geo["bags"],field=geo["traffic"],ranks=geo["ranks"],
+    if EVENTS:
+        extra.update(EVENTS.buffers(geos))
+    extra["travel_terrain"] = np.stack([board.travel_terrain(t) for t in board.stages()])
+    return dict(legal=inputs()[1],site_at=layers("site"),zone_at=layers("zone"),
+                pickups=layers("bags"),field=layers("traffic"),ranks=layers("ranks"),
                 capital_income=np.array(land.base_income(board.FACTION),np.int32),
                 **board.territory(),
                 **extra,
-                shop_access=geo["shop"],trainer_access=geo["trainer"],merc_access=geo["merc"],gated_steps=geo["gates"],danger_at=geo["danger"], **unit_arrays())
+                shop_access=geo["shop"],trainer_access=geo["trainer"],merc_access=geo["merc"],gated_steps=layers("gates"),danger_at=layers("danger"), **unit_arrays())
 
 def upload(gpu):
     for name,data in buffers().items():
@@ -1135,46 +1449,62 @@ def pack_enemy_hp(camp):
     # Six 10-bit lanes, with four unused upper bits available for the
     # first combatant. Unit IDs and the other five HP lanes never move.
     hp = [board.UNITS[idx].hp for idx, _ in camp]
+    if OBJECTIVE in SAGA and len(hp)>2:
+        if hp[2]>=16384 or any(x>=1024 for x in hp[:2]+hp[3:]):
+            raise ValueError(f"Saga enemy health exceeds packed format: {hp}")
+        return board.pack([*hp[:2],hp[2]&1023,*hp[3:]],10) | ((hp[2]>>10)<<60)
+    if OBJECTIVE==WILD and len(hp)>1:
+        # Gumtik occupies the second packed lane. Preserve the source slots
+        # and extend that lane alone into the four unused high bits.
+        if hp[1]>=16384 or any(x>=1024 for x in hp[:1]+hp[2:]):
+            raise ValueError(f"S143 enemy health exceeds packed format: {hp}")
+        return board.pack([hp[0],hp[1]&1023,*hp[2:]],10) | ((hp[1]>>10)<<60)
     if hp[0] >= (16384 if OBJECTIVE == "beast" else 1024) or any(x >= 1024 for x in hp[1:]):
         raise ValueError(f"Enemy health exceeds the packed format: {hp}")
     return board.pack([hp[0] & 1023, *hp[1:]], 10) | ((hp[0] >> 10) << 60)
 
 def tables():
+    campaign = OBJECTIVE in CAMPAIGNS
     pack=board.pack
     u=board.UNITS
-    const=dict(STATES=STATES,TRAJECTORY=LIMIT,NAV=NAV,STATE_BITS=16,TRACE_WORDS=TRACE_WORDS,
+    const=dict(STATES=STATES,TRAJECTORY=LIMIT,NAV=NAV,POST_HEAL_ID=POST_HEAL,STATE_BITS=16,TRACE_WORDS=TRACE_WORDS,
                GOAL_ID=GOAL,LANDMARK_ID=LANDMARK,FIELD_ID=FIELD,SLOT_ID=SLOT,HIRE_ID=HIRE,
                TONIC_ID=TONIC,SHOP_ID=SHOP,CIVIC_ID=CIVIC,TOWN_ID=TOWN,TRAINER_ID=TRAINER,BUILD_ID=BUILD,COPY_ID=COPY,CAPITAL_ID=CAPITAL,
                EQUIP_ID=EQUIP,USE_ID=USE,SPECIAL_ID=SPECIAL,
                HOME=board.cell(board.HOME),DAYS=MAX_DAYS,CAMPS=len(board.CAMPS),NCELLS=board.N,
-               DRAGONS=board.DRAGONS,MASTER=board.MASTER,ELITE=board.ELITE,CITY_FIRST=board.CITY_FIRST,
-               RUIN_FIRST=board.RUIN_FIRST,MIZRAEL=board.MIZRAEL,U_MIZRAEL=board.ID[board.GUARDIAN_KEY],
-               EMPIRE_GATE=board.cell(board.PLACES[board.MIZRAEL]),EMPIRE_ARMOR=board.EMPIRE_ARMOR,
+               DRAGONS=board.DRAGONS,MASTER=board.MASTER,
+               RUIN_FIRST=board.RUIN_FIRST,MIZRAEL=board.MIZRAEL,
+               U_MIZRAEL=board.ID[board.GUARDIAN_KEY] if board.MIZRAEL>=0 else 0,
+               EMPIRE_GATE=board.cell(board.PLACES[board.MIZRAEL]) if board.MIZRAEL>=0 else -1,EMPIRE_ARMOR=board.EMPIRE_ARMOR,
                BATTLES=len(SQUADS),VETERAN_LEVEL=board.VETERAN_LEVEL,
-               N_BAGS=len(board.CHESTS),RANK_STRIDE=5*len(board.RANK_GROUPS),
-               START_BAGS=gear_rules.chest_mask(GEAR,board),GEM_FIRST=len(board.GEAR_CHESTS),
-               GATE_GOAL=board.GOAL_COUNT-4,SHOP_GOAL=board.GOAL_COUNT-3,TRAINER_GOAL=board.GOAL_COUNT-2,
-               MERC_GOAL=board.GOAL_COUNT-1, COUNTER_N=len(EXTRA_COUNTERS),
-               START_INVENTORY=pack(board.INITIAL,4),START_STOCK=board.shop_stock())
+               N_BAGS=len(board.CHESTS),COUNTER_N=len(EXTRA_COUNTERS),N_TOWNS=len(board.CITIES),
+               START_INVENTORY=pack(board.INITIAL,4))
+    if campaign:
+        const.update(board.constants())
+    else:
+        const.update(MAP_STAGES=len(board.stages()), ELITE=board.ELITE, CITY_FIRST=board.CITY_FIRST,
+                     RANK_STRIDE=5*len(board.RANK_GROUPS), START_STOCK=board.shop_stock(),
+                     START_BAGS=gear_rules.chest_mask(GEAR,board),GEM_FIRST=len(board.GEAR_CHESTS),
+                     GATE_GOAL=board.GOAL_COUNT-4,SHOP_GOAL=board.GOAL_COUNT-3,TRAINER_GOAL=board.GOAL_COUNT-2,
+                     MERC_GOAL=board.GOAL_COUNT-1, FIELD_STRIDE=board.GOAL_COUNT*board.N,
+                     LAND_WIDTH=board.territory()["land_links"].shape[1],
+                     LAND_BLOCKS=board.territory()["land_available"].shape[2],
+                     FOREIGN_GROWTH=board.land_layout().foreign_growth,START_FOREIGN_LAND=len(board.EMPIRE),
+                     LAST_SOLO_DAY=len(board.territory()["land_daily"])-1,START_LAND=len(board.CAPITAL))
     const.update({"P_"+k.upper():1<<i for i,k in enumerate(board.POTIONS[4:])})
     const["P_PERMANENT"]=sum(1<<i for i,k in enumerate(board.POTIONS[4:])
                               if board.POTION_BY_KEY[k]["duration"]=="permanent")
     const["P_WARDS"]=sum(1<<i for i,k in enumerate(board.POTIONS[4:])
                          if board.POTION_BY_KEY[k]["effect"].startswith("ward_"))
     const.update(MAX_HOUSES=board.MAX_HOUSES,WARRIOR_REGEN=WARRIOR_REGEN,
-                 MASTER_LEVEL=board.roster.skills.WEAPON_MASTER_LEVEL,FIELD_STRIDE=board.GOAL_COUNT*board.N,
                  T_FOREST=board.terrain.FOREST,T_WATER=board.terrain.WATER,
-                 LAND_WIDTH=board.territory()["land_links"].shape[1],
-                 LAND_BLOCKS=board.territory()["land_available"].shape[2],
-                 FOREIGN_GROWTH=board.land_layout().foreign_growth,START_FOREIGN_LAND=len(board.EMPIRE),
-                 LAST_SOLO_DAY=len(board.territory()["land_daily"])-1,START_LAND=len(board.CAPITAL),
                  START_LEVELS=pack([k.level for k in board.CITIES],3),TEMPLE_PRICE=board.ACADEMY.temple,
                  CAPITAL_GROWTH=land.CAPITAL_GROWTH,CAPTURE_PERCENT=land.CITY_CAPTURE_PERCENT,
                  MAX_RESOURCE=land.MAX_RESOURCE,MINE_INCOME=land.MINE_INCOME,
                  F_LEGIONS=0, F_UNDEAD=1, F_EMPIRE=2, F_ELVES=3, F_CLANS=4)
     const["MIZRAEL_ONLY"] = int(OBJECTIVE in BOSS_OBJECTIVES)
     const["ECONOMY_VIEW"] = int(OBSERVATIONS!="standard")
-    if MIN_WINS:
+    if MIN_WINS and OBJECTIVE not in CAMPAIGNS:
         const.pop("DAYS")
         const.pop("TRAJECTORY")
     else:
@@ -1190,12 +1520,18 @@ def tables():
     out=[f"#define FRONTIER 1\n#define POLICY_BANKS {BANKS}\n",
          "constexpr int "+", ".join(f"{k}={v}" for k,v in const.items())+";\n",
          "enum Metrics {"+", ".join("M_"+k for k in EXTRA_COUNTERS)+"};\n"]
+    if CONTEXT_ROUTES:
+        out.append("#define WILD_ROUTES 1\n")
+    if WILD_DEFENSE:
+        speeds=board.defense_buffers()["wild_eta"].shape[1]
+        out.append(f"#define WILD_DEFENSE 1\nconstexpr int WILD_MARKS={len(board.APPROACH)},WILD_SPEEDS={speeds};\n")
     for name,arr in buffers().items():
-        typ="int" if arr.dtype==np.int32 else {1:"unsigned char",2:"unsigned short",4:"unsigned int"}[arr.itemsize]
+        typ="int" if arr.dtype==np.int32 else {1:"unsigned char",2:"unsigned short",4:"unsigned int",
+                                               8:"unsigned long long"}[arr.itemsize]
         if arr.dtype==np.float32:
             typ="float"
         out.append(f'extern "C" {{ __device__ {typ} {name}[{arr.size}]; }}\n')
-    if MIN_WINS:
+    if MIN_WINS and OBJECTIVE not in CAMPAIGNS:
         for index,key in enumerate(("MIZRAEL_MIN_WINS","DAYS","TRAJECTORY")):
             out.append(f"#define {key} (int(mission_settings[{index}]))\n")
     def lut(name,values,typ="int"):
@@ -1203,9 +1539,22 @@ def tables():
             items=",".join(repr(float(v)) for v in values)
         else:
             items=",".join(str(int(v))+("ull" if typ=="unsigned long long" else "") for v in values)
+        # A scenario can have no towns, mines, bags or scripted entry zones.
+        if not items and OBJECTIVE == TRADE:
+            items="0"
         out.append(f"__device__ __constant__ {typ} {name}[]={{"+items+"};\n")
-    if board.TERRAIN=="mixed":
+    if WILD_DEFENSE:
+        lut("wild_radius",(d for d,_ in board.APPROACH))
+        lut("wild_bonus",(v for _,v in board.APPROACH))
+    if WILD_NEUTRAL_GAP:
+        out.append(f"#define WILD_NEUTRAL_GAP 1\nconstexpr int WILD_GRACE={board.NEUTRAL_GRACE},"
+                   f"WILD_DAILY_CAP={board.NEUTRAL_DAILY_CAP};\n")
+        lut("wild_neutrals",(sum(1<<(g%64) for g in board.NEUTRAL_IDS if g//64==j)
+                             for j in range(3)),"unsigned long long")
+    if board.TERRAIN=="mixed" or (EVENTS and EVENTS.changes_costs):
         out.insert(0,"#define MIXED_TERRAIN 1\n")
+    if EVENTS:
+        out.insert(0,EVENTS.tables(lut))
     lut("ai_cell",enemy_rules.CELL)
     out.append(f"constexpr float AI_WARD_FACTOR={enemy_rules.WARD_FACTOR}f;\n")
     lut("tile_cost",(v for profile in board.paths.PROFILES for v in profile))
@@ -1214,16 +1563,21 @@ def tables():
         out.insert(0,MAGIC.tables(lut,board,element))
     if GEAR:
         out.insert(0,GEAR.tables(lut,board,element))
+    out.insert(0,SKILLS.tables(lut,board.ACADEMY.skills,MAGIC))
     lut("bank_first",PHASES)
     lut("tile_bank",np.searchsorted(PHASES,np.arange(0,STATES,64),side="right")-1)
-    lut("rotate_action",(a for row in board.TURN for a in row))
-    lut("bag_items",(pack(q[:12],4) for q in board.LOOT),"unsigned long long")
-    lut("bag_more",(pack(q[12:],4) for q in board.LOOT),"unsigned long long")
-    lut("bag_tonics",map(board.tonic_mask,board.LOOT))
-    if len(board.CHESTS)!=gear_rules.N_CHESTS or gear_rules.START>=16:
-        raise ValueError("Treasures and the recorded source mask disagree")
+    if campaign:
+        out.insert(0,"#define MARCH_CAMPAIGN 1\n"+board.tables(lut,MAGIC))
+    else:
+        lut("rotate_action",(a for row in board.TURN for a in row))
+        lut("bag_items",(pack(q[:12],4) for q in board.LOOT),"unsigned long long")
+        lut("bag_more",(pack(q[12:],4) for q in board.LOOT),"unsigned long long")
+        lut("bag_tonics",map(board.tonic_mask,board.LOOT))
+        if len(board.CHESTS)!=gear_rules.N_CHESTS or gear_rules.START>=16:
+            raise ValueError("Treasures and the recorded source mask disagree")
     sale_mask=gear_rules.sale_tables(GEAR,lut)
-    out.append(f"constexpr int SALE_SOURCES={sale_mask};\n")
+    if OBJECTIVE!=WILD and OBJECTIVE not in SAGA:
+        out.append(f"constexpr int SALE_SOURCES={sale_mask};\n")
     order=[board.POTIONS.index(k)-4 for k in board.TONICS]
     lut("tonic_index",order)
     lut("tonic_page",(sum(1<<j for j in order[i:i+4]) for i in range(0,20,4)))
@@ -1236,23 +1590,27 @@ def tables():
     lut("city_cost",board.city_prices())
     lut("city_quota",land.CITY_GROWTH)
     lut("city_rest",land.CITY_BONUS)
-    lut("ruin_gold",(g for g,_ in board.RELICS))
-    lut("ruin_loot",(i for _,i in board.RELICS))
+    if not campaign:
+        lut("ruin_gold",(g for g,_ in board.RELICS))
+        lut("ruin_loot",(i for _,i in board.RELICS))
     # Columns in these tables are legal branches, not preselected decisions.
     lut("advance_c",(n for options in OPTIONS for n in options))
     lut("caster_house",(-1,4,5,7,6,8,10,9,11,12))
     lut("pit_left",(15,16,17,19,20,-1,-1,-1))
     lut("pit_right",(-1,-1,18,-1,21,-1,-1,-1))
-    lut("region_end",(b for a,b in board.REGIONS))
-    # Restrict fear by the site's role even when fortification grants no armour.
-    lut("fear_protected",(i>=board.CITY_FIRST and (i!=board.MIZRAEL or bool(board.EMPIRE))
-                          for i in range(len(board.ENEMIES))))
+    if not campaign:
+        lut("region_end",(b for a,b in board.REGIONS))
+        # Restrict fear by the site's role even when fortification grants no armour.
+        lut("fear_protected",(i>=board.CITY_FIRST and (i!=board.MIZRAEL or bool(board.EMPIRE))
+                              for i in range(len(board.ENEMIES))))
+    armored = (lambda i:board.FORT[i]>=0) if campaign else (
+        lambda i:board.CITY_FIRST<=i<board.RUIN_FIRST or (i==board.MIZRAEL and board.EMPIRE_ARMOR>0) or i>=len(board.CAMPS))
     lut("enemy_copiers",(sum(1<<j for j,(idx,_) in enumerate(camp) if board._data.get(u[idx].key,{}).get("attack_class")==20) for camp in board.ENEMIES))
     lut("enemy_id",(pack([idx for idx,pos in camp],10) for camp in board.ENEMIES),"unsigned long long")
     lut("enemy_slot",(pack([pos for idx,pos in camp],4) for camp in board.ENEMIES))
     lut("enemy_health",map(pack_enemy_hp,board.ENEMIES),"unsigned long long")
     lut("enemy_large",(any(u[idx].size==2 for idx,pos in camp) for camp in board.ENEMIES))
-    lut("enemy_armored",((board.CITY_FIRST<=i<board.RUIN_FIRST or (i==board.MIZRAEL and board.EMPIRE_ARMOR>0) or i>=len(board.CAMPS))
+    lut("enemy_armored",(armored(i)
                          or any(u[idx].armor>0 for idx,pos in camp) for i,camp in enumerate(board.ENEMIES)))
     for size in (1,2):
         pools=[tuple(k for k in board.SUMMONS.get(v.number,()) if u[k].size==size) for v in u[:max(board.NUM.values())+1]]

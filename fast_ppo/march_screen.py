@@ -41,7 +41,7 @@ API void screen(const int *best,int n,u32 seed,int *out) {
         t[5]=ep.nights; t[6]=ep.rests; t[7]=ep.enemy_actions; t[8]=ep.guards;
         t[9]=ep.survivors; t[10]=ep.hp_left; t[11]=ep.init_rounds;
         for(int j=0;j<COUNTER_N;++j)t[12+j]=ep.m[j];
-        for(int j=0;j<CAMPS;++j)t[12+COUNTER_N+j]=!ep.remaining.has(j);
+        for(int j=0;j<CAMPS;++j)t[12+COUNTER_N+j]=march_defeated(ep,j);
     }
 }
 """

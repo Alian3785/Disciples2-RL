@@ -65,6 +65,33 @@ def _reward_transfer(manifest_path, checkpoint_hash, old_map, game_map, hashes, 
             raise ValueError('Capital transfer requires the recorded guardian potion and per-round reward changes')
         allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_training.py',
                    'stoix/envs/number_grid_metrics.py', 'stoix/envs/number_grid_potions.py'}
+    elif kind == 'capital-guardian-clearance-entry-transfer':
+        if (old_map.get('reward_profile') != 'capital_map_clearance'
+                or not old_map.get('name', '').endswith('-default-capital-2')
+                or map_changes != {
+                    'capital_guardian_battle_reward': dict(before=10.0, after=None),
+                    'capital_guardian_battle_min_defeated': dict(before=71, after=None),
+                    'capital_guardian_first_battle_reward': dict(before=None, after=5.0),
+                    'capital_guardian_first_battle_clearance_pct': dict(before=None, after=80),
+                }):
+            raise ValueError('Capital clearance entry transfer requires the +5 first-battle reward at 80% clearance')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_clearance_reward.py'}
+    elif kind == 'capital-guardian-approach-transfer':
+        if (old_map.get('reward_profile') != 'capital_map_clearance'
+                or not old_map.get('name', '').endswith('-default-capital-2')
+                or old_map.get('capital_guardian_first_battle_clearance_pct') != 80
+                or map_changes != {'capital_guardian_approach_rewards': dict(before=None, after=[.50, .75, 1.])}):
+            raise ValueError('Guardian approach transfer requires only the three bonuses after 80% clearance')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_clearance_reward.py',
+                   'stoix/envs/number_grid_guardian_route.py', 'stoix/envs/number_grid_capital_march.py',
+                   'stoix/envs/number_grid_metrics.py'}
+    elif kind == 'capital-guardian-armor-pickup-transfer':
+        if (old_map.get('reward_profile') != 'capital_map_clearance'
+                or not old_map.get('name', '').endswith('-default-capital-2')
+                or map_changes != {'capital_guardian_armor_pickup_rewards':
+                                   dict(before=None, after=dict(invulnerability=1.50, bark=.75))}):
+            raise ValueError('Guardian armor pickup transfer requires only the two increased potion pickup bonuses')
+        allowed = {'stoix/envs/number_grid.py', 'stoix/envs/number_grid_capital_clearance_reward.py'}
     elif kind == 'capital-guardian-damage-transfer':
         if (game_map.get('campaign_objective') != 'capital_guardian'
                 or not game_map.get('name', '').endswith('-default-capital')

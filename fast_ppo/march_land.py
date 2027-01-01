@@ -96,6 +96,8 @@ class Landscape:
         for i,order in enumerate(self.orders):
             by_rank[i,:len(live)] = np.concatenate((order,np.setdiff1d(live,order,assume_unique=True)))
             rank[by_rank[i,:len(live)],i] = np.arange(len(live))
+        self.by_rank = by_rank
+        self.live = live
         camp = np.full(len(self.start),127,np.uint32)
         camp[self.camps] = np.arange(len(self.camps))
         # One pair of words per candidate, already in the order that reads it.
@@ -137,6 +139,62 @@ def landscape(size, home, capital, empire, cliffs, cities, mines, water, camps):
     return Landscape(size, home, capital, empire, cliffs, cities, mines, water, camps)
 
 
+@lru_cache(maxsize=3)
+def variants(layouts, schedule=()):
+    """Pack every passability variant without changing the owner of existing land.
+
+    A deterministic calendar can stay on the inexpensive precomputed path
+    through dated mountain removals. City captures and conditional geography
+    instead transfer the episode's actual ownership bits on the device.
+    """
+    width = max(m.by_rank.shape[1] for m in layouts)
+    base = layouts[0]
+    out = base.buffers.copy()
+    for key in ("land_counts", "land_home_rank", "land_mines"):
+        out[key] = np.stack([m.buffers[key] for m in layouts])
+    offsets, patches, links, tiles = [], [], [], []
+    cursor = 0
+    for m in layouts:
+        buf = m.buffers
+        pad = width - m.by_rank.shape[1]
+        links.append(np.pad(buf["land_links"], ((0,0),(0,pad),(0,0))))
+        offsets.append(buf["land_offsets"] + cursor)
+        patches.append(buf["land_patch"])
+        cursor += len(patches[-1])
+        ids = np.full(width, len(base.start), np.uint16)
+        ids[:len(m.live)] = m.by_rank[0,:len(m.live)]
+        tiles.append(ids)
+    out.update(land_links=np.concatenate(links), land_offsets=np.stack(offsets),
+               land_patch=np.concatenate(patches), land_tiles_by_rank=np.stack(tiles))
+    if not schedule:
+        words = base.buffers["land_available"]
+        out["land_available"] = np.pad(words, ((0,0),(0,0),(0,width//32-words.shape[2])),
+                                       constant_values=0xffffffff)
+        return out
+    owners = base.start.copy()
+    players = np.array([[1],[1],[1],[2]])
+    daily, available = [], []
+    stage = 0
+    for night in range(4096):
+        for day,bit in schedule:
+            if day == night+1:
+                stage |= bit
+        m = layouts[stage]
+        area, foreign, own, other = m.amounts(owners)
+        seen = np.zeros(96,bool)
+        seen[:len(m.camps)] = owners[m.camps]!=0
+        daily.append((area | foreign<<12, own | other<<6, *pack_masks(seen)))
+        free = np.ones((4,width), bool)
+        free[:,:m.by_rank.shape[1]] = owners[m.by_rank]!=players
+        available.append(pack_masks(free))
+        before = owners.copy()
+        m.night(owners)
+        if night+1 >= max(day for day,_ in schedule) and np.array_equal(before,owners):
+            break
+    out.update(land_daily=np.asarray(daily,np.uint32), land_available=np.asarray(available,np.uint32))
+    return out
+
+
 class Timeline:
     """Reconstruct both colours from captures, upgrades and elapsed nights."""
 
@@ -144,11 +202,21 @@ class Timeline:
         self.layout = layout
         self.owners = np.zeros_like(layout.start)
         self.cities = 0
+        self.before_change = None
+
+    def change_layout(self, layout):
+        # Water cannot retain land, while newly opened ground starts neutral.
+        self.before_change = self.owners.copy()
+        self.layout = layout
+        mask = np.ones(len(self.owners), bool)
+        mask[layout.live] = False
+        self.owners[mask] = layout.start[mask]
 
     def frame(self, token, night):
         levels = [(token>>(42+3*i))&7 for i in range(2)]
         cities = (token>>36)&3
-        previous = self.owners.copy()
+        previous = self.before_change if self.before_change is not None else self.owners.copy()
+        self.before_change = None
         if not self.owners.any():
             self.owners[:] = self.layout.start
         for i,level in enumerate(levels):

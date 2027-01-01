@@ -52,6 +52,7 @@ def main():
     parser.add_argument("--updates", type=int, default=512)
     parser.add_argument("--magic", choices=("full","off"), default="full")
     parser.add_argument("--equipment", choices=("price","claw"),default="price")
+    march.event_rules.option(parser)
     parser.add_argument("--loot",type=Path)
     parser.add_argument("--hero", default="auto", help="Solo Legion hero, e.g. counselor, duke or arch_devil.")
     parser.add_argument("--lord", choices=tuple(march.magic_rules.LORDS), default="warrior")
@@ -68,7 +69,7 @@ def main():
                             branch_entropy=12, gate_stats=True, magic=args.magic=="full",
                             lord=args.lord, hero=args.hero, terrain=args.terrain,
                             equipment=args.equipment=="price", equipment_skills=args.equipment_skills,
-                            loot=march.gear_rules.read_layout(args.loot))
+                            loot=march.gear_rules.read_layout(args.loot), events=march.event_rules.read(args.events))
     p = train.parse(["--arena", "march", "--updates", str(args.updates)], defaults=dict(
         interval=16, batch=1536, epochs=3, lr=.004, final_lr=.0003, gamma=.99975,
         gae=.999, vf=.004, entropy=.012, final_entropy=.00015))
@@ -81,7 +82,7 @@ def main():
                       objective=march.OBJECTIVE, faction=march.board.FACTION, observations=march.OBSERVATIONS,
                       hero=march.board.UNITS[march.board.ACADEMY.hero].key, lord=args.lord,
                       start=march.board.start_metadata(), terrain=args.terrain,
-                      landscape=march.board.terrain_metadata(),
+                      landscape=march.board.terrain_metadata(), scenario_events=march.scenario_config(),
                       merchant=march.gear_rules.sale_metadata(march.GEAR,march.board),
                       territory=march.board.territory_metadata(),
                       updates=p.updates, batch=p.batch, epochs=p.epochs, runs=[],

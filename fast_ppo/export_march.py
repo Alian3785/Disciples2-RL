@@ -12,6 +12,7 @@ import numpy as np
 import argparse
 import march as arena
 import march_map as board
+import march_skills as skills
 from replay80 import cached, ROOT, RUN
 
 SITE = ROOT / "march-site" / "dist"
@@ -29,14 +30,15 @@ def signed(v):
 
 
 def victory_event(kind, result):
-    """16 closes a hero fight. 42 commits a spell kill (0) or a summon win (1)."""
-    return (kind == 16 and result == 1) or (kind == 42 and result in (0, 1))
+    """Hero win (16), world spell or summon (42), scenario spell kill (53)."""
+    return (kind in (16,53) and result == 1) or (kind == 42 and result in (0, 1))
 
 
 def decode(raw):
     """Preserve exactly one index per network call, including submenu/skip actions."""
     events, choices, states = [], [], {}
     territory = board.land.Timeline(board.land_layout())
+    stage, defeated = 0, set()
     goods = arena.gear_rules.merchandise(arena.GEAR)
     prices = arena.gear_rules.sale_prices()
     timeline = []
@@ -52,15 +54,25 @@ def decode(raw):
     health_bonus, conditional = 0, None
     highfather = 1 << (board.POTIONS.index("highfather")-4)
     battle_bonus = None
+    forced = False
+    progression = board.ACADEMY.skills
+    known, ranks, picks = progression.initial, 0, []
+    promotion_days = {}
+
     def cap(k, effects):
         base=board.UNITS[k].hp
+        if known & skills.bit("toughness") and board.UNITS[k].base == board.ACADEMY.hero:
+            base=min(9999,(base*120+50)//100)
         return min(9999,max(base+1,round(base*1.15))) if k and effects & highfather else base
 
     def movement(codes, hp):
         hero = next(j for j,k in enumerate(codes) if board.UNITS[k].base == board.ACADEMY.hero)
         level = board.UNITS[codes[hero]].level
         base = board.ACADEMY.movement if hp[hero] else 20
-        rank = min(9, level-1) + board.ACADEMY.pathfinding*(level>=2)
+        rank = min(9, level-1)
+        if hp[hero]:
+            bonus = 20*bool(known & skills.bit("pathfinding")) + 25*bool(known & skills.bit("advanced_pathfinding"))
+            rank += ((base+rank)*bonus+50)//100
         boots = 0
         if arena.GEAR and hp[hero]:
             boots = base*arena.GEAR.rows[equipped[4]].get("movement_percent", 0)//100
@@ -107,17 +119,36 @@ def decode(raw):
             stock = unpack(row[9],4,2)+unpack(row[9]>>8,1,22)
             other = [unpack(row[9]>>48,hand_bits,2), (row[10]>>32)&((1<<22)-1), (row[10]>>54)&1, (row[10]>>55)&1]
             status = [gold, bags, inv, stock, codes, hp, xp, effects]
-            if row[19] != land_row or kind in (6,7,8,37,38,43,44,45,46,47,48,49) or (kind==29 and b>4):
+            if row[19] != land_row or kind in (6,7,8,37,38,43,44,45,46,47,48,49,51,52,53,55,56) or (kind==29 and b>4):
                 # Export actual changes, including a capture before the first
                 # night. The viewer need never re-simulate a growth step.
                 land_row = row[19]
+                new_stage = (land_row >> 49) & 7
+                if new_stage != stage:
+                    if new_stage not in board.stages() or stage & ~new_stage:
+                        raise ValueError(f"Invalid geography transition {stage} -> {new_stage}")
+                    stage = new_stage
+                    territory.change_layout(board.land_layout(stage))
                 changes = territory.frame(land_row,kind==7)
                 income = [v + board.land.MINE_INCOME*((changes["mines"] >> i) & 1)
                           for i,v in enumerate(base)]
-                if kind in (7,37,38):
+                if kind in (7,37,38,51):
                     mana = unpack(row[20], 16, 4) + [row[21]]
                 timeline.append(dict(frame=len(events), **changes, income=income,
                                      mana=mana, valuable_sources=row[24]>>48))
+                if arena.EVENTS:
+                    timeline[-1]["stage"] = stage
+                    if kind == 51:
+                        if not 0 <= a < len(arena.EVENTS.events) or row[6] != stage:
+                            raise ValueError("Invalid scenario marker")
+                        mp = b
+                        timeline[-1].update(event=arena.EVENTS.events[a]["id"], hidden=row[22]&0xffffffff,
+                                            objective=row[22]>>32, fired=row[23]&0xffffffff, enabled=row[23]>>32)
+                    if kind == 52:
+                        timeline[-1].update(stack=a, position=b, owner=row[6]&255, order=(row[6]>>8)&255,
+                                            hostile=bool(row[6]>>16))
+                    if kind == 53:
+                        timeline[-1].update(spell_target=a, stack_hp=unpack(row[6],10))
                 if kind==49:
                     sold = Counter()
                     pending = timeline[-2]["valuable_sources"]
@@ -131,7 +162,34 @@ def decode(raw):
                             or gold!=min(before+gross,board.land.MAX_RESOURCE)):
                         raise ValueError(f"Inconsistent sale at frame {len(events)}")
                     timeline[-1].update(sold=a,sold_items=dict(sold),sale_gold=b,sale_overflow=gross-b)
-                if kind==8 and arena.GEAR:
+                if kind==8 and board.UNITS[b].base==board.ACADEMY.hero:
+                    promotion_days[board.UNITS[b].level] = day
+                if kind==55:
+                    offers = row[6] & 0xffffffff
+                    group, index = divmod(b,6)
+                    root, selected = choices[-1][:2]
+                    if (not 0 <= b < len(skills.SKILLS) or a != len(picks)+2
+                            or promotion_days.get(a,day)>=day
+                            or offers != progression.offers(a,known,ranks) or not offers & (1<<b)
+                            or not arena.SKILLS.root <= root < arena.SKILLS.leaves[0]
+                            or selected != group+1 or conditional is None or conditional[1] != index
+                            or not arena.SKILLS.leaves[group] <= conditional[0] < arena.SKILLS.leaves[group]+1024
+                            or sum(1<<int(i) for i in np.flatnonzero(masks[conditional[0]])) != (offers>>(group*6))&63):
+                        raise ValueError(f"Incorrect hero skill choice at frame {len(events)}")
+                    skill = skills.SKILLS[b]
+                    known |= 1<<b
+                    ranks += int(skill.key=="leadership")
+                    picks.append(skill.key)
+                    mp = row[6]>>32
+                    timeline[-1].update(skill=skill.key, level=a, offered=skills.keys(offers),
+                                        known=skills.keys(known), leadership=ranks, conditional=conditional,
+                                        sight=progression.sight+3*bool(known & skills.bit("keen_sight")))
+                    conditional=None
+                if kind==56:
+                    if not known & skills.bit("incorruptible") or not arena.EVENTS.events[a].get("thief"):
+                        raise ValueError("Unexpected thief protection")
+                    timeline[-1].update(thief_blocked=arena.EVENTS.events[a]["id"])
+                if kind in (8,55) and arena.GEAR:
                     equipped=unpack(row[20],8,5)
                     timeline[-1].update(equipment=equipped,owned_sources=row[20]>>40)
                 if kind==7:
@@ -168,10 +226,14 @@ def decode(raw):
                 mp += row[22]
             if kind in (39,40):
                 summoned = kind == 39
+            if kind == 54:
+                mp, forced = b, True
             if kind == 9 and not summoned:
                 maximum, rank, boots = movement(codes, hp)
                 battle_bonus = rank, boots
-                mp = max(0, mp-(maximum+1)//2)
+                if not forced:
+                    mp = max(0, mp-(maximum+1)//2)
+                forced = False
             if kind == 16 and battle_bonus is not None:
                 maximum, rank, boots = movement(codes, hp)
                 # Reviving a fast leader restores the cap, not the difference in base moves.
@@ -181,7 +243,8 @@ def decode(raw):
                 maximum, _, boots = movement(codes, hp)
                 mp = min(maximum, mp+boots)
             if victory_event(kind, b):
-                wins += 1
+                defeated.add(a)
+                wins = len(defeated)
             combat = None
             if row[11] or row[27]:
                 foes = unpack(row[11],16,3) + unpack(row[27],16,3)
@@ -206,7 +269,12 @@ def decode(raw):
         events.append([kind, a, b, day, pos, mp, step, wins, *status, combat, *other])
     if len(choices) != len(words) or any(events[choice[3]][6] != j+1 for j,choice in enumerate(choices)):
         raise ValueError("A decision is missing from the timeline")
+    if conditional is not None:
+        raise ValueError("A conditional choice has no result")
+    known = progression.initial
     for k, event in enumerate(events):
+        if event[0]==55:
+            known |= 1<<event[2]
         codes, hp = event[12:14]
         forms = event[16][7] if event[16] else codes
         if event[0] == 8:
@@ -252,7 +320,7 @@ def account(events, choices):
                          (arena.GEAR and arena.GEAR.tools and arena.GEAR.use <= s < arena.GEAR.target))
             delta["battle"] = -1 if item_menu else -2
         else:
-            delta["map"] = -1
+            delta["map"] = 0 if s>=arena.SKILLS.root else -1
         end = choices[j+1][3] if j+1 < len(choices) else len(events)
         for k in range(t, end):
             e, old = events[k], events[k-1]
@@ -391,17 +459,32 @@ def guardian_summary(events, won, expected_rounds):
 def episode_summary(events, stats):
     victories = [i for i,e in enumerate(events) if victory_event(e[0], e[2])]
     order = [events[i][1] for i in victories]
-    if (len(order) != stats["defeated"] or len(set(order)) != len(order)
-            or not order or not set(order).issubset(range(len(board.ENEMIES)))):
+    reserves = set(arena.EVENTS.metadata()["reserves"]) if arena.EVENTS else set()
+    if (len(set(order)) != stats["defeated"] or len(order)-len(set(order)) != stats.get("event_rekills",0)
+            or any(g not in reserves and n>1 for g,n in Counter(order).items())
+            or not set(order).issubset(range(len(board.ENEMIES)))):
         raise ValueError("Missing or repeated victory")
-    if arena.OBJECTIVE in arena.BOSS_OBJECTIVES:
-        if (order[-1] != board.MIZRAEL or stats["mizrael_wins"] != 1
+    if stats.get("event_wins"):
+        if not arena.EVENTS or events[-1][:2] != [17,1] or events[-2][0] != 51:
+            raise ValueError("Missing terminal scenario event")
+    elif arena.OBJECTIVE in arena.BOSS_OBJECTIVES:
+        if (not order or order[-1] != board.MIZRAEL or stats["mizrael_wins"] != 1
                 or victories[-1] != len(events)-2 or events[-1][:2] != [17,1]):
             raise ValueError("The route must end immediately on the guardian victory")
-    elif len(order) != len(board.ENEMIES):
+    elif not arena.EVENTS and len(order) != len(board.ENEMIES):
         raise ValueError("Missing or repeated victory")
 
     counts = Counter(e[0] for e in events)
+    learned = Counter(e[2] for e in events if e[0] == 55)
+    if (counts[55] != stats["skill_picks"] or counts[56] != stats["skill_thief_blocks"] or
+            any(learned[i] != stats["learned_"+s.key] for i,s in enumerate(skills.SKILLS))):
+        raise ValueError("Hero choices and trace disagree")
+    if arena.EVENTS:
+        triggered = Counter(e[1] for e in events if e[0] == 51)
+        if (sum(triggered.values()) != stats["event_count"] or counts[54] != stats["event_forced"]
+                or any(triggered[i] != stats[f"event_trigger_{i}"] for i in arena.EVENTS.ids.values())
+                or sum(e[0]==53 and e[2]==1 for e in events) != stats["event_spell_kills"]):
+            raise ValueError("Scenario and trace disagree")
     summons = [e[1] for e in events if e[0] == 42 and e[2] == 1]
     if summons != [e[1] for e in events if e[0] == 40 and e[2] == 1]:
         raise ValueError("Summoned victories disagree with the map")
@@ -419,7 +502,7 @@ def episode_summary(events, stats):
         or counts[7] != stats["nights"] or sum(events[-1][13]) != stats["hp"]
         or events[-1][8] != stats["final_gold"]
         or stats["final_gold"] + stats["spent"] + stats["gold_overflow"] !=
-            400 + board.land.base_income(board.FACTION)[0]*stats["nights"] + stats["mine_gold"] + stats["ruin_income"] + stats.get("gear_sale",0)
+            400 + board.land.base_income(board.FACTION)[0]*stats["nights"] + stats["mine_gold"] + stats["ruin_income"] + stats.get("gear_sale",0) + stats.get("event_gold",0)
         or events[-1][7] != stats["defeated"] or events[-1][6] != stats["map"] + stats["battle"]):
         raise ValueError("Replay does not match the saved counters")
     # Each bottle can appear in at most one occupied hand. Reservations stay
@@ -432,6 +515,8 @@ def episode_summary(events, stats):
             if (events[t-1][17][hand]!=item or e[17][hand] or
                 events[t-1][10][item-1]!=e[10][item-1]+1):
                 raise ValueError(f"Bad combat potion at {t}")
+    if board.MIZRAEL not in order:
+        return None
     return guardian_summary(events, victories[order.index(board.MIZRAEL)], stats["mizrael_rounds"])
 
 
@@ -511,7 +596,7 @@ def collect(index,mode="greedy", *, output=None, extra=None):
     report = json.loads((FOLDER/"final.json").read_bytes())
     if report.get("profile") != "pure_ppo":
         report = json.loads((RESULTS/(RUN+".json")).read_bytes())
-    shaped = arena.OBSERVATIONS in arena.PPO_VIEWS
+    shaped = arena.OBSERVATIONS in arena.PPO_VIEWS or bool(arena.EVENTS)
     breakdown = recorded_rewards(events, choices, raw["stats"]) if shaped else account(events, choices)
     used=set(range(1,35))|set(board.NUM[n] for n in board.KINDS)|set(board.OFFERS)
     used.add(board.ID[board.GUARDIAN_KEY])
@@ -534,6 +619,7 @@ def collect(index,mode="greedy", *, output=None, extra=None):
     data = dict(events=events, actions=choices, states=states, phases=arena.PHASES,
                 equipment=arena.GEAR.metadata(board) if arena.GEAR else None,
                 territory=dict(**board.territory_metadata(), timeline=timeline),
+                scenario=arena.EVENTS.metadata() if arena.EVENTS else None,
                 merchant=arena.gear_rules.sale_metadata(arena.GEAR,board),
                 terrain=dict(**board.terrain_metadata(),cells=board.travel_terrain().tolist()),
                 leader=board.start_metadata(),lord=board.ACADEMY.lord,
@@ -563,7 +649,8 @@ def collect(index,mode="greedy", *, output=None, extra=None):
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text("window.FRONTIER="+record+";\n", encoding="utf-8")
     print(f"{len(events)} frames, {len(choices)} decisions, {len(states)} distinct observations, {len(record)} chars")
-    print("Shared damage:", boss["damage"], " lost turns:",len(boss["skipped"]), "reward:",breakdown)
+    if boss:
+        print("Shared damage:", boss["damage"], " lost turns:",len(boss["skipped"]), "reward:",breakdown)
     print("Frames:",Counter(row[0] for row in events))
 
 

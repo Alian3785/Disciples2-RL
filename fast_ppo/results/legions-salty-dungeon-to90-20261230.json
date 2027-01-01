@@ -1,0 +1,311 @@
+{
+  "setup": {
+    "map_name": "Соляная темница",
+    "objective": "the_salty_dungeon",
+    "faction": "legions",
+    "hero": "duke",
+    "lord": "warrior",
+    "terrain": "mixed",
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "seed": 202612430,
+    "holdout_seed": 3854002675,
+    "signature": "051d16fa5a4c05c7707bea3d6fe1836b343ca00d5fec48650193a1ba46b8aec6",
+    "initialization": "fresh",
+    "initial_policy": "uniform_legal",
+    "algorithm": "PPO",
+    "schedule": "linear decay during the first 90% of the budget",
+    "initial_sha256": "309c6feeb50141a62d8a98906b7d93a321e694c76a7c453d636ca29fc5467ec4",
+    "weights_sha256": "5c91e514bd9741719541d3dda926207fa049117fa080cde1b1f0263f591017b2",
+    "start_utc": "2026-12-30T09:51:10.675803+00:00",
+    "finished_utc": "2026-12-30T10:21:19.945344+00:00",
+    "epochs": 3,
+    "lr": 0.0032,
+    "final_lr": 0.0003,
+    "entropy": 0.022,
+    "final_entropy": 0.0003
+  },
+  "target": {
+    "mode": "sampled",
+    "win_rate": 0.9,
+    "checks_at_same_weights": 2,
+    "episodes_per_check": 8192,
+    "minimum_wins_each": 7373,
+    "confirmed": false,
+    "confirmation": null,
+    "final_holdout_rate_at_least_90": false,
+    "holdout_wins_needed": 58983,
+    "holdout_shortfall": 738
+  },
+  "performance": {
+    "updates": 4977,
+    "training_episodes": 22934016,
+    "training_wins": 6667197,
+    "training_map_decisions": 23357847822,
+    "training_battle_decisions": 9756546371,
+    "preparation_s": 4.3718,
+    "ppo_s": 1632.2767,
+    "ppo_decisions_per_second": 20287244,
+    "time_with_final_check_s": 1809.2696
+  },
+  "run": {
+    "budget_s": 1800,
+    "batch": 4608,
+    "wall_seconds": 1800.3296,
+    "training_decisions": 33114394193,
+    "wall_decisions_per_second": 18393518,
+    "number_of_checks": 130,
+    "sampled": {
+      "first_90": null,
+      "peak_control": {
+        "seconds": 1799.9969,
+        "steps": 33107354908,
+        "update": 4976,
+        "wins": 7268,
+        "episodes": 8192,
+        "win_rate": 0.88720703
+      },
+      "holdout": {
+        "episodes": 65536,
+        "wins": 58245,
+        "key_acquired": 63295,
+        "dragon_beaten": 61171,
+        "win_rate": 0.88874817,
+        "loss_rate": 0.08435059,
+        "timeout_rate": 0.02690125,
+        "key_rate": 0.96580505,
+        "beat_dragon": 0.93339539,
+        "days_to_win": 255.99915873
+      }
+    },
+    "greedy": {
+      "first_90": {
+        "seconds": 685.0744,
+        "steps": 11995861669,
+        "update": 2496,
+        "wins": 7445,
+        "episodes": 8192,
+        "win_rate": 0.90881348
+      },
+      "peak_control": {
+        "seconds": 1224.3968,
+        "steps": 21929788578,
+        "update": 3584,
+        "wins": 7769,
+        "episodes": 8192,
+        "win_rate": 0.94836426
+      },
+      "holdout": {
+        "episodes": 65536,
+        "wins": 0,
+        "key_acquired": 63610,
+        "dragon_beaten": 62560,
+        "win_rate": 0.0,
+        "loss_rate": 0.05279541,
+        "timeout_rate": 0.94720459,
+        "key_rate": 0.97061157,
+        "beat_dragon": 0.95458984,
+        "days_to_win": 0.0
+      }
+    }
+  },
+  "first_sampled_control_seconds": {
+    "1": 415.6397,
+    "5": 641.0442,
+    "10": 729.7554,
+    "25": 944.051,
+    "50": 1142.0012,
+    "75": 1468.4034,
+    "80": 1537.802,
+    "85": 1613.9349,
+    "90": null
+  },
+  "comparison": {
+    "4608": {
+      "budget_s": 600,
+      "batch": 4608,
+      "wall_seconds": 601.339,
+      "training_decisions": 10630630132,
+      "wall_decisions_per_second": 17678265,
+      "number_of_checks": 44,
+      "sampled": {
+        "first_90": null,
+        "peak_control": {
+          "seconds": 596.072,
+          "steps": 10519621292,
+          "update": 1904,
+          "wins": 6915,
+          "episodes": 8192,
+          "win_rate": 0.84411621
+        },
+        "holdout": {
+          "episodes": 65536,
+          "wins": 55119,
+          "key_acquired": 62343,
+          "dragon_beaten": 59556,
+          "win_rate": 0.84104919,
+          "loss_rate": 0.11517334,
+          "timeout_rate": 0.04377747,
+          "key_rate": 0.95127869,
+          "beat_dragon": 0.90875244,
+          "days_to_win": 248.46798745
+        }
+      },
+      "greedy": {
+        "first_90": {
+          "seconds": 343.8385,
+          "steps": 6053633290,
+          "update": 1360,
+          "wins": 7641,
+          "episodes": 8192,
+          "win_rate": 0.93273926
+        },
+        "peak_control": {
+          "seconds": 343.8385,
+          "steps": 6053633290,
+          "update": 1360,
+          "wins": 7641,
+          "episodes": 8192,
+          "win_rate": 0.93273926
+        },
+        "holdout": {
+          "episodes": 65536,
+          "wins": 0,
+          "key_acquired": 63612,
+          "dragon_beaten": 61083,
+          "win_rate": 0.0,
+          "loss_rate": 0.07865906,
+          "timeout_rate": 0.92134094,
+          "key_rate": 0.97064209,
+          "beat_dragon": 0.93205261,
+          "days_to_win": 0.0
+        }
+      }
+    },
+    "1536": {
+      "budget_s": 600,
+      "batch": 1536,
+      "wall_seconds": 600.6256,
+      "training_decisions": 7169214094,
+      "wall_decisions_per_second": 11936246,
+      "number_of_checks": 48,
+      "sampled": {
+        "first_90": null,
+        "peak_control": {
+          "seconds": 588.7273,
+          "steps": 7019548452,
+          "update": 3744,
+          "wins": 6565,
+          "episodes": 8192,
+          "win_rate": 0.8013916
+        },
+        "holdout": {
+          "episodes": 65536,
+          "wins": 53488,
+          "key_acquired": 61819,
+          "dragon_beaten": 58731,
+          "win_rate": 0.81616211,
+          "loss_rate": 0.12533569,
+          "timeout_rate": 0.0585022,
+          "key_rate": 0.94328308,
+          "beat_dragon": 0.89616394,
+          "days_to_win": 250.11193165
+        }
+      },
+      "greedy": {
+        "first_90": {
+          "seconds": 314.0251,
+          "steps": 3871922567,
+          "update": 2672,
+          "wins": 7549,
+          "episodes": 8192,
+          "win_rate": 0.92150879
+        },
+        "peak_control": {
+          "seconds": 461.817,
+          "steps": 5609216600,
+          "update": 3200,
+          "wins": 7650,
+          "episodes": 8192,
+          "win_rate": 0.93383789
+        },
+        "holdout": {
+          "episodes": 65536,
+          "wins": 0,
+          "key_acquired": 63747,
+          "dragon_beaten": 61419,
+          "win_rate": 0.0,
+          "loss_rate": 0.09906006,
+          "timeout_rate": 0.90093994,
+          "key_rate": 0.97270203,
+          "beat_dragon": 0.93717957,
+          "days_to_win": 0.0
+        }
+      }
+    }
+  },
+  "highlight": {
+    "criterion": "Earliest delivery, then fewest decisions, mode order, episode index",
+    "modes": {
+      "sampled": {
+        "episodes": 65536,
+        "victories": 58245,
+        "day": 142,
+        "same_day": 1,
+        "decisions": 1015,
+        "index": 13034,
+        "median_win_day": 256.0
+      }
+    },
+    "seed": 3854002675,
+    "weights_sha256": "5c91e514bd9741719541d3dda926207fa049117fa080cde1b1f0263f591017b2",
+    "mode": "sampled",
+    "index": 13034,
+    "day": 142,
+    "decisions": 1015,
+    "file": "replay-sampled-13034.html",
+    "verified_warp_start": 13024,
+    "totals": {
+      "walks": 1230,
+      "key_days": 47,
+      "dragon_days": 107,
+      "defeated": 65,
+      "hero_levels": 6,
+      "town_captures": 2,
+      "bags_opened": 9,
+      "spell_casts": 28,
+      "skill_picks": 2,
+      "party_defenses": 4,
+      "garrison_battles": 0,
+      "guardian_hp": 900,
+      "final_gold": 924
+    },
+    "episode_number_1_based": 13035,
+    "last_route_choice": {
+      "decision": 1015,
+      "action": "Путь по заданию",
+      "probability": 1.2336228792264592e-05,
+      "most_likely": "В своё поселение",
+      "most_likely_probability": 0.8793336153030396
+    },
+    "skill_picks": [
+      {
+        "day": 82,
+        "name": "Природная броня"
+      },
+      {
+        "day": 140,
+        "name": "Мастер оружия"
+      }
+    ],
+    "recorded_frames": 1793,
+    "verification": {
+      "holdout_matches_all_sampled_totals": true,
+      "recorded_episodes": 32,
+      "selected_trace_matches_day_and_decision_count": true
+    }
+  },
+  "notes": [
+    "Single fresh training run per setting. Times use completed control measurements, including checks. No interpolation.",
+    "Peak control refers to regular checks only. The holdout is a separate evaluation of the final weights. The replay shows the earliest sampled delivery on the holdout."
+  ]
+}

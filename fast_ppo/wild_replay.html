@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дикие горы · Повтор CUDA March</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111917;color:#f1f0df;font:15px/1.45 system-ui,sans-serif}
+main{width:min(1170px,96%);margin:18px auto 28px}
+header,.row,.keys,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font:500 clamp(31px,4.2vw,50px)/1.15 Georgia,serif;margin:3px 0 16px;letter-spacing:-.02em}
+small,.muted,footer{font-size:13px;color:#b0beb4}header small{color:#e9bd73;letter-spacing:.13em;text-transform:uppercase}
+.meta{max-width:320px;text-align:right}.scene{display:grid;grid-template-columns:1fr minmax(312px,34%);gap:20px;align-items:start}
+.map{min-width:0}canvas{display:block;width:100%;aspect-ratio:1;border:1px solid #57655c;background:#18231f}
+.keys{font-size:13px;gap:8px 18px;flex-wrap:wrap;justify-content:flex-start;padding:12px 0}
+.keys b{color:#ffd16f}.keys i{font-style:normal;color:#f98a72}.keys em{color:#91d9f6;font-style:normal}
+.panel{padding:18px;background:#1a2522;border:1px solid #33433e;border-radius:8px}
+strong,time,.digits{font-variant-numeric:tabular-nums}strong{font-weight:600}
+h2{font-size:21px;line-height:1.26;min-height:54px;margin:9px 0}
+h3{font-size:15px;font-weight:600;margin:0 0 9px;color:#e8c788}
+section{padding:14px 0;border-top:1px solid #34463f}
+section:last-child{padding-bottom:0}
+.gauge{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px 0}
+.gauge div{background:#121c19;padding:10px;border-radius:4px}
+.gauge small,.gauge strong{display:block}.gauge strong{font-size:19px}
+button,input,select{font:inherit;accent-color:#f0bb66}button,select{cursor:pointer;background:#273832;border:1px solid #52635b;border-radius:6px;color:inherit;padding:7px 10px}
+button:hover,select:hover{background:#354a41}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffd488}
+button:disabled{opacity:.42;cursor:default}#play{background:#f4c278;color:#18211e;font-weight:650;flex:1}
+#seek{width:100%;margin:12px 0}.controls{gap:6px}
+.army .row,#milestones button{font-size:14px;padding:5px 0}.army .row span,time{white-space:nowrap}#milestones button{width:100%;display:flex;justify-content:space-between;border:none;background:transparent;color:#becbc1}
+#milestones button:hover,#milestones button.on{color:#ffd284}#milestones button:disabled{opacity:.56}
+#position{min-height:22px}.down{color:#eb8976}footer{margin-top:16px;overflow-wrap:anywhere}
+@media(max-width:820px){.scene{grid-template-columns:1fr;gap:10px}header{display:block}.meta{text-align:left;margin-bottom:14px}main{width:94%}h2{min-height:0}#board{max-width:88vh;margin:auto}}
+@media(max-width:400px){.panel{padding:12px}.controls{gap:4px}.controls button,.controls select{padding-inline:6px}.army .row,#milestones button{font-size:13px}}
+h2{font-size:19px;min-height:48px}section{padding:10px 0}
+#event{margin:6px 0}#speed{max-width:42%}#board{touch-action:pan-y}
+#jump,#fight{max-width:100%;width:100%;font-size:14px}
+#milestones{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+#milestones button{width:auto;padding:6px 12px;border:1px solid #465950;background:#192622}
+#milestones button.on{border-color:#e8c788}
+.gold{color:#ffd16f}.ice{color:#91d9f6}.pink{color:#ff998b}.army .row{padding:2px 0}
+#seek{margin-bottom:3px}#days{width:100%;margin:3px 0 8px}
+.gauge{margin:10px 0;gap:5px}.gauge div{padding:6px 10px}.gauge strong{font-size:17px}
+.panel{padding:14px}h3{margin-bottom:5px}#event,#party,#guard{overflow-wrap:anywhere}
+.multiple{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#choice .row{font-size:14px;padding-block:2px}
+#timeline{height:145px;aspect-ratio:auto;background:#18231f;cursor:crosshair;margin-top:8px;touch-action:pan-y}
+#target{margin:4px 0 12px}.map,aside{min-width:0}
+#info{margin-top:8px;line-height:1.75}#position{min-height:42px}
+@media(min-width:821px){.map{position:sticky;top:10px}}
+@media(max-width:820px){#milestones{gap:4px}.meta{max-width:none}#board{max-width:100%}#milestones button{font-size:13px;padding:4px 7px}.panel{padding:10px}}
+@media(max-width:480px){.controls{flex-wrap:wrap}.multiple{grid-template-columns:1fr}#speed{max-width:100%}#position{min-height:0}h2{min-height:0}.row{gap:6px;flex-wrap:wrap}}
+</style>
+<main>
+<header>
+<div><small>CUDA March · Легионы · S143</small><h1>Дикие горы</h1></div>
+<div class="meta muted" id="meta"></div>
+</header>
+<nav id="milestones" aria-label="Основные события"></nav>
+<div class="scene">
+<div class="map">
+<canvas id="board" width="1184" height="1184" aria-label="Маршрут Герцога, Вэйрэст, Шорнхельм и местоположение противников"></canvas>
+<div class="keys"><span><b>●</b> Герцог и маршрут</span><span><em>━</em> Сегодня</span><span><i>●</i> Противник</span><span><i>▼</i> На марше</span><span>◇ Тайник</span><span>◆ Источник</span><span class="ice">⚑ Жезл</span></div>
+<div class="muted" id="position">Выберите клетку, чтобы посмотреть отряды и объекты на ней.</div>
+</div>
+<aside class="panel">
+<div class="row"><strong class="gold" id="day"></strong><small id="step"></small></div>
+<h2 id="event"></h2>
+<div class="controls">
+<button id="first" title="В начало" aria-label="В начало">↶</button>
+<button id="prev" aria-label="Назад">‹</button>
+<button id="play">Смотреть</button>
+<button id="next" aria-label="Вперёд">›</button>
+<select aria-label="Скорость" id="speed"><option value="auto" selected>Обзор по дням</option><option value="fights">По боям</option><option value="800">½×</option><option value="400">1×</option><option value="100">4×</option><option value="40">10×</option></select>
+</div>
+<input type="range" min="0" value="0" id="seek" aria-label="Выбор момента">
+<div class="row muted"><span id="frame"></span><span id="coords"></span></div>
+
+<label class="row muted" for="days">Перейти ко дню <strong id="dayNum"></strong></label>
+<input type="range" min="1" value="1" id="days">
+<div class="multiple">
+<label><small>Бои и осады</small><select id="fight"></select></label>
+<label><small>События</small><select id="jump"></select></label>
+</div>
+<div class="gauge">
+<div><small>Победы Герцога</small><strong class="gold" id="duke"></strong></div>
+<div><small>Победы гарнизона</small><strong class="ice" id="fort"></strong></div>
+<div><small>Золото</small><strong id="gold"></strong></div>
+<div><small>До Шорнхельма</small><strong id="dist"></strong></div>
+</div>
+<section id="attack" hidden><h3 class="pink" id="attacker"></h3><div class="army" id="enemy"></div></section>
+<section id="special" hidden><h3 id="specialTitle"></h3><div class="army" id="specialArmy"></div></section>
+<section><h3 id="partyTitle">Отряд Герцога</h3><div class="army" id="party"></div></section>
+<section><h3 class="ice">Вэйрэст · гарнизон</h3><div class="army" id="guard"></div></section>
+<section id="choicePanel" hidden><h3 id="choiceHeader"></h3><div id="choice"></div></section>
+<div class="muted" id="info"></div>
+</aside>
+</div>
+<section>
+<div class="row"><h3>Победы по дням</h3><div class="muted"><span class="gold">Герцог</span>　<span class="ice">Гарнизон</span></div></div>
+<canvas id="timeline" aria-label="Накопленные победы Герцога и гарнизона по дням. Переход к выбранному дню"></canvas>
+</section>
+<footer id="source"></footer>
+</main>
+<script>
+"use strict";
+const d=/*S143_DATA*/null;
+const el=id=>document.getElementById(id);
+const S=d.steps,B=d.board,N=B.grid.length,T=16,canvas=el("board"),ctx=canvas.getContext("2d");
+const toCell=([y,x])=>y*N+x;
+const at=q=>[q%N*T+T/2,Math.floor(q/N)*T+T/2];
+const end=S.at(-1),firstDay=[],lastDay=[],walks=[],battles=[];
+for(const [i,s] of S.entries()){
+ s.alive=BigInt(s.alive);s.opened=BigInt(s.opened);
+ firstDay[s.day]??=i;lastDay[s.day]=i;
+ if(!i||s.pos!==S[i-1].pos)walks.push([i,s.pos]);
+ if(s.e===9)battles.push(i);
+}
+const has=(mask,i)=>!!(mask&(1n<<BigInt(i)));
+const fmt=n=>n.toLocaleString("ru-RU");
+const text=(id,t)=>el(id).textContent=t;
+const notation=q=>"["+Math.floor(q/N)+", "+q%N+"]";
+let current=0,timer=null;
+const land=document.createElement("canvas");
+land.width=canvas.width;land.height=canvas.height;
+const g=land.getContext("2d");
+function shape(c,q,color,r,circle=false){
+ const [x,y]=at(q);
+ c.fillStyle=color;
+ if(circle){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+ else c.fillRect(x-r,y-r,2*r,2*r);
+}
+const colors={"#":"#192521",".":"#485e4a","*":"#304d3b","~":"#305368","=":"#a78c63",t:"#847964",r:"#766258",s:"#516c63"};
+B.grid.forEach((row,y)=>[...row].forEach((value,x)=>{
+ g.fillStyle=colors[value];
+ g.fillRect(x*T,y*T,T,T);
+ if(value==="*")shape(g,y*N+x,"#28503a",5,true);
+ if(value==="#" && x>0 && y>0 && x<N-1 && y<N-1) {
+  g.fillStyle="#22332f";g.beginPath();g.moveTo(x*T+2,y*T+13);g.lineTo(x*T+6,y*T+4);g.lineTo(x*T+14,y*T+13);g.fill();
+ }
+}));
+for(const m of B.mines){
+ const [x,y]=at(toCell(m.position));
+ g.save();g.translate(x,y);g.rotate(Math.PI/4);g.fillStyle=({gold:"#f7cf71",infernal:"#fc7766",runes:"#b695e2",life:"#9ed8ee",death:"#d3cebc",elves:"#b2ec9b"})[m.kind];
+ g.fillRect(-6,-6,12,12);g.restore();
+}
+B.sites.forEach(([[y,x]])=>shape(g,(y+1)*N+x+1,"#86cfb6",10));
+function tag(pos,text,fill,dx=18,dy=-15){
+ const [x,y]=at(toCell(pos));
+ ctx.font="600 21px system-ui";let w=ctx.measureText(text).width+18;
+ let tx=Math.min(canvas.width-w-5,Math.max(4,x+dx)),ty=Math.min(canvas.height-36,Math.max(4,y+dy));
+ ctx.fillStyle="#12221fee";ctx.fillRect(tx,ty,w,32);
+ ctx.fillStyle=fill;ctx.fillText(text,tx+9,ty+23);
+}
+function markerLocation(i,s){
+ const j=B.movers.indexOf(i);
+ return j<0?toCell(B.camps[i]):s.mobiles[j];
+}
+function draw(s){
+ ctx.drawImage(land,0,0);
+ B.towns.forEach((v,i)=>shape(ctx,toCell(v),s.towns&(1<<i)?"#97dcf6":"#eddec5",11));
+ B.chests.forEach((p,i)=>{
+  if(has(s.opened,i))return;
+  const [x,y]=at(toCell(p));
+  ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);ctx.strokeStyle="#f1deb3";ctx.lineWidth=2;ctx.strokeRect(-5,-5,10,10);ctx.restore();
+ });
+ B.mines.forEach((m,i)=>{
+  if(!(s.rods&(1<<i)))return;
+  const [x,y]=at(toCell(m.position));
+  ctx.fillStyle="#91d9f6";ctx.fillRect(x-2,y-22,3,20);ctx.fillRect(x,y-22,14,9);
+ });
+ shape(ctx,toCell(B.home),"#96d9f3",12);
+ shape(ctx,toCell(B.hostile),"#ed9583",12);
+ function trail(from,color,w){
+  let started=false;
+  ctx.beginPath();
+  for(const [i,q] of walks){
+   if(i>current)break;
+   if(i<from)continue;
+   const [x,y]=at(q);
+   if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y);
+  }
+  ctx.lineJoin="round";ctx.lineCap="round";ctx.strokeStyle="#18201f";ctx.lineWidth=w+4;ctx.stroke();
+  ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();
+ }
+ trail(0,"#ecb355",4);
+ const today=walks.findLast(([i])=>i<=firstDay[s.day]);
+ trail(today?today[0]:0,"#99ecff",7);
+ B.camps.forEach((p,i)=>{
+  if(!has(s.alive,i))return;
+  const q=markerLocation(i,s);
+  shape(ctx,q,"#382f2a",9,true);
+  if(B.movers.includes(i)){
+   const [x,y]=at(q);
+   ctx.fillStyle="#ff856d";
+   ctx.beginPath();ctx.moveTo(x-8,y-5);ctx.lineTo(x+8,y-5);ctx.lineTo(x,y+8);ctx.closePath();ctx.fill();
+  }else shape(ctx,q,"#df9078",6,true);
+ });
+ tag(B.home,"Вэйрэст","#9be0f6",20,-35);
+ tag(B.towns[B.goal],"Шорнхельм","#ffe09a",-153,15);
+ tag(B.hostile,B.stronghold,"#f6b6a2",17,10);
+ for(const [i,q] of B.towns.entries()){
+  if(i!==B.goal&&(s.towns&(1<<i)))tag(q,B.names[i],"#9be0f6");
+ }
+ if(s.group>=0){
+  const [x,y]=at(markerLocation(s.group,s));ctx.strokeStyle="#ff856d";ctx.lineWidth=4;
+  ctx.beginPath();ctx.arc(x,y,21,0,Math.PI*2);ctx.stroke();
+ }
+ shape(ctx,s.pos,"#161d19",15,true);shape(ctx,s.pos,"#ffd478",11,true);shape(ctx,s.pos,"#fff8dd",4,true);
+}
+function crew(id,units){
+ const list=el(id);list.replaceChildren();
+ for(const [i,u,h] of units){
+  const row=document.createElement("div"),hp=document.createElement("span");
+  row.className="row digits"+(h?"":" down");
+  hp.textContent=h?h+" HP":"Погиб";
+  row.append((i<3?"П":"З")+(1+i%3)+" · "+d.units[u][0]+" · "+d.units[u][1],hp);
+  list.append(row);
+ }
+}
+function route(s){
+ const ref=d.choices.findLast(c=>c[0]<=s.step);
+ el("choicePanel").hidden=!ref;
+ if(!ref)return;
+ const [step,action,p]=ref;
+ text("choiceHeader","Цель на карте · решение "+fmt(step));
+ const list=el("choice");list.replaceChildren();
+ const ranking=d.goals.map((name,i)=>i).filter(i=>p[i]>0||i===action).sort((a,b)=>p[b]-p[a]);
+ for(const j of ranking.filter((v,k)=>k<3||v===action)){
+  const row=document.createElement("div"),value=document.createElement("span");
+  row.className="row"+(j===action?" gold":"");
+  value.textContent=p[j]<.00001?"< 0,001%":(p[j]*100).toLocaleString("ru-RU",{maximumFractionDigits:3})+"%";
+  row.append((j===action?"✓ ":"")+d.goals[j],value);list.append(row);
+ }
+}
+const marks=[["Начало",0],["Первая осада",S.findIndex(s=>s.e===9&&s.guards===8)],
+ ["Белый дракон",S.findIndex(s=>s.e===9&&s.a===177)],["Защитник Веры",S.findIndex(s=>s.e===9&&s.a===178)],
+ ["Ближе всего к цели",S.findIndex(s=>s.dist===end.nearest)],
+ ["Две осады",S.findIndex(s=>s.e===9&&s.guards===8&&battles.filter(i=>S[i].guards===8&&S[i].day===s.day).length>1)],
+ ["Последняя победа Герцога",S.findLastIndex((s,i)=>s.e===16&&s.duke>S[i-1].duke)],["Итог",S.length-1]]
+ .filter(([name,i])=>i>=0).sort((a,b)=>a[1]-b[1]);
+for(const [name,i] of marks){
+ const btn=document.createElement("button");btn.type="button";btn.textContent=name+" · "+S[i].day;
+ btn.onclick=()=>jump(i);el("milestones").append(btn);
+}
+function menu(id,indices,label){
+ const select=el(id);select.add(new Option(label,""));
+ for(const i of indices){
+  const s=S[i];
+  select.add(new Option(s.day+" · "+s.title,i));
+ }
+ select.onchange=()=>{if(select.value!=="")jump(+select.value)};
+}
+menu("fight",battles,"Все бои · "+battles.length);
+const events=S.flatMap((s,i)=>[0,1,4,6,16,17,31,37,41,47,49,53,54,55,56,59,65].includes(s.e)?[i]:[]);
+menu("jump",events,"Все события · "+events.length);
+const graph=el("timeline"),chart=graph.getContext("2d");
+function plot(day){
+ const W=graph.clientWidth,H=graph.clientHeight;
+ const k=window.devicePixelRatio||1;
+ graph.width=Math.floor(W*k);graph.height=Math.floor(H*k);chart.scale(k,k);
+ const peak=Math.max(10,Math.ceil(Math.max(end.duke,end.guard)/10)*10);
+ const x=t=>32+(t-1)*(W-54)/Math.max(end.day-1,1),y=v=>H-24-(H-39)*v/peak;
+ chart.font="12px system-ui";chart.fillStyle="#c8d6ca";
+ for(const n of [0,peak/2,peak]){
+  chart.fillText(n,6,y(n)+4);chart.fillStyle="#394b42";chart.fillRect(32,y(n),W-54,1);chart.fillStyle="#c8d6ca";
+ }
+ for(const t of new Set([1,Math.ceil(end.day/2),end.day]))chart.fillText(t,x(t)-8,H-6);
+ for(const [metric,color] of [["duke","#ffd16f"],["guard","#91d9f6"]]){
+  chart.beginPath();
+  for(let t=1;t<=end.day;t++)chart.lineTo(x(t),y(S[lastDay[t]][metric]));
+  chart.strokeStyle=color;chart.lineWidth=2;chart.stroke();
+ }
+ chart.fillStyle="#ebe1c9";chart.fillRect(x(day)-1,7,2,H-28);
+}
+function pickDay(e){
+ const ratio=(e.clientX-graph.getBoundingClientRect().left-32)/(graph.clientWidth-54);
+ jump(lastDay[Math.max(1,Math.min(end.day,Math.round(1+ratio*(end.day-1))))]);
+}
+graph.onpointerdown=pickDay;graph.onpointermove=e=>{if(e.buttons===1)pickDay(e)};
+function show(index){
+ current=Math.max(0,Math.min(index,S.length-1));
+ const s=S[current];
+ el("seek").value=current;el("days").value=s.day;
+ el("prev").disabled=el("first").disabled=current===0;
+ el("next").disabled=current===S.length-1;
+ text("day","День "+s.day);text("step","Решение "+fmt(s.step)+" / "+fmt(end.step));
+ text("dayNum",s.day+" / "+end.day);text("event",s.title);
+ text("duke",s.duke);text("fort",s.guard);text("gold",fmt(s.gold));text("dist",s.dist+" · мин. "+s.nearest);
+ text("frame","Кадр "+fmt(current+1)+" / "+fmt(S.length));text("coords","Герцог "+notation(s.pos));
+ crew("party",s.party);crew("guard",s.garrison);
+ el("attack").hidden=!s.foe.length;crew("enemy",s.foe);
+ text("attacker",s.guards<0?"Противник в бою":"Осада · "+B.names[s.guards]);
+ el("special").hidden=!s.active.length;crew("specialArmy",s.active);
+ text("specialTitle",s.guards<0?"Призыв":"Гарнизон города");
+ text("info","Шагов "+fmt(s.walk)+" · повторы "+fmt(s.repeat)+" · тайники "+s.chests+" · жезлы "+(s.rods.toString(2).split("1").length-1)+" · заклинания "+s.spells+" · успехи вора "+s.successes+" из "+s.thieves);
+ route(s);
+ el("fight").value=s.group<0?"":(battles.findLast(i=>i<=current&&S[i].group===s.group)??"");
+ el("jump").value=events.includes(current)?current:"";
+ const past=marks.findLast(([name,i])=>i<=current);
+ Array.from(el("milestones").children).forEach((btn,i)=>btn.classList.toggle("on",marks[i]===past));
+ if(!timer)text("play",current===S.length-1?"С начала":"Смотреть");
+ draw(s);plot(s.day);
+}
+function pause(){clearTimeout(timer);timer=null;text("play",current===S.length-1?"С начала":"Смотреть")}
+function jump(i){pause();show(i)}
+function start(){
+ pause();if(current===S.length-1)show(0);text("play","Пауза");
+ function tick(){
+  if(current===S.length-1){pause();return}
+  const mode=el("speed").value;
+  const next=mode==="auto"?lastDay[Math.min(end.day,S[current].day+(lastDay[S[current].day]===current?1:0))]:
+   mode==="fights"?(battles.find(i=>i>current)??S.length-1):current+1;
+  timer=setTimeout(()=>{show(next);tick()},mode==="auto"?260:mode==="fights"?900:Number(mode));
+ }
+ tick();
+}
+el("play").onclick=()=>timer?pause():start();
+el("prev").onclick=()=>jump(current-1);
+el("next").onclick=()=>jump(current+1);
+el("first").onclick=()=>jump(0);
+el("seek").max=S.length-1;el("seek").oninput=e=>jump(Number(e.target.value));
+el("days").max=end.day;el("days").oninput=e=>jump(lastDay[+e.target.value]);
+el("speed").onchange=()=>{if(timer)start()};
+canvas.onpointermove=canvas.onpointerdown=e=>{
+ const rect=canvas.getBoundingClientRect();
+ const x=Math.floor(N*(e.clientX-rect.left)/rect.width),y=Math.floor(N*(e.clientY-rect.top)/rect.height);
+ if(x<0||y<0||x>=N||y>=N)return;
+ const s=S[current],q=y*N+x;
+ const names=B.foes.flatMap((team,i)=>has(s.alive,i)&&markerLocation(i,s)===q?[team]:[]);
+ if(q===s.pos)names.unshift("Герцог");
+ if(q===toCell(B.home))names.push("Вэйрэст");
+ B.towns.forEach((v,i)=>{if(q===toCell(v))names.push(B.names[i])});
+ B.sites.forEach(([[a,b],name])=>{if(y>=a&&y<a+3&&x>=b&&x<b+3)names.push(name)});
+ B.chests.forEach((v,i)=>{if(q===toCell(v)&&!has(s.opened,i))names.push("Тайник № "+(i+1))});
+ B.mines.forEach(({position,kind})=>{if(toCell(position)===q)names.push(({gold:"Золото",life:"Жизнь",runes:"Руны",death:"Смерть",elves:"Эльфы",infernal:"Преисподняя"})[kind]||kind)});
+ text("position",notation(q)+" · "+(names.join(" / ")||({"#":"Препятствие",".":"Равнина","*":"Лес","~":"Вода","=":"Дорога",t:"Поселение",r:"Руины",s:"Лавка"})[B.grid[y][x]]));
+};
+text("meta","Партия № "+d.trial+" · "+end.day+" дн. · "+(d.mode==="sampled"?"выбор по вероятностям":"выбор максимума")+" · "+(end.duke+end.guard+end.other)+" побед в боях");
+text("source","Чистый PPO · "+fmt(d.mapSteps)+" решений на карте и "+fmt(d.battleSteps)+" в боях · П — передний ряд, З — задний · seed "+d.seed+" · веса "+d.sha.slice(0,12));
+new ResizeObserver(()=>plot(S[current].day)).observe(graph);
+show(S.length-1);
+</script>
+</html>

@@ -75,9 +75,9 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
             p[a]*=norm;
             float ratio=p[a]/fmaxf(old[s*9+a],1.e-20f);
             w[a]=ratio*adv_scale*((ratio<=1.f+clip?pos:0.f)+(ratio>=1.f-clip?neg:0.f));
-#ifdef WORLD_MAGIC
+#ifdef JOINT_POLICY
             // Joint samples have already been clipped using both factors.
-            if(s>=CAST_ROOT) {
+            if(s>=JOINT_ROOT) {
                 sum_adv-=pos;
                 w[a]=pos*adv_scale;
             }
@@ -86,6 +86,27 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
             neg_entropy+=p[a]*__logf(fmaxf(p[a],1.e-20f));
         }
         float *g=dy;
+#ifdef WILD_ROUTES
+        if(nav_state(s)) {
+            // Per-sample action probabilities differ even for the same base
+            // MLP row. nav_loss has already computed the logit derivatives.
+            float count=0.f,target=0.f;
+            for(int j=0;j<9;++j) {
+                Batch b=stats[9*s+j];
+                count+=b.count;target+=b.negative;
+                g[j]=b.positive*inv;
+            }
+            g[value]=vf*((estimate-v[s])*count-target)*inv;
+            for(int j=10;j<16;++j)g[j]=0.f;
+            return;
+        }
+#endif // WILD_ROUTES
+#ifdef WILD_MOUNTAINS
+        // The first enlistment and the construction of each upgrade line
+        // occur very infrequently compared with movement and combat.
+        if(s>=HIRE_ID && s<HIRE_ID+64*12) ent*=6.f;
+        if(s>=BUILD_ID && s<COPY_ID) ent*=3.f;
+#endif
 #ifdef BINARY_VIEW
         // A fork can occur only once in several thousand decisions. Preserve
         // exploration in both directions while the rest of the policy learns.
@@ -168,7 +189,10 @@ D void distribution(int s, const float *raw,float *old,float *v,Dist *dist,int *
         // Every critic target equals old value + unnormalized GAE.
         g[value]=vf*((estimate-v[s])*num-sum_adv)*inv;
 #ifdef WORLD_MAGIC
-        if(s>=CAST_LEAVES) g[value]=0.f;
+        if(s>=CAST_LEAVES && s<SKILL_ROOT) g[value]=0.f;
+#endif
+#ifdef JOINT_POLICY
+        if(s>=SKILL_LEAVES) g[value]=0.f;
 #endif
     }
 }

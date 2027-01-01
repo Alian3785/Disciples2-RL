@@ -146,6 +146,27 @@ def test_test_budget_preserves_smoke_and_explicit_non_test_training(monkeypatch)
     assert training_budget(Namespace(test_run=False, smoke=False, total_timesteps=2_000_000)) == 2_000_000
 
 
+def test_timed_training_budget_and_update_size(monkeypatch):
+    from benchmark_number_grid import training_budget
+    from numbergrid_config import make_config
+
+    monkeypatch.delenv('NUMBERGRID_TEST_RUN', raising=False)
+    monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)
+    args = Namespace(test_run=False, smoke=False, total_timesteps=None, training_seconds=1200)
+    assert training_budget(args) is None
+    config = make_config(None, training_seconds=args.training_seconds, map_config={'size': 50})
+    assert config.arch.total_timesteps is None and config.arch.num_updates is None
+    assert config.arch.num_updates_per_eval == 1
+    assert config.arch.num_envs * config.system.rollout_length == 25_000
+    fixed = make_config(1_000_000, map_config={'size': 50})
+    assert fixed.arch.num_updates_per_eval == 10 and fixed.arch.num_updates == 40
+    for bad in (dict(smoke=True), dict(test_run=True), dict(total_timesteps=250_000),
+                dict(warm_start='checkpoint'), dict(training_seconds=0), dict(training_seconds=float('nan')),
+                dict(training_seconds=float('inf'))):
+        with pytest.raises(ValueError, match='training-seconds'):
+            training_budget(Namespace(**{**vars(args), **bad}))
+
+
 def row(episodes, wins, steps=250_000, **extra):
     return {
         'episodes': float(episodes), 'episode_wins': float(wins),

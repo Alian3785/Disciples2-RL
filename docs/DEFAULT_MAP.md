@@ -1,5 +1,8 @@
 # Карта Default из Python-референса
 
+Этот справочник описывает JAX. Для **CUDA March** см. [правила Simpler Times](MAPS.md#march-default)
+и [выбор одного из трёх режимов](../fast_ppo/README.md#march-default).
+
 Уменьшенная версия с целями «города» и двумя драконами: [Small](SMALL_MAP.md).
 
 Вторая карта для обучения и ручной игры: «A Return to Simpler Times» (`default`) из Python-референса `C:/Disciples 2 python reference/Big_map/maps/default.py`. Текущая карта `number_grid_map.json` не изменилась: её случайные прогоны совпадают побитно с версией до доработки.

@@ -3,7 +3,9 @@ import jax
 import jax.numpy as jnp
 
 from stoix.envs.number_grid_capital import HEAL_START, REVIVE_START
-from stoix.envs.number_grid_capital_clearance_reward import BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS
+from stoix.envs.number_grid_capital_clearance_reward import (
+    BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS, GUARDIAN_APPROACH_FIELDS,
+)
 from stoix.envs.number_grid_casting import SPELL_KILL, SUMMON
 from stoix.envs.number_grid_guardian_preparation import PREPARED_FIGHTERS, PROTECTED_ENTRY, QUALIFIED_ENTRY, SUPPLIES
 from stoix.envs.number_grid_potions import POTION_START
@@ -45,6 +47,8 @@ CAMPAIGN_FIELDS = (
     'guardian_voluntary_departures',
     'guardian_defensive_potions_collected', 'guardian_health_potions_collected', 'guardian_other_potions_collected',
     *BRANCH_EVOLUTION_FIELDS.values(), BRANCH_BUILDINGS_FIELD,
+    'unit_type_locks', *GUARDIAN_APPROACH_FIELDS.values(),
+    'tracked_enemy_battles',
 )
 EPISODE_WINDOW = 100
 
@@ -53,7 +57,8 @@ def empty_campaign_counts():
     return jnp.zeros(len(CAMPAIGN_FIELDS), jnp.float32)
 
 
-def campaign_events(env, before, world, after, action, valid, battle_counts, auto_potions_spent=0):
+def campaign_events(env, before, world, after, action, valid, battle_counts, auto_potions_spent=0,
+                    unit_type_locked=False):
     """Measure executed events, retaining the map result before automatic combat.
 
     Map summons count as one summon, even when their entire battle finishes
@@ -68,7 +73,9 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         timeouts=terminal & ~after.won & ~after.lost,
         battle_victories=battle_counts[0], battle_defeats=battle_counts[1],
         battle_retreats=battle_counts[2], unit_upgrades=battle_counts[3],
-        enemy_squads_defeated=jnp.sum(before.alive & ~after.alive),
+        # A temporary scenario summon that expires unhurt vacates its slot.
+        enemy_squads_defeated=jnp.sum(before.alive & ~after.alive & after.scenario_spawned),
+        unit_type_locks=unit_type_locked,
     )
     if env.scenario.enabled and env.map_config.get('campaign_objective') == 'waves':
         rules = env.scenario
@@ -97,6 +104,7 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         march = env.capital_march
         values['capital_marches_started'] = ~march.active(before) & march.active(after)
         values['capital_marches_reached'] = march.active(before) & world_action & march.at_guard(world)
+    if env.capital_march is not None or env.map_config.get('reward_profile') == 'capital_map_clearance':
         party_fight = world.in_battle & ~world.summon_battle & ~world.garrison_battle & ~world.bot_autobattle
         values['permanent_party_squads_defeated'] = jnp.sum(world.alive & ~after.alive) * party_fight
     if env.capital_training.enabled:
@@ -117,6 +125,8 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
     if env.boss_reward is not None:
         if getattr(env.boss_reward, 'branch_chart_flags', None):
             values.update(env.boss_reward.branch_events(before, after))
+        if getattr(env.boss_reward, 'approach_enabled', False):
+            values.update(env.boss_reward.approach_events(before, after))
         first_contact = (before.capital_entry_strength < 0) & (after.capital_entry_strength >= 0)
         old, new = before.capital_boss_progress, after.capital_boss_progress
         values['guardian_second_protection_acquired'] = ((old[SUPPLIES] < PREPARED_FIGHTERS)
@@ -165,6 +175,8 @@ def campaign_events(env, before, world, after, action, valid, battle_counts, aut
         # from ruin loot or a cache; it cannot be sold or spent afterwards.
         values['objective_item_acquired'] = ~env._has_objective_item(before) & env._has_objective_item(after)
     if env.tracked_enemy is not None:
+        values['tracked_enemy_battles'] = (world_action & world.in_battle & ~world.summon_battle
+                                           & ~world.garrison_battle & (world.enemy == env.tracked_enemy))
         # The charted army destroyed in this decision, in battle or by a strategic spell.
         values['tracked_enemy_defeated'] = before.alive[env.tracked_enemy] & ~after.alive[env.tracked_enemy]
     if env.chests_enabled:

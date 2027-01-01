@@ -102,3 +102,25 @@ def test_empire_capital_2_rewards_first_and_second_prophetess_once():
 
     _, reward = evolve(second, 5)
     assert float(reward) == pytest.approx(-.01 + .20)
+
+
+def test_capital_2_optional_reward_applies_to_edwin_but_not_patrols():
+    config = load_map('default-capital-2-empire')
+    assert not config['bot_attack']['edwin_enabled']
+    assert config.get('capital_edwin_victory_reward', 0.) == 0.
+    env = NumberGrid(map_config={
+        **config, 'capital_edwin_victory_reward': 2.,
+        'bot_attack': {**config['bot_attack'], 'edwin_enabled': True},
+    })
+    initial, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(42))
+    rules = env.boss_reward
+    bot = env.bot_attack
+
+    def reward(enemy, victory):
+        world = initial.replace(in_battle=jnp.bool_(True), enemy=jnp.int32(enemy))
+        after = bot.after_battle(world, initial, jnp.bool_(victory))
+        return float(rules.finish(initial, world, after, 0., 0, 0, True)[1])
+
+    assert reward(bot.enemy, True) == pytest.approx(-.01 + 2.)
+    assert reward(bot.enemy, False) == pytest.approx(-.01)
+    assert reward(bot.raid_enemies[0], True) == pytest.approx(-.01)

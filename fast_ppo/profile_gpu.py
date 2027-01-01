@@ -44,7 +44,7 @@ def profile(par):
         r.select()
         record("active observations")
         for epoch in range(par.epochs):
-            if r.joint_cast:
+            if r.joint_policy:
                 r.cast_ratios()
                 r.cast_loss()
                 record("joint spell probabilities")

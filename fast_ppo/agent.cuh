@@ -54,17 +54,17 @@ struct alignas(16) Dist { float4 lo,hi; };
 struct Batch { float positive,negative; unsigned count; };
 struct Moments {
     unsigned steps; float squares;
-#ifdef WORLD_MAGIC
+#ifdef JOINT_POLICY
     unsigned joints;
 #endif
 };
 
-#if defined(WORLD_MAGIC) || defined(BATTLE_TOOLS)
+#if defined(JOINT_POLICY) || defined(BATTLE_TOOLS)
 // Encode the pair densely. This leaves 12 signed reward bits even when
 // the cache grows beyond 65536 rows. Each entry is also its Batch index.
 #define DENSE_RECORDS 1
 static_assert(STATES*9 <= (1<<20));
-#ifdef WORLD_MAGIC
+#ifdef JOINT_POLICY
 struct JointSample { int root,leaf; float advantage; };
 D JointSample *joint_data(Moments *m) {return reinterpret_cast<JointSample*>(m+1);}
 #endif
@@ -82,12 +82,18 @@ struct Agent {
     int stride;
     int size=0;
     u32 last=0;
-#ifdef WORLD_MAGIC
+#ifdef JOINT_POLICY
     int factors=0;
     // At most one conditional draw per actual decision. Do not advance
     // time, charge a reward or insert a second transition into GAE.
     D void condition(int idx) {
+#ifdef LEGIONS_SAGA
+        // Write the leaf under its own parent instead of sharing a LIFO
+        // stream with variable-length, per-stack route observations.
+        if(size && size<=TRAJECTORY) path[(TRAJECTORY+size-1)*stride]=idx;
+#else
         path[(TRAJECTORY+factors++)*stride]=idx;
+#endif
     }
 #endif
     D int act(int s,int mask,Random &r) const {
@@ -134,6 +140,12 @@ struct Agent {
     D void reward(int amount) {last+=u32(amount)<<REWARD_SHIFT;}
 #endif
     D void append(int s,int action,int reward) {
+#ifdef LEGIONS_SAGA
+        if(size>=TRAJECTORY) return;
+#ifdef SAGA_GROWTH
+        path[(2*TRAJECTORY+size)*stride]=0;
+#endif // SAGA_GROWTH
+#endif
         if(size) path[(size-1)*stride]=last;
 #ifdef DENSE_RECORDS
         last=u32(s*9+action)|(u32(reward)<<REWARD_SHIFT);

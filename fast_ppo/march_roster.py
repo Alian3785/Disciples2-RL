@@ -15,7 +15,7 @@ if str(ROOT.parent) not in sys.path:
     sys.path.append(str(ROOT.parent))
 from stoix.envs.number_grid_lords import LORDS, STARTING_PARTIES
 from stoix.envs.number_grid_terrain_data import FLYING_HERO_IDS
-from stoix.envs import number_grid_hero_skills as skills
+import march_skills as skills
 
 DATA = ROOT.parent / "stoix/envs/data"
 _data = json.loads((DATA/"units.json").read_text(encoding="utf-8-sig"))
@@ -125,7 +125,7 @@ class Unit(NamedTuple):
     price: int
 
 PRICETABLE=json.loads((DATA/"training_prices.json").read_text(encoding="utf-8-sig"))
-def stat(num,level,base):
+def stat(num,level,base,*,mercenary=False):
     v=source(num)
     growth=v["growth"]
     def amounts(bound):
@@ -136,7 +136,7 @@ def stat(num,level,base):
     def secondary(key,i):
         return v[key]+growth["secondary_early"][i]*early+growth["secondary_late"][i]*late
     price=0
-    if num in PLAYABLE:
+    if num in PLAYABLE or mercenary:
         native,bound,initial,a,b=PRICETABLE[v["game_id"].lower()]
         first,last=amounts(bound)
         price=initial+first*a+last*b
@@ -177,30 +177,6 @@ ID = {GAME[n]:i for n,i in NUM.items()}
 NEXT_RANK = tuple(LEVELS.get((v.number,v.level+1),0) for v in UNITS)
 LOWER = tuple(ID.get(_data[v.key]["lower_form"],0) if v.key else 0 for v in UNITS)
 TRAINING_PRICES=tuple(v.price for v in UNITS)
-
-@lru_cache(maxsize=15)
-def hero_ranks(n,lord):
-    # Apply each skill once, at the relevant promotion, before further growth.
-    # The unmodified level-one rows are also used by neutral patrols.
-    v=source(n)
-    keys=("max_hp","damage","accuracy","armor","initiative")
-    stats=[v[k] for k in keys]
-    g=v["growth"]
-    bonuses=[*v["level_bonuses"],skills.might_bonus(dict(lord_type=lord))]
-    ranks={}
-    for level in range(v["level"]+1,100):
-        inc=g["early" if level<=g["threshold"] else "late"]
-        stats=[a+b for a,b in zip(stats,inc,strict=True)]
-        for bonus in bonuses:
-            if bonus["level"]==level:
-                i=keys.index(bonus["stat"])
-                value=stats[i]*bonus["multiplier"]+bonus["bonus"]
-                stats[i]=int(value+.5) if bonus["rounding"]=="half_up" else round(value)
-        stats[2]=min(stats[2],100)
-        idx=LEVELS[n,level]
-        ranks[idx]=UNITS[idx]._replace(hp=min(9999,stats[0]),damage=min(300,stats[1]),
-            accuracy=stats[2],armor=min(90,stats[3]),initiative=min(150,stats[4]))
-    return ranks
 
 class Academy:
     """Five lines, two possible choices at a fork and one build per day."""
@@ -253,9 +229,10 @@ class Academy:
         assert len(self.forks)<=10
         self.fork_codes=[self.forks.get(i,0) for i in range(len(links))]
         self.movement=source(hero)["movement"]
-        self.pathfinding=round(self.movement*skills.PATHFINDING_PERCENT/100)
         self.capacity=source(hero)["leadership"]-1
         assert self.capacity==3
+        role=next(k for k,(n,_) in LEADERS[faction].items() if n==hero)
+        self.skills=skills.Progression(faction,lord,role,self.capacity,self.flying,source(hero)["scouting"])
 
 @lru_cache(maxsize=45)
 def academy(faction,lord,choice):

@@ -21,6 +21,6 @@ EXPORT void distribution_counts(const Dist *dist, const int *greedy, u32 *path,
     if(ep.lost && ep.m[M_last_loss]) atomicAdd(summed+6+ep.m[M_last_loss]-1,1u);
     if(!ep.clear){
         for(int i=0;i<CAMPS;i++)
-            if(ep.remaining.has(i)) atomicAdd(missing+group*CAMPS+i,1u);
+            if(!march_defeated(ep,i)) atomicAdd(missing+group*CAMPS+i,1u);
     }
 }
