@@ -137,7 +137,7 @@ def atlas(near,sources,zone,gates,layer,legal,relative,turn,goals,moves,size,mix
         scale=int(np.gcd.reduce(prices))
         weights=np.asarray(prices,np.int32)[layer]//scale
         dist=potential(near,sources,zone,gates,weights,0)
-        if i<=1: normal.append(dist[:,:n].copy())
+        if i<=2: normal.append(dist[:,:n].copy())
         walk=(legal!=0).copy()
         walk[list(gates)]=False
         if np.any(dist[:,:n][:,walk]==65535):

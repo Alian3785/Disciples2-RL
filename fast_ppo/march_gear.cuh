@@ -5,13 +5,20 @@ enum ItemFlag { TOME_XP=1, FOREST_BOOT=2, WATER_BOOT=4, ORB_LORE=8,
                 TALISMAN_LORE=16, FLEE_NOW=32, LIFE_DRAIN=64, REST_BANNER=128 };
 struct Kit {
     u64 data=0,pending=0;
+#ifdef LEGIONS_SAGA
+    u64 sold[2]={};
+#endif
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+    u64 acquired[2]={};
+#endif
 #ifdef BATTLE_TOOLS
     unsigned charges[(N_TOOLS+7)/8]={};
     D int left(int i) const {return int((charges[i/8]>>(4*(i&7)))&15);}
     D void receive(int i) {charges[i/8]|=unsigned(tool_uses[i])<<(4*(i&7));}
     D void spend(int i) {charges[i/8]-=1u<<(4*(i&7));}
-    D bool access(int i,int level) const {
-        return GEAR_MAGE || level>=10 || (gear_flags[book()]&(tool_uses[i]>1?TALISMAN_LORE:ORB_LORE));
+    D bool access(int i,int skills) const {
+        return (skills&tool_skill[i]) ||
+            (gear_flags[book()]&(tool_skill[i]==SK_TALISMAN_LORE?TALISMAN_LORE:ORB_LORE));
     }
 #endif
     D int get(int i) const {return (data>>(8*i))&255;}
@@ -47,10 +54,16 @@ struct Kit {
     }
     // Store the two best physical copies in stable descending order.
     // The displaced item remains in the source inventory.
-    D void acquire(int source,int *m,int level) {
+    D void acquire(int source,int *m,int skills) {
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+        u64 key=1ull<<(source&63);
+        if(acquired[source>>6]&key) {++m[M_gear_failures];return;}
+        acquired[source>>6]|=key;
+#else
         u64 key=1ull<<(40+source);
         if(data&key) {++m[M_gear_failures];return;}
         data|=key;
+#endif
         #pragma unroll 1
         for(int j=gear_offsets[source];j<gear_offsets[source+1];j++) {
             int id=gear_loot[j];
@@ -62,7 +75,7 @@ struct Kit {
             if(s==5) continue;  // Valuables never compete for wearable slots.
             // Keep the best unavailable items in the same slot order.
             // Neither their effects nor their equip counters start early.
-            bool ready=level>=gear_unlock[s];
+            bool ready=!GEAR_REQUIRE_SKILLS || (skills&gear_skill[s]);
             u64 chosen=ready?data:pending;
             int dest=s==0?1:s, old=(chosen>>(8*dest))&255;
             if(gear_score[id]<=gear_score[old]) continue;
@@ -78,10 +91,20 @@ struct Kit {
             if(ready) data=chosen; else pending=chosen;
         }
     }
-    D void promote(int level,int *m) {
+    D int waiting() const {
+        int mask=0;
+        #pragma unroll
+        for(int i=0;i<5;i++) if((pending>>(8*i))&255) mask|=gear_skill[i];
+#ifdef BATTLE_TOOLS
+        #pragma unroll 1
+        for(int i=0;i<N_TOOLS;i++) if(left(i)) mask|=tool_skill[i];
+#endif
+        return mask;
+    }
+    D void promote(int skill,int *m) {
         if(!pending) return;
         #pragma unroll
-        for(int i=0;i<5;i++) if(gear_unlock[i]==level) {
+        for(int i=0;i<5;i++) if(gear_skill[i]==skill) {
             int id=(pending>>(8*i))&255;
             if(!id) continue;
             set(i,id);

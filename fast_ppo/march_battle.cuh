@@ -78,6 +78,13 @@ struct Afflictions {
     }
 };
 struct Combat {
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+    u64 native_ids;
+#endif
+#ifdef MARCH_CAMPAIGN
+    int friendly_armor=0;
+    bool garrison=false;
+#endif
     Six forms,revived_at,fortified;
     // A Doppelganger can copy high ranks. Only natural defenders use 10-bit
     // map lanes. In combat both sides need 16-bit IDs and HP.
@@ -138,6 +145,13 @@ struct Combat {
     }
 #endif
     bool master_xp=false;
+    int tough_hero=0, skill_wards=0;
+    D bool is_hero(int i,const Party &p) const {
+#ifdef MARCH_CAMPAIGN
+        if(garrison) return false;
+#endif
+        return i==p.leader && !(conjured&bit(i)) && forms.get(i)==p.id(i);
+    }
     D bool tome_xp() const {
 #ifdef HERO_EQUIPMENT
         return kit.experience();
@@ -151,6 +165,17 @@ struct Combat {
     bool summoned_party=false;
     D void prepare_map(Party &p,const Episode &ep,bool is_summon) {
         summoned_party=is_summon;
+#ifdef MARCH_CAMPAIGN
+        garrison=ep.defending;
+        friendly_armor=is_summon?0:ep.defender_armor;
+        if(garrison) {
+#if defined(WILD_MOUNTAINS) || defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+            hex.read(ep.curse(group));
+#endif
+            killed_before=(~alive_enemies(foes))&63;
+            return;
+        }
+#endif
         if((BOOK_BUFF|BOOK_HEALTH|BOOK_WARD) && !is_summon && ep.enchantments) {
             blessed=active;
             boon.read(ep.enchantments);
@@ -165,8 +190,8 @@ struct Combat {
     }
 #endif
     D int cap(int i,int k) const {
-        int base=int(unit_hp[k]);
-        if(k && fortified.get(i)==k && !(conjured&bit(i))) base=potion_hp(k,P_HIGHFATHER);
+        bool native=k && !(conjured&bit(i));
+        int base=potion_hp(k,native && fortified.get(i)==k?P_HIGHFATHER:0,native && k==tough_hero);
 #ifdef WORLD_MAGIC
         if(BOOK_HEALTH && (blessed&~conjured&bit(i))) base+=boon.health;
 #endif
@@ -190,14 +215,23 @@ struct Combat {
     D Combat(int g,const Party &p):Combat(g,p,enemy_id[g],enemy_slot[g],enemy_health[g]) {}
     D Combat(int g,const Party &p,u64 roster,int formation,u64 health):
         forms(p.units),foes(unpack_six(health)),ids(unpack_six(roster)),group(g),slots(formation),
+#ifdef MARCH_CAMPAIGN
+        fortification(salt_armor[g]),
+#else
         fortification(g==MIZRAEL?EMPIRE_ARMOR:((g>=CITY_FIRST && g<RUIN_FIRST)?city_bonus[g-CITY_FIRST]:(g>=CAMPS?city_bonus[g-CAMPS]:0))),
+#endif
         active(p.live()),claw(p.claw()) {
-        master_xp=leader_unit(p.id(p.leader)) && p.level()>=MASTER_LEVEL;
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+        native_ids=roster;
+#endif
+        master_xp=p.alive() && p.knows(SK_WEAPON_MASTER);
+        if(p.knows(SK_TOUGHNESS)) tough_hero=p.id(p.leader);
+        skill_wards=p.wards(p.leader);
         #pragma unroll
         for(int i=0;i<6;i++) {
             int f=p.buffs(i);
             if(f&P_HIGHFATHER) fortified.set(i,p.id(i));
-            ally_wards=put(ally_wards,i,ward_flags(p.id(i))|potion_ward(f),8);
+            ally_wards=put(ally_wards,i,ward_flags(p.id(i))|potion_ward(f)|(i==p.leader?skill_wards:0),8);
             foe_wards=put(foe_wards,i,ward_flags(enemy(i)),8);
         }
 #ifdef HERO_EQUIPMENT
@@ -228,11 +262,19 @@ struct Combat {
         if(!(byte(ally_wards,i)&source)) return false;
         ally_wards&=~(u64(source)<<(8*i));
         if(potion_ward(effects(i,p))&source) ++ep.m[M_potion_wards];
+        if((skill_wards&source) && is_hero(i,p)) {
+            skill_wards&=~source;
+            ++ep.m[M_skill_ward_blocks];
+        }
         return true;
     }
     D int armor(int i,const Party &p) const {
         int f=effects(i,p);
         int value=int(unit_armor[byte(forms,i)])+potion_armor(f);
+#ifdef MARCH_CAMPAIGN
+        value+=friendly_armor;
+#endif
+        if(p.knows(SK_NATURAL_ARMOR) && is_hero(i,p)) value+=20;
 #ifdef WORLD_MAGIC
         if(blessed&~conjured&bit(i)) value+=boon.armor;
 #endif
@@ -244,6 +286,7 @@ struct Combat {
     D int accuracy(int i,const Party &p) const {
         int k=byte(forms,i);
         int f=effects(i,p),value=unit_accuracy[k];
+        if(p.knows(SK_ACCURACY) && is_hero(i,p)) value=min(100,(value*120+50)/100);
         if(f&P_FORTUNE) value=min(100,__double2int_rn(value*1.1));
         int mask=bool(f&P_STRIKING)+2*bool(f&P_ACCURACY);
         if(mask) value=min(100,__double2int_rn(value*elixir_accuracy[mask]));
@@ -258,6 +301,7 @@ struct Combat {
     D int hero_attack(int i,const Party &p) const {
         int k=byte(forms,i),f=effects(i,p);
         int base=unit_damage[k];
+        if(p.knows(SK_MIGHT) && is_hero(i,p)) base=multiplied(base,125);
         if(f&P_TITAN) base=__double2int_rn(base*1.1);
         int mask=bool(f&P_VIGOR)+2*bool(f&P_STRENGTH)+4*bool(f&P_MIGHT);
         if(mask) base=__double2int_rn(base*elixir_damage[mask]);
@@ -308,16 +352,26 @@ struct Combat {
     }
     D int native_hp(int i) const {
         int now=foes.get(i);
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+        if(now && enemy(i)!=lane(native_ids,i))
+            now=scaled_hp(now,unit_hp[enemy(i)],unit_hp[lane(native_ids,i)]);
+#else
         if(now && enemy(i)!=lane(enemy_id[group],i))
             now=scaled_hp(now,unit_hp[enemy(i)],lane(enemy_health[group],i));
+#endif
         return now;
     }
     D u64 persistent_hp() const {
         // A routed defender can be alive on the map even if a summon
         // has since occupied its old combat slot.
         u64 h=departed_hp;
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+        u64 native=native_ids;
+#else
+        u64 native=enemy_id[group];
+#endif
         #pragma unroll 1
-        for(int i=0;i<6;i++) if(lane(enemy_id[group],i) &&
+        for(int i=0;i<6;i++) if(lane(native,i) &&
             !((summoned|enemy_escaped)&bit(i))) h=put(h,i,native_hp(i),10);
         return h;
     }
@@ -360,6 +414,7 @@ struct Combat {
 #ifndef HERO_EQUIPMENT
         if(who==p.leader && claw && !(ally_imp&bit(who))) base=75;
 #endif
+        if(p.knows(SK_FIRST_STRIKE) && is_hero(who,p)) base=min(150,(base*3+1)/2);
         if(f&P_QUICKSILVER) base=__double2int_rn(base*1.1);
         int mask=bool(f&P_SWIFTNESS)+2*bool(f&P_SPEED)+4*bool(f&P_CELERITY);
         int speed=mask?min(150,__double2int_rn(base*elixir_initiative[mask])):base;
@@ -384,7 +439,7 @@ struct Combat {
 // break ties. Store 12 regular and up to 6 deferred turns separately.
 #ifdef RECORD_MARCH
 D void chronicle(Episode &ep,const Party &p,const Combat &b,int event,int a=0,int detail=0) {
-    if(!ep.trace || ep.written>=32768) return;
+    if(!ep.trace || ep.written>=MARCH_TRACE_LIMIT) return;
     ep.record(p,event,a,detail,b.foes.lo);
     u64 *x=ep.trace+TRACE_WORDS*(ep.written-1);
     x[11]=b.ids.lo;
@@ -532,7 +587,7 @@ D void transform(Combat &b,Party &p,int i,int next) {
     if(!next || !p.life(i)) return;
     b.forms.set(i,next);
     p.hp.set(i,scaled_hp(p.life(i),b.cap(i,k),b.cap(i,next)));
-    b.ally_wards=put(b.ally_wards,i,ward_flags(next),8);
+    b.ally_wards=put(b.ally_wards,i,ward_flags(next)|(b.is_hero(i,p)?b.skill_wards:0),8);
 }
 D void surrender_spell(Combat &b,int source) {
     #pragma unroll
@@ -550,7 +605,11 @@ D void stun(Combat &b,int j,int source) {
 // A unit under fear is still present, targetable, and liable to die until
 // its next non-disabled turn. Fort defenders and ruin guards are pinned.
 D void fear_enemy(Combat &b,int i,int actor,Episode &ep) {
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+    if(ep.protected_site(b.group)) {
+#else
     if(fear_protected[b.group]) {
+#endif
         ep.m[M_fear_stuns]+=!(b.stone&bit(i));
         petrify(b,i,actor);
     } else if(!(b.routed&bit(i))) {
@@ -559,6 +618,13 @@ D void fear_enemy(Combat &b,int i,int actor,Episode &ep) {
     }
 }
 D void fear_party(Combat &b,int i,Episode &ep) {
+#ifdef MARCH_CAMPAIGN
+    if(b.garrison) {
+        b.paralyzed|=bit(i);
+        ++ep.m[M_fear_stuns];
+        return;
+    }
+#endif
     if(b.fleeing&bit(i)) return;
     b.fleeing|=bit(i);
     b.feared|=bit(i);
@@ -884,6 +950,7 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
             if(learn && b.group==MIZRAEL && ep.m[M_mizrael_fights]==1 && round==0 &&
                (b.effects(j,p)&1) && amount<p.life(j)) {
                 int no_dose=int(unit_armor[v])+potion_armor(b.effects(j,p)&~P_INVULNERABILITY)-byte(b.broken,j);
+                if(p.knows(SK_NATURAL_ARMOR) && b.is_hero(j,p)) no_dose+=20;
                 if(mitigated(hit,no_dose,b.defending&mask)>=p.life(j)) ++ep.saved_by_dose;
             }
 #else // SURVIVAL_VIEW
@@ -930,6 +997,11 @@ D void enemy_turn(int i,int round,Combat &b,Party &p,Agent &agent,Random &r,Epis
 
 template<bool learn>
 D bool copy_form(int who,Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
+#ifdef WILD_GUIDE
+    agent.combat=&b;
+    agent.team=&p;
+    agent.actor=who;
+#endif // WILD_GUIDE
     int friends=0,foes=0;
     #pragma unroll
     for(int i=0;i<6;i++) {
@@ -956,7 +1028,7 @@ D bool copy_form(int who,Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) 
 }
 
 // Support actions use the same six selectable slots as ordinary attacks.
-D int aid_targets(int who,const Combat &b,const Party &p) {
+D int aid_targets(int who,const Combat &b,const Party &p,bool post=false) {
     int k=b.forms.get(who),cl=unit_primary[k],mask=0;
     if(cl==17) return 63&~(p.occupied()|(p.large()<<3)|b.conjured);
     #pragma unroll 1
@@ -966,6 +1038,7 @@ D int aid_targets(int who,const Combat &b,const Party &p) {
             if(unit_second[k]==14 && !(b.revived_once&f) && b.can_revive(i,p)) mask|=f;
             continue;
         }
+        if(post) {mask|=f;continue;}
         bool cleanse=unit_second[k]==16 && ((b.ally_dot.mask()|b.paralyzed|b.ally_imp)&f);
         if(cl==8 || cl==19) {
             bool hitter=i!=who && unit_damage[v] && unit_role[v]!=3;
@@ -1049,6 +1122,12 @@ D void aid(int who,int a,Combat &b,Party &p,Episode &ep) {
 D int tactical_id(int who,const Combat &b,const Party &p,int targets,bool area,bool delayed) {
     int k=byte(b.forms,who), damage=b.hero_attack(who,p);
     int h=p.life(who);
+#ifdef MARCH_CAMPAIGN
+    if(b.garrison) {
+        int flags=delayed+2*(2*h<=b.capacity(who))+4*(k==SALT_GUARD)+8*area+16*(unit_role[k]==3);
+        return LANDMARK_ID+64*flags+(area?1:targets);
+    }
+#endif
 #ifdef SUSTAIN_VIEW
     // Same attacks, support targets, defend, wait and retreat as the field
     // policy. In the guardian fight, distinguish healing from dealing damage.
@@ -1124,6 +1203,13 @@ D void attack(int who,int a,int round,Combat &b,Party &p,Random &r,Episode &ep) 
         if(cl==22) {b.imp|=key;b.changed_at=put(b.changed_at,i,round,8);continue;}
         int before=lane(b.foes,i);
         b.wound(i,damage+r.range(6),ep);
+        // Rise of the Elves adds 5% of the pre-armour attack on a hit.
+        // Neither the 0..5 roll nor damage already absorbed changes this bonus.
+        if(p.knows(SK_CRITICAL_HIT) && b.is_hero(who,p)) {
+            int extra=min(b.foes.get(i),damage/20);
+            b.foes.set(i,b.foes.get(i)-extra);
+            ep.m[M_skill_critical_damage]+=extra;
+        }
         int dealt=before-lane(b.foes,i);
         loss+=dealt;
 #ifdef GEAR_DRAIN
@@ -1208,6 +1294,12 @@ D void leave(Combat &b,Party &p,int who,Episode &ep) {
 template<bool learn>
 D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
             Party &p,Agent &agent,Random &r,Episode &ep) {
+#ifdef WILD_GUIDE
+    agent.combat=&b;
+    agent.team=&p;
+    agent.actor=who;
+    agent.round=round;
+#endif // WILD_GUIDE
     int self=bit(who);
     if(!(b.active&self) || (b.raised&self)) return;
     if(b.stone) {
@@ -1249,8 +1341,19 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
         int targets=unit_role[k]==0?b.sword(who,live):live;
         if(unit_role[k]==3 || unit_primary[k]==17) targets=aid_targets(who,b,p);
         if(!targets && unit_role[k]==0) ++ep.m[M_sword_blocked];
-        int s=tactical_id(who,b,p,targets,unit_role[k]==2,delayed||repeat||bool(b.allied_bonus&self));
-        int a=choice<learn>(agent,r,ep,s,-2,true);
+        int a;
+#ifdef LEGIONS_SAGA
+        // The script chooses the lowest legal bit. Target hints, HP flags
+        // and wait availability only affect the PPO observation or bits 7+.
+        if(ep.scripted_combat()) {
+            bool area=unit_role[k]==2 && (b.garrison || unit_primary[k]!=17);
+            a=area?0:first(targets|64);
+        } else
+#endif
+        {
+            int s=tactical_id(who,b,p,targets,unit_role[k]==2,delayed||repeat||bool(b.allied_bonus&self));
+            a=choice<learn>(agent,r,ep,s,-2,true);
+        }
 #ifdef ATTRITION_XP_VIEW
         if(b.group==MIZRAEL && persistent_damage(k)) {
             ep.m[M_dot_attacks]+=a<6;
@@ -1280,6 +1383,154 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
     }
 }
 
+// Native healing and healing with a ward cover the JAX post_healers roster.
+// Snapshot the queue once: a healer raised by a Patriarch may be healed by
+// the next actor, but cannot take a turn of their own in this phase.
+D bool post_healer(int k) {
+    return unit_primary[k]==6 || unit_primary[k]==24;
+}
+
+template<bool learn>
+D bool victory_aid(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
+    int pending=0;
+    #pragma unroll 1
+    for(int z=b.active&~(b.escaped|b.conjured);z;z&=z-1) {
+        int i=first(z);
+        if(post_healer(p.id(i))) pending|=bit(i);
+    }
+    #pragma unroll 1
+    for(;pending;pending&=pending-1) {
+        if(ep.capped()) return false;
+        int who=first(pending);
+#ifdef WILD_GUIDE
+        agent.combat=&b;
+        agent.team=&p;
+        agent.actor=who;
+#endif // WILD_GUIDE
+        int targets=aid_targets(who,b,p,true);
+        int a;
+#ifdef LEGIONS_SAGA
+        if(ep.scripted_combat()) a=first(targets|128);
+        else
+#endif
+        {
+            int hint=aid_hint(who,b,p,targets)-1;
+            a=choice<learn>(agent,r,ep,POST_HEAL_ID+64*hint+targets,-2,true);
+        }
+        if(a<6) aid(who,a,b,p,ep);
+        LOG(11,who,a);
+    }
+    return true;
+}
+
+// Enemy indices are compact, unlike the party's formation slots. Restore
+// curses first and visit the original healers in actual formation order.
+D void enemy_victory_aid(Combat &b,const Party &p,Random &r,Episode &ep) {
+    b.imp=0;
+    int pending=0;
+    #pragma unroll 1
+    for(int i=0;i<6;i++) {
+#ifdef GEAR_TRANSFORM
+        b.restore_enemy(i);
+#endif
+        if(b.foes.get(i) && !((b.summoned|b.enemy_escaped|enemy_copiers[b.group])&bit(i))
+           && post_healer(b.enemy(i))) pending|=(i+1)<<(4*b.slot(i));
+    }
+    #pragma unroll 1
+    for(;pending;pending>>=4) if(pending&15) {
+        int who=(pending&15)-1;
+        int target=support(who,b,r);
+        ++ep.enemy_actions;
+        LOG(21,who,target);
+    }
+}
+
+
+#ifdef LEGIONS_SAGA
+// Only direct, single attacks and single-target native healing. Other
+// classes, gear, map spells and recorded battles use the regular engine.
+// The two ordinary combatants can always reach one another. Keep their
+// immutable stats in registers instead of building a 12-slot queue every
+// round. The shared aftermath still handles experience, healing and loot.
+D bool sg_simple_duelist(int k) {
+    if(unit_twice[k] || unit_second[k] || unit_number[k]==164 ||
+       unit_base[k]==16 || unit_size[k]!=1 || unit_immune[k] || unit_ward[k]) return false;
+    return (unit_role[k]<2 && unit_primary[k]==1 && unit_source[k]==S_WEAPON) ||
+           (unit_role[k]==3 && unit_primary[k]==6 && unit_reach[k]!=1);
+}
+SG_FN int sg_duel_rounds(Combat &b,Party &p,Random &r,Episode &ep) {
+    int enemies=alive_enemies(b.foes);
+    if(__popc(b.active)!=1 || __popc(enemies)!=1 || b.group==MIZRAEL ||
+       b.is_summon() || b.garrison || b.blessed || ep.curse(b.group) ||
+       p.skills || p.hands || b.claw || (enemy_copiers[b.group]&enemies)) return 0;
+#ifdef RECORD_MARCH
+    if(ep.trace) return 0;
+#endif
+    int i=first(b.active),j=first(enemies);
+    int k=b.forms.get(i),v=b.enemy(j);
+    if(k!=p.id(i) || v!=lane(b.native_ids,j) ||
+       !sg_simple_duelist(k) || !sg_simple_duelist(v)) return 0;
+    bool heal=unit_role[k]==3,other_heal=unit_role[v]==3;
+    int hp=p.life(i),other=b.foes.get(j),cap=b.capacity(i),other_cap=unit_hp[v];
+    if(hp>cap || other>other_cap || b.effects(i,p) || p.kit.data) return 0;
+    int power=b.hero_attack(i,p),other_power=b.strength(j);
+    int accuracy=b.accuracy(i,p),other_accuracy=spell_scale(unit_accuracy[v],b.hex.accuracy,100);
+    int armor=b.armor(i,p),other_armor=b.fortification+unit_armor[v];
+    int speed=b.speed(i,p),other_speed=b.enemy_speed(j);
+    bool guard=false,other_guard=false;
+    // Let fight() handle forced withdrawal on rounds 75 and 76 and all
+    // post-battle actions. The script does not add policy decisions or XP.
+    int round=0;
+    #pragma unroll 1
+    for(;round<75 && hp && other;round++) {
+        u32 a=0,d=0;
+        // Consume all twelve initiative draws, including the ten empty slots.
+        #pragma unroll
+        for(int s=0;s<12;s++) {
+            u32 u=r.draw();
+            if(s==i) a=u;
+            if(s==6+j) d=u;
+        }
+        bool first_side=((u32(speed)<<22)+__umulhi(a,10u<<22))>=
+                        ((u32(other_speed)<<22)+__umulhi(d,10u<<22));
+        #pragma unroll
+        for(int t=0;t<2;t++) if(hp && other) {
+            if(first_side!=bool(t)) {
+                guard=false;
+                if(heal) {
+                    if(hp==cap) {guard=true;++ep.guards;}
+                    else {
+                        int restore=min(cap-hp,power);
+                        hp+=restore;ep.m[M_healed_by_units]+=restore;
+                    }
+                } else if(connects(r,accuracy)) {
+                    int hit=power+r.range(6),loss=mitigated(hit,other_armor,other_guard);
+                    ep.m[M_armored_damage_blocked]+=hit-loss;
+                    ep.m[M_damage_done]+=min(other,loss);
+                    other=max(0,other-loss);
+                }
+            } else {
+                ++ep.enemy_actions;
+                other_guard=false;
+                if(other_heal) {
+                    r.draw(); // enemy_support_target draws even without a wounded target
+                    if(other==other_cap) {other_guard=true;++ep.m[M_ai_guards];}
+                    else other=min(other_cap,other+other_power);
+                } else {
+                    ++ep.m[M_ai_attacks];
+                    if(connects(r,other_accuracy))
+                        hp=max(0,hp-mitigated(other_power+r.range(6),armor,guard));
+                }
+            }
+        }
+    }
+    ep.init_rounds+=round;
+    p.hp.set(i,hp);b.foes.set(j,other);
+    b.defending=guard?bit(i):0;b.enemy_guard=other_guard?bit(j):0;
+    if(!hp) {b.active=0;++ep.m[M_deaths];}
+    return round;
+}
+#endif
 // 1 victory, 0 at least one survivor escaped, -1 party wiped, -2 episode limit.
 template<bool learn>
 D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
@@ -1294,10 +1545,18 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
     #pragma unroll 1
     for(int z=enemy_copiers[g]&alive_enemies(b.foes);z;z&=z-1)
         enemy_copy(b,p,first(z),r,ep);
+    bool timed_out=false;
+    int initial_round=0;
+#ifdef LEGIONS_SAGA
+    if(!learn && ep.automatic && !ep.capped()) initial_round=sg_duel_rounds(b,p,r,ep);
+#endif
     #pragma unroll 1
-    for(int round=0;round<77 && b.active && b.foes && !ep.capped();round++) {
+    for(int round=initial_round;round<77 && b.active && b.foes && !ep.capped();round++) {
         if(round==75) {
-            if(b.is_summon()) return 0;
+#ifdef MARCH_CAMPAIGN
+            if(b.garrison) {++ep.m[M_forced];timed_out=true;break;}
+#endif
+            if(b.is_summon()) {timed_out=true;break;}
             if(learn) agent.reward(-256);
             ++ep.m[M_forced];
         }
@@ -1335,13 +1594,18 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
             }
         }
     }
+    if(b.foes && (!b.active || timed_out)) enemy_victory_aid(b,p,r,ep);
+    if(timed_out) return b.is_summon()?0:-1;
     if(b.is_summon()) return !b.foes?1:(!p.hp.any()?-1:0);
     dismiss_conjured(b,p,-1);
-    // Copy and Wight transformations expire before any promoted form is applied.
+    // Restore native capacities before the extra healing action and XP.
     #pragma unroll
     for(int i=0;i<6;i++) if(p.id(i)!=byte(b.forms,i))
         p.hp=put(p.hp,i,scaled_hp(p.life(i),b.capacity(i),b.cap(i,p.id(i))),10);
     if(!b.foes) {
+        b.forms=p.units;
+        b.ally_imp=0;
+        if(!victory_aid<learn>(b,p,agent,r,ep)) return -2;
 #ifdef STRATEGY_VIEW
         // A single bonus for a victory in which an enemy missed a turn.
         // Repeated stalls, retreats and losses cannot collect it.
@@ -1391,14 +1655,30 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
         saved=p;
         p=Party{};
         p.units=p.hp=Six{};
+        p.skills=0;
         p.inv=p.more=p.hands=p.carried=0;
         int slot=unit_size[summoned_unit]==2 || unit_source[summoned_unit]==S_WEAPON?0:3;
         p.place(slot,summoned_unit,unit_hp[summoned_unit]);
         p.leader=slot;
         EVENT(39,g,summoned_unit);
     }
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+    Combat b(g,p,ep.roster(g),ep.formation(g),ep.health(g));
+    b.fortification=ep.defense(g);
+#else
     Combat b(g,p,enemy_id[g],enemy_slot[g],ep.health(g));
+#endif
     b.prepare_map(p,ep,summoned_unit!=0);
+#ifdef BROKEN_SEAL
+    int mover=salt_mobile_index[g];
+    if(mover>=0 && ep.promises[mover]) {
+        int spell=ep.promises[mover]-1;
+        if(spell==0) b.hex.armor+=10;
+        if(spell==2) b.hex.power*=1.1f;
+        if(spell==5) b.hex.speed*=1.15f;
+        if(spell==10 && !summoned_unit) {b.blessed=b.active;b.boon.accuracy*=.9f;}
+    }
+#endif
     Six original=p.units;
 #else
     Combat b(g,p);
@@ -1413,9 +1693,24 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
         ep.m[M_first_regenerating]=ep.m[M_first_safe_heal_power]>=mitigated(b.strength(0)+5,50);
     }
 #endif // SUSTAIN_VIEW
+#ifndef MARCH_CAMPAIGN
     int rounds=ep.init_rounds;
+#endif
 #ifdef HERO_EQUIPMENT
     if(!summoned_unit && p.alive() && (p.kit.data&0xffffffffffull)) ep.m[M_gear_begin]=1;
+#endif
+#ifdef LEGIONS_SAGA
+    if(ep.automatic && ep.curse(p.identity)) {
+        b.blessed=b.active;
+        b.boon.read(ep.curse(p.identity));
+    }
+    if(!ep.automatic && !ep.defending && !summoned_unit && ep.ai_spell>0) {
+        b.blessed=b.active;
+        if(ep.ai_spell==1) b.boon.accuracy*=.9f;
+        else if(ep.ai_spell==2) b.hex.power*=1.1f;
+        else if(ep.ai_spell==3) b.hex.armor+=10;
+        else b.hex.speed*=1.15f;
+    }
 #endif
     int result=fight<learn>(b,p,agent,r,ep);
 #ifdef WORLD_MAGIC
@@ -1445,6 +1740,7 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
         else ep.ruin_hp1=b.persistent_hp();
     }
 #endif
+#ifndef MARCH_CAMPAIGN
     if(g==MIZRAEL) {
         int damage=unit_hp[U_MIZRAEL]-lane(b.foes,0);
         ep.m[M_mizrael_rounds]+=ep.init_rounds-rounds;
@@ -1463,5 +1759,6 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
         ep.m[M_mizrael_peak_damage]=max(ep.m[M_mizrael_peak_damage],damage);
         ep.m[M_mizrael_half]|=2*damage>=unit_hp[U_MIZRAEL];
     }
+#endif
     return result;
 }

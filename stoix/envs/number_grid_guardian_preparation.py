@@ -145,7 +145,8 @@ class GuardianPreparation:
         promotions, evolved, supplies, joined, protected, collection = before.capital_boss_progress
         living = self.living(after)
         promoted = ((after.last_promoted >> jnp.arange(6, dtype=jnp.uint32)) & 1) != 0
-        new_specialist = jnp.any(promoted & living & ~self.eligible[world.unit_ids[:6]])
+        new_specialist = jnp.any(promoted & living & ~world.unit_type_locked[:6]
+                                 & ~self.eligible[world.unit_ids[:6]])
         eligible_promotion = ((upgrades > 0) & new_specialist & world.in_battle
                               & ~world.summon_battle & ~world.garrison_battle & ~world.bot_autobattle)
         reached = jnp.where(eligible_promotion, jnp.minimum(PREPARED_FIGHTERS, jnp.sum(living)), 0)

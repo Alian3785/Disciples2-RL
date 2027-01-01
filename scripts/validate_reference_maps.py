@@ -147,11 +147,15 @@ def validate(name):
         assert not bool(original.alive[rules.enemy]) and not bool(original.scenario_spawned[rules.enemy])
         quiet, _ = step(original.replace(day=jnp.int32(rules.day-2)), jnp.int32(REST))
         assert not bool(quiet.alive[rules.enemy]) and not bool(quiet.in_battle)
-        attacked, ts = step(original.replace(day=jnp.int32(rules.day-1)), jnp.int32(REST))
-        assert bool(attacked.in_battle) or bool(attacked.done)
-        assert int(attacked.enemy) == rules.enemy and bool(attacked.scenario_spawned[rules.enemy])
+        after_rest, ts = step(original.replace(day=jnp.int32(rules.day-1)), jnp.int32(REST))
         assert bool(jnp.isfinite(ts.reward))
-        assert not bool(env._can_retreat(attacked, jnp.int32(0)))
+        assert bool(after_rest.scenario_spawned[rules.enemy]) == rules.edwin_enabled
+        if rules.edwin_enabled:
+            assert bool(after_rest.in_battle) or bool(after_rest.done)
+            assert int(after_rest.enemy) == rules.enemy
+            assert not bool(env._can_retreat(after_rest, jnp.int32(0)))
+        else:
+            assert not bool(after_rest.alive[rules.enemy]) and not bool(after_rest.in_battle)
         if rules.raid_enemies:
             # Later parties are ordinary stationary encounters, not forced attacks.
             waiting, ts = step(original.replace(day=jnp.int32(rules.first_day-1)), jnp.int32(REST))
@@ -217,7 +221,8 @@ def validate(name):
                   observation_size=env.observation_size, structural_passability=True,
                   preflight='passed', training_transitions=0,
                   target_rewards=game_map.get('target_rewards'), optional_enemies=game_map.get('optional_enemies', []),
-                  absent_enemies=game_map.get('absent_enemies', []), bot_attack=game_map.get('bot_attack'))
+                  absent_enemies=game_map.get('absent_enemies', []), bot_attack=game_map.get('bot_attack'),
+                  capital_march_after=game_map.get('solo_capital_march_after'))
     print(json.dumps(result), flush=True)
     jax.clear_caches()
     return result

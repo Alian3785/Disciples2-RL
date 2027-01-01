@@ -1,4 +1,4 @@
-"""Scripted events of a custom .sg campaign (S143 «Дикие горы»), on device with fixed army slots.
+"""Scripted events of S143 and S100, on device with fixed army slots.
 
 Source: the CMidEvent, CMidStackTemplate and CMidLocation objects of the .sg, compiled by
 scripts/build_wild_mountains.py into `campaign_events`. User rules of 09.11.2026:
@@ -33,8 +33,8 @@ from stoix.envs.number_grid_spells import SPELL_BY_ID
 from stoix.envs.number_grid_territory import reachable_tiles
 
 CONDITIONS = ('FREQUENCY', 'HERO_IN_ZONE', 'STACK_IN_ZONE', 'CITY_OWNED', 'STACK_KILLED', 'STACK_ALIVE',
-              'LAND_PERCENT', 'RUIN_LOOTED')
-EFFECTS = ('CREATE_STACK', 'CHANGE_ORDER', 'ENABLE_EVENT', 'CAST_SPELL', 'WIN')
+              'LAND_PERCENT', 'RUIN_LOOTED', 'DAY_AT_LEAST')
+EFFECTS = ('CREATE_STACK', 'MOVE_STACK', 'CHANGE_ORDER', 'ENABLE_EVENT', 'CAST_SPELL', 'WIN', 'LOSE')
 NO_DISTANCE = 65535
 
 
@@ -99,6 +99,7 @@ class CampaignEventRules:
 
         # Condition tables; unused columns hold neutral values.
         days = np.zeros(E, np.int32)
+        first_day = np.zeros(E, np.int32)
         hero_zone = np.zeros((E, 2), np.int32)
         hero_radius = np.full(E, -1, np.int32)
         stack_zone_enemy = np.full(E, -1, np.int32)
@@ -111,12 +112,15 @@ class CampaignEventRules:
         land_percent = np.zeros(E, np.int32)
         ruin_needed = np.zeros((E, max(ruins, 1)), bool)
         win = np.zeros(E, bool)
+        self.losses = []
         self.creates, self.orders, self.toggles, self.spells = [], [], [], []
         for index, event in enumerate(events):
             for condition in event['conditions']:
                 kind = condition['kind']
                 if kind == 'FREQUENCY':
                     days[index] = condition['days']
+                elif kind == 'DAY_AT_LEAST':
+                    first_day[index] = condition['day']
                 elif kind == 'HERO_IN_ZONE':
                     if hero_radius[index] >= 0:
                         raise ValueError('One hero zone per event')
@@ -140,9 +144,10 @@ class CampaignEventRules:
                     raise ValueError('Unknown campaign condition: '+kind)
             for effect in event['effects']:
                 kind = effect['kind']
-                if kind == 'CREATE_STACK':
+                if kind in ('CREATE_STACK', 'MOVE_STACK'):
                     self.creates.append(dict(event=index, enemy=effect['enemy'], radius=effect['radius'],
                         position=nearest(tuple(effect['position']), walkable),
+                        move=kind == 'MOVE_STACK', until_rest=effect.get('until_rest', False),
                         target=target_index(effect.get('target'))))
                 elif kind == 'CHANGE_ORDER':
                     self.orders.append(dict(event=index, enemy=effect['enemy'],
@@ -152,9 +157,11 @@ class CampaignEventRules:
                 elif kind == 'CAST_SPELL':
                     spell = SPELL_BY_ID[effect['spell']]['cast']
                     if spell['kind'] != 'damage':
-                        raise ValueError('Campaign spell events hit the hero party with damage spells only')
-                    self.spells.append(dict(event=index, amount=int(spell['amount']),
+                        raise ValueError('Campaign spell events require damage spells')
+                    self.spells.append(dict(event=index, amount=int(spell['amount']), enemy=effect.get('enemy'),
                                             bit=1 << ATTACK_TYPES.index(spell['element'])))
+                elif kind == 'LOSE':
+                    self.losses.append(index)
                 elif kind == 'WIN':
                     win[index] = True
                 else:
@@ -169,7 +176,7 @@ class CampaignEventRules:
         if len(self.slot) != len(armies) or any(a['moves'] <= 0 for a in armies):
             raise ValueError('Campaign armies must be unique with positive movement points')
         for effect in self.creates+self.orders:
-            if effect['enemy'] not in self.slot:
+            if not effect.get('move') and effect['enemy'] not in self.slot:
                 raise ValueError('Every created or ordered army must be a campaign army')
         self.moves = jnp.array([a['moves'] for a in armies], jnp.int32)
         self.max_moves = max(a['moves'] for a in armies)
@@ -179,6 +186,7 @@ class CampaignEventRules:
         self.distances = jnp.array(np.stack([bfs(self.size, t, impassable) for t in targets])
                                    if targets else np.zeros((1, self.size*self.size), np.int32), jnp.int32)
         self.enemy_ids = env.progression.enemy_ids[self.movers]
+        self.first_day = jnp.array(first_day) if first_day.any() else None
         self.days, self.hero_zone, self.hero_radius = jnp.array(days), jnp.array(hero_zone), jnp.array(hero_radius)
         self.stack_zone_enemy, self.stack_zone = jnp.array(stack_zone_enemy), jnp.array(stack_zone)
         self.stack_radius = jnp.array(stack_radius)
@@ -215,7 +223,10 @@ class CampaignEventRules:
         safe = jnp.maximum(self.stack_zone_enemy, 0)
         near = jnp.max(jnp.abs(state.enemy_positions[safe]-self.stack_zone), axis=1) <= self.stack_radius
         stack_zone = (self.stack_zone_enemy < 0) | (state.alive[safe] & near)
-        return cities & killed & alive & land & ruins & stack_zone
+        conditions = cities & killed & alive & land & ruins & stack_zone
+        if self.first_day is not None:
+            conditions &= state.day >= self.first_day
+        return conditions
 
     def won(self, state):
         if not self.win_configured:
@@ -227,6 +238,12 @@ class CampaignEventRules:
         if not self.enabled:
             return state
         env = self.env
+        for create in self.creates:
+            if create['until_rest']:
+                enemy = create['enemy']
+                expired = new_day & state.campaign_fired[create['event']] & state.alive[enemy]
+                state = state.replace(alive=state.alive.at[enemy].set(state.alive[enemy] & ~expired),
+                    scenario_spawned=state.scenario_spawned.at[enemy].set(state.scenario_spawned[enemy] & ~expired))
         party = jnp.any(state.unit_ids[:6] != 0)
         inside = jnp.max(jnp.abs(state.position-self.hero_zone), axis=1) <= self.hero_radius
         before = jnp.max(jnp.abs(state.origin-self.hero_zone), axis=1) <= self.hero_radius
@@ -255,11 +272,13 @@ class CampaignEventRules:
                 jnp.where(active, order['target'], state.campaign_targets[slot])))
         for spell in self.spells:
             state = self._cast(env, state, due[spell['event']], spell)
+        for index in self.losses:
+            state = state.replace(done=state.done | due[index], lost=state.lost | due[index])
         return state
 
     def _create(self, env, state, due, create):
         """A template's army appears at full strength unless its previous copy still lives."""
-        enemy, slot = create['enemy'], self.slot[create['enemy']]
+        enemy = create['enemy']
         candidates = jnp.array(create['position'], jnp.int32)+self.offsets
         clipped = jnp.clip(candidates, 0, self.size-1)
         others = state.alive & (jnp.arange(state.alive.size) != enemy)
@@ -267,8 +286,13 @@ class CampaignEventRules:
         occupied |= jnp.all(candidates == state.position, axis=1)
         allowed = (self.walkable_grid[clipped[:, 0]*self.size+clipped[:, 1]] & ~occupied
                    & (self.rings <= create['radius']))
-        spawn = due & ~state.alive[enemy] & jnp.any(allowed)
         cell = candidates[jnp.argmax(allowed)]
+        if create.get('move'):
+            move = due & state.alive[enemy] & jnp.any(allowed)
+            return state.replace(enemy_positions=state.enemy_positions.at[enemy].set(
+                jnp.where(move, cell, state.enemy_positions[enemy])))
+        spawn = due & ~state.alive[enemy] & jnp.any(allowed)
+        slot = self.slot[enemy]
 
         def row(values, value):
             return values.at[enemy].set(jnp.where(spawn, jnp.asarray(value).astype(values.dtype), values[enemy]))
@@ -282,7 +306,15 @@ class CampaignEventRules:
                 jnp.where(spawn, create['target'], state.campaign_targets[slot])))
 
     def _cast(self, env, state, due, spell):
-        """A damage spell on every living unit of the hero's party, as ScriptEventRules CAST_SPELL."""
+        """A campaign hit on a named army or the hero's party, without charging the player's mana."""
+        enemy = spell.get('enemy')
+        if enemy is not None:
+            wounds, killed, _ = env.casting.damage_enemy(
+                state, enemy, due & state.alive[enemy], jnp.uint32(spell['bit']), spell['amount'])
+            state = state.replace(enemy_wounds=wounds, alive=state.alive.at[enemy].set(state.alive[enemy] & ~killed))
+            # The normal map victory check precedes the enemy turn and its events.
+            won = killed & env._campaign_won(state)
+            return state.replace(won=state.won | won, done=state.done | won)
         traits = env.progression.traits[state.unit_ids[:6]]
         blocks = traits[:, 2] | traits[:, 3] | env._equipment_wards(state)[:6]
         hit = due & (state.hp[:6] > 0) & ((blocks & jnp.uint32(spell['bit'])) == 0)

@@ -396,6 +396,19 @@ class SpellCastRules:
             last_spell_target=jnp.where(cast, -1, state.last_spell_target),
             last_spell_amount=jnp.where(cast, 0, state.last_spell_amount))
 
+    def damage_enemy(self, state, t, striking, element, amount):
+        """Resolve a direct map hit, shared by player casts and campaign events."""
+        ids = self.current_enemy_ids(state)[t]
+        maximum = self.progression.stats(ids, state.enemy_progress[t, :, 0])[:, HP].astype(jnp.int32)
+        current = jnp.where(ids != 0, jnp.maximum(maximum - state.enemy_wounds[t], 0), 0)
+        traits = self.progression.traits[ids]
+        blocks = traits[:, 2] | traits[:, 3]
+        hit = striking & (current > 0) & ((blocks & element) == 0)
+        remaining = jnp.where(hit, jnp.maximum(current - amount, 0), current)
+        killed = striking & ~jnp.any(remaining > 0)
+        wounds = state.enemy_wounds.at[t].set(jnp.where(striking, maximum - remaining, state.enemy_wounds[t]))
+        return wounds, killed, jnp.sum(current - remaining)
+
     def apply(self, state, action, max_hp, cap, targets=None):
         """Apply an eligible world spell and update its costs, daily use, and target effects."""
         targets = self.targets(state) if targets is None else targets
@@ -408,15 +421,7 @@ class SpellCastRules:
         t = jnp.maximum(target, 0)
         # Damage: a direct hit on every living unit of the stack, ignoring armour.
         striking = valid & (kind == DAMAGE)
-        ids = self.current_enemy_ids(state)[t]
-        maximum = self.progression.stats(ids, state.enemy_progress[t, :, 0])[:, HP].astype(jnp.int32)
-        current = jnp.where(ids != 0, jnp.maximum(maximum - state.enemy_wounds[t], 0), 0)
-        traits = self.progression.traits[ids]
-        blocks = traits[:, 2] | traits[:, 3]
-        hit = striking & (current > 0) & ((blocks & self.element_bits[index]) == 0)
-        remaining = jnp.where(hit, jnp.maximum(current - self.amounts[index], 0), current)
-        killed = striking & ~jnp.any(remaining > 0)
-        wounds = state.enemy_wounds.at[t].set(jnp.where(striking, maximum - remaining, state.enemy_wounds[t]))
+        wounds, killed, damage = self.damage_enemy(state, t, striking, self.element_bits[index], self.amounts[index])
         debuffs = state.enemy_spell_effects.at[t].set(jnp.where(
             killed, jnp.uint32(0), state.enemy_spell_effects[t] | jnp.where(valid & (kind == DEBUFF), self.bits[index], jnp.uint32(0))))
         # Hero stack support.
@@ -427,7 +432,7 @@ class SpellCastRules:
         movement = jnp.where(valid & (kind == MOVES), jnp.minimum(cap, state.movement_points + restore),
                              state.movement_points)
         summon = valid & (kind == SUMMON)
-        amount = jnp.where(striking, jnp.sum(current - remaining), jnp.where(
+        amount = jnp.where(striking, damage, jnp.where(
             kind == HEAL, jnp.sum(healed - state.hp[:6]), movement - state.movement_points))
         # Book spells cost their mana and a daily cast; staves their own CASTING mana; scrolls nothing.
         cost = jnp.where(by_book, self.costs[book], jnp.where(by_item & self.staff[item], self.item_costs[item], 0))

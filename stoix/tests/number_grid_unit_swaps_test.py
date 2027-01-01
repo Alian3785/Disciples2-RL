@@ -57,8 +57,11 @@ def test_reference_layout_and_the_disabled_flag():
 def test_every_slot_field_moves_with_its_unit(current_game, default_game):
     for env, state in (current_game[:2], default_game[:2]):
         slots = {f.name for f in dataclasses.fields(state) if getattr(state, f.name).shape[:1] == (12,)}
-        # last_item_loot counts item kinds: twelve on Default by chance.
-        assert set(SLOT_FIELDS) <= slots and slots - set(SLOT_FIELDS) <= {'last_item_loot'}
+        # Item kinds and mines can also number twelve. Neither is indexed by party slot.
+        mine_count = len(env.territory.mines) if env.territory_enabled else 0
+        assert state.mine_rods.shape == (mine_count,)
+        assert not {'last_item_loot', 'mine_rods'}.intersection(SLOT_FIELDS)
+        assert slots - {'last_item_loot', 'mine_rods'} == set(SLOT_FIELDS)
 
 
 @pytest.mark.core
@@ -140,7 +143,7 @@ def test_a_big_unit_moves_its_whole_column(current_game):
 
 
 def test_capital_2_keeps_formation_penalties():
-    env = NumberGrid(map_config=load_map('default-capital-2'))
+    env = NumberGrid(map_config={**load_map('default-capital-2'), 'unit_type_locks': True})
     initial, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(42))
     step = compiled_method(env, 'step')
 
@@ -156,6 +159,15 @@ def test_capital_2_keeps_formation_penalties():
 
     _, timestep = step(locked, lock_action)
     assert float(timestep.reward) == pytest.approx(-CAPITAL_STEP_COST)
+
+
+def test_unit_type_locks_require_opt_in(current_game):
+    env, initial, step, _ = current_game
+    mask = compiled_method(env, 'action_mask')
+    lock_start = env.unit_type_lock_start
+    assert not mask(initial)[lock_start:].any()
+    after, _ = step(initial, jnp.int32(lock_start))
+    assert not after.unit_type_locked.any()
 
 
 def test_default_map_and_manual_game(default_game, human_service):

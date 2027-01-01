@@ -17,6 +17,11 @@ if tuple(CATALOG["mana_kinds"]) != tuple(MANA_KINDS):
     raise ValueError("Spell and March mana pools use different orders")
 KINDS = ("damage", "debuff", "summon", "buff", "ward", "heal", "moves", "terrain", "health")
 MODS = ("armor", "damage", "accuracy", "initiative")
+# G000SS0053, GspellR for LR0007. GModifL type 7 is a map movement
+# modifier. The ordinary combat stat multipliers must not apply it.
+PARASEUS = dict(id="g000ss0053", name="Парасеус", original_name="Paraseus", level=3,
+                research_mana=[450,0,450,0,0],
+                cast=dict(kind="debuff",stat="movement",percent=-100,cast_mana=[150,0,150,0,0]))
 COUNTERS = ("tower_built", "research_offers", "research_steps", "spells_learned",
             "cast_steps", "spell_casts", "spell_skips", "spell_damage", "spell_healed",
             "spell_movement", "spell_kills", "summon_wins", "summon_losses", "summon_retreats",
@@ -45,23 +50,40 @@ def all_bits(x, n):
 
 class Book:
     """Masks for one actor. A group can have eight spells plus a skip action."""
-    def __init__(self, faction, lord, banned, start, terrain):
+    def __init__(self, faction, lord, banned, start, terrain, *, shop_spells=(), compact=False,
+                 level_cap=None, paraseus=False):
         self.faction, self.lord = faction, lord
         self.banned, self.terrain = tuple(sorted(set(banned))), terrain
         if lord not in LORDS or set(self.banned)-set(KINDS) or terrain not in ("flat","mixed"):
             raise ValueError("Unknown lord, terrain or disabled spell category")
         self.regeneration = LORDS[lord]["regeneration"]
-        self.rows = CATALOG["factions"][faction]
+        native = CATALOG["factions"][faction]
+        if paraseus and faction=="legions":
+            native = sorted([*native, PARASEUS], key=lambda v:v["level"])
+        # S143 has seventeen foreign spells. A warrior cannot research native
+        # level V, so all available casts fit in one unsigned word.
+        self.root_contexts = 32 if compact else 128
+        self.level_cap = min(LORDS[lord]["max_spell_level"], level_cap or 5)
+        if compact or level_cap is not None:
+            native = [r for r in native if r["level"] <= self.level_cap]
+        known = {r["id"] for r in native}
+        foreign = set(shop_spells)-known
+        self.rows = native + [r for group in CATALOG["factions"].values() for r in group if r["id"] in foreign]
+        if len(self.rows) != len(native)+len(foreign):
+            raise ValueError("Unknown spell shop entry")
+        if level_cap is not None and any(r["level"] > self.level_cap for r in self.rows):
+            raise ValueError("Spell above the campaign level cap")
         self.tower = next(b for b in roster._BLUEPRINTS[faction]["buildings"] if b["name"] == "Башня магии")
-        if self.tower["requires"] or self.tower["blocks"] or len(self.rows)>31:
+        if self.tower["requires"] or self.tower["blocks"] or len(self.rows)>(32 if compact else 31):
             raise ValueError("Unsupported magic tower or book layout")
         self.casts = [s["cast"] for s in self.rows]
         self.kinds = list(map(kind_of, self.casts))
         by_kind = {k:[i for i,t in enumerate(self.kinds) if k==t] for k in KINDS}
         self.by_kind = by_kind
-        self.levels = [[i for i,r in enumerate(self.rows) if r["level"]==lv] for lv in range(1,6)]
-        self.allowed = mask(i for i,row in enumerate(self.rows)
-                            if row["level"]<=LORDS[lord]["max_spell_level"] and self.kinds[i] not in self.banned)
+        self.levels = [[i for i,r in enumerate(native) if r["level"]==lv] for lv in range(1,6)]
+        self.allowed = mask(i for i,row in enumerate(native)
+                            if row["level"]<=self.level_cap and self.kinds[i] not in self.banned)
+        self.trade = mask(i for i,row in enumerate(self.rows) if row["id"] in shop_spells)
         costs = np.asarray([s["research_mana"] for s in self.rows], np.int32)
         self.research = costs // LORDS[lord]["research_divisor"]
         self.price = np.asarray([c["cast_mana"] for c in self.casts], np.int32)
@@ -78,7 +100,8 @@ class Book:
                                    for high in (False,True))
             elif members:
                 self.groups.append((name,members))
-        if (len(self.groups)>8 or any(not 1<=len(g)<=8 for g in (*self.levels,*(g for _,g in self.groups)))
+        if (len(self.groups)>8 or any(len(g)>8 for g in self.levels)
+                or any(not 1<=len(g)<=8 for _,g in self.groups)
                 or sorted(i for _,g in self.groups for i in g)!=list(range(len(self.rows)))):
             raise ValueError("Faction book does not fit the masked menus")
         self.banks = []
@@ -90,7 +113,7 @@ class Book:
             return first
         self.study = add(32*8)
         self.level_base = [add(16 << len(g)) for g in self.levels]
-        self.root = add(128 << len(self.groups))
+        self.root = add(self.root_contexts << len(self.groups))
         self.leaves = [add(64 << len(g)) for _,g in self.groups]
         if self.end*9 > 1<<20:
             raise ValueError("Magic rows exceed 20 bits per state/action pair")
@@ -98,7 +121,7 @@ class Book:
     def metadata(self):
         return dict(lord=self.lord, disabled=self.banned, terrain=self.terrain,
                     tower_gold=self.tower["gold"], starting_tower=self.lord=="mage",
-                    max_level=LORDS[self.lord]["max_spell_level"], daily_limit=1+(self.lord=="mage"),
+                    max_level=self.level_cap, daily_limit=1+(self.lord=="mage"),
                     learned_limit_per_day=1, names=[r["name"] for r in self.rows],
                     ids=[r["id"] for r in self.rows], available=self.allowed.bit_count(),
                     groups=[dict(name=k,indices=g) for k,g in self.groups],
@@ -127,7 +150,7 @@ class Book:
         fill(self.study,5,8,True,1)
         for group,first in zip(self.levels,self.level_base,strict=True):
             fill(first,len(group),16,"single",1)
-        fill(self.root,len(self.groups),128,True,1)
+        fill(self.root,len(self.groups),self.root_contexts,True,1)
         for (name,group),first in zip(self.groups,self.leaves,strict=True):
             f,ctx = fill(first,len(group),64,False,0)
             for slot,i in enumerate(group):
@@ -163,8 +186,9 @@ class Book:
                         continue
                     meta = board._data[u.key]
                     block = 0
-                    for kind in ("immunities","protections"):
-                        for k in meta.get(kind,()):
+                    wards = getattr(board,"WARD_OVERRIDES",{}).get(army[j][0],meta.get("protections",()))
+                    for values in (meta.get("immunities",()), wards):
+                        for k in values:
                             block |= element(k)
                     any_block |= block
                     all_block &= block
@@ -178,7 +202,7 @@ class Book:
     def tables(self, lut, board, element):
         def row(name, values):
             lut(name,values)
-        const = dict(STUDY_ROOT=self.study, CAST_ROOT=self.root,
+        const = dict(STUDY_ROOT=self.study, CAST_ROOT=self.root, CAST_CONTEXTS=self.root_contexts,
                      CAST_LEAVES=self.leaves[0], SPELL_COUNT=len(self.rows),
                      CLASS_COUNT=len(self.groups), CAN_STUDY=self.allowed, MANA_STRIDE=self.ceiling+1,
                      TOWER_PRICE=self.tower["gold"], MAGE=int(self.lord=="mage"),
@@ -192,7 +216,7 @@ class Book:
         row("study_group", map(mask,self.levels))
         row("study_size", map(len,self.levels))
         row("study_base", self.level_base)
-        row("cast_group", (mask(g) for k,g in self.groups))
+        lut("cast_group", (mask(g) for k,g in self.groups), "unsigned int")
         row("cast_width", (len(g) for k,g in self.groups))
         row("cast_base", self.leaves)
         row("cast_index", (i for k,g in self.groups for i in g+[0]*(8-len(g))))
@@ -235,7 +259,8 @@ class Book:
                 and a["magic_active"]<=min(n,casts)
                 and (self.lord=="mage" or not a["spell_second_casts"])
                 and all(a["casts_"+k]==0 for k in self.banned)):
-            raise RuntimeError("Inconsistent magic decisions or results")
+            counters={k:a[k] for k in (*COUNTERS,"wins","nights","map")}
+            raise RuntimeError(f"Inconsistent magic decisions or results in {n} episodes: {counters}")
         for i,k in enumerate(MANA_KINDS):
             if a["credited_mana_"+k] != a["mana_"+k]+a["cast_mana_"+k]+a["research_mana_"+k]:
                 raise RuntimeError(f"Unbalanced {k} mana")
@@ -246,8 +271,9 @@ class Book:
                 sum(a[f"learned_{j}"] for j in range(len(self.rows)))!=learned):
             raise RuntimeError("Inconsistent faction book")
         for j in range(len(self.rows)):
-            if (a[f"learned_{j}"] > n or (a[f"cast_{j}"] and not a[f"learned_{j}"])
-                    or not (self.allowed & (1<<j)) and (a[f"learned_{j}"] or a[f"cast_{j}"])):
+            if (a[f"learned_{j}"] > n or (a[f"cast_{j}"] and not (a[f"learned_{j}"]+a.get(f"event_learned_{j}",0)))
+                    or not (self.allowed & (1<<j)) and a[f"learned_{j}"]
+                    or not ((self.allowed|self.trade) & (1<<j)) and a[f"cast_{j}"]):
                 raise RuntimeError(f"Invalid research or cast of {self.rows[j]['id']}")
         return dict(tower_rate=1. if self.lord=="mage" else a["tower_built"]/n,
                     learned=learned/n, casts=casts/n, used_rate=a["magic_active"]/n,

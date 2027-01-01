@@ -3,6 +3,9 @@
 #ifdef WORLD_MAGIC
 D int funds(const Episode &ep,const unsigned *table) {
     unsigned possible=CAN_STUDY;
+#ifdef MARCH_CAMPAIGN
+    if(table==cast_funds) possible|=YOLAN_MASK;
+#endif
     #pragma unroll
     for(int k=0;k<5;k++) possible&=table[k*MANA_STRIDE+min(ep.mana[k],MANA_STRIDE-1)];
     return int(possible);
@@ -21,11 +24,13 @@ D void pay(Episode &ep,int spell,bool study) {
 // until stock, affordable choices or field progress changes.
 template<bool learn>
 D void research(const Party &p,Agent &agent,Random &r,Episode &ep) {
-    if(!ep.tower || ep.capped() || ep.learned==CAN_STUDY) return;
+    if(!ep.tower || ep.capped() || (ep.learned&CAN_STUDY)==CAN_STUDY) return;
     int legal_spells=funds(ep,learn_funds)&~ep.learned;
     if(!legal_spells) return;
     int ctx=int(ep.mana[MAIN_POOL]>=500)+2*int(ep.learned!=0)+4*int(ep.victories>=12);
-    int offer=legal_spells|((ctx+8*int(ep.victories>=MIZRAEL_MIN_WINS))<<SPELL_COUNT);
+    // The research offer contains native spells only. Shop masks may
+    // otherwise consume all 32 bits of the book.
+    int offer=legal_spells|((ctx+8*int(ep.victories>=MIZRAEL_MIN_WINS))<<min(SPELL_COUNT,28));
     if(offer==ep.declined) return;
     ep.declined=offer;
     ++ep.m[M_research_offers];
@@ -62,7 +67,7 @@ D void research(const Party &p,Agent &agent,Random &r,Episode &ep) {
 struct MapModifiers {
     float power=1.f, accuracy=1.f, speed=1.f;
     int armor=0, health=0, wards=0;
-    D void read(int effects) {
+    D void read(unsigned effects) {
         while(effects) {
             int i=first(effects),amount=spell_amount[i],kind=spell_kind[i];
             effects&=effects-1;
@@ -89,11 +94,24 @@ D void magic_night(Episode &ep) {
 #ifdef MIXED_TERRAIN
     ep.declined_terrain=0;
 #endif
+#ifdef LEGIONS_SAGA
+    for(int w=0;w<SG_WORDS;w++) ep.cursed[w]=0;
+#elif defined(WILD_MOUNTAINS) || defined(BROKEN_SEAL)
+    // Keep a curse through an attack in this enemy turn, then discard
+    // it in wild_battle even if the hero retreats or the city falls.
+    u64 keep[3]={};
+    for(u64 q=ep.pending|ep.pending_fort;q;q&=q-1) {
+        int g=salt_mover[__ffsll(q)-1];
+        keep[g>>6]|=flag64(g&63);
+    }
+    for(int w=0;w<(ENEMY_SITES+63)/64;w++) ep.cursed[w]&=keep[w];
+#else
     ep.cursed[0]=ep.cursed[1]=0;
+#endif
     // Stack HP is materialized lazily by Episode::health().
 }
 
-enum MagicMoment { PLAN_MAGIC, CONTACT_MAGIC, HEAL_MAGIC, MOVE_MAGIC, TERRAIN_MAGIC };
+enum MagicMoment { PLAN_MAGIC, CONTACT_MAGIC, HEAL_MAGIC, MOVE_MAGIC, TERRAIN_MAGIC, ATTACKER_MAGIC };
 struct SpellContext {
     int alive=0, largest=0, defenses=0, sources=0, traits=0;
     int wound=0,hurt=0;
@@ -136,7 +154,7 @@ D int draw_cast(int avail,const SpellContext &ctx,int ground,Agent &agent,Random
     int groups=0;
     #pragma unroll
     for(int c=0;c<CLASS_COUNT;c++) if(avail&cast_group[c]) groups|=bit(c);
-    int s=CAST_ROOT+groups+(ctx.root()<<CLASS_COUNT);
+    int s=CAST_ROOT+groups+((ctx.root()&(CAST_CONTEXTS-1))<<CLASS_COUNT);
     ++ep.m[M_cast_steps];
     int c=choice<learn>(agent,r,ep,s,-1)-1;
     if(c<0) {++ep.m[M_spell_skips];return -1;}
@@ -147,7 +165,7 @@ D int draw_cast(int avail,const SpellContext &ctx,int ground,Agent &agent,Random
     int a=(local&(local-1))?agent.act(t,0,r):first(local);
     if(learn) agent.condition(t*9+a);
 #ifdef RECORD_MARCH
-    if(ep.trace && ep.written>0 && ep.written<32768) ep.trace[(ep.written-1)*TRACE_WORDS+6]=t*9+a;
+    if(ep.trace && ep.written>0 && ep.written<MARCH_TRACE_LIMIT) ep.trace[(ep.written-1)*TRACE_WORDS+6]=t*9+a;
 #endif
     return cast_index[8*c+a];
 }
@@ -156,11 +174,28 @@ D int draw_cast(int avail,const SpellContext &ctx,int ground,Agent &agent,Random
 // A direct kill returns -1 and the caller resolves the map victory.
 template<bool learn>
 D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,int &mp,int ground=0) {
-    constexpr int offense=BOOK_DAMAGE|BOOK_DEBUFF, support=BOOK_BUFF|BOOK_HEALTH|BOOK_WARD;
+    constexpr unsigned offense=BOOK_DAMAGE|BOOK_DEBUFF, support=BOOK_BUFF|BOOK_HEALTH|BOOK_WARD;
     int window=moment==PLAN_MAGIC?(BOOK_SUMMON|BOOK_DAMAGE):
                moment==CONTACT_MAGIC?(BOOK_SUMMON|offense|support|BOOK_HEAL):
                moment==HEAL_MAGIC?BOOK_HEAL:moment==MOVE_MAGIC?BOOK_MOVES:ground;
+#ifdef MARCH_CAMPAIGN
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+#ifdef LEGIONS_SAGA
+    if(moment==PLAN_MAGIC) window|=BOOK_DEBUFF;
+    if(moment==HEAL_MAGIC) window|=support;
+#endif
+    if(g>=0 && !ep.visible(g)) return 0;
+    bool protected_site=g>=0 && ep.protected_site(g);
+#else
+    bool protected_site=g>=0 && fear_protected[g];
+#endif
+    if(g>=RUIN_FIRST && g<RUIN_FIRST+SALT_RUINS) window&=~BOOK_SUMMON;
+#ifdef WILD_MOUNTAINS
+    if(moment==ATTACKER_MAGIC) window=offense|BOOK_SUMMON;
+#endif
+#else
     bool protected_site=g>=CITY_FIRST && !(g==MIZRAEL && !EMPIRE_ARMOR);
+#endif
     if(protected_site) window&=~offense;
     if(moment==MOVE_MAGIC && mp>=p.moves()) return 0;
     #pragma unroll 1
@@ -200,6 +235,19 @@ D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,
                 ctx.largest=max(ctx.largest,lane(hp,j));
             }
             int info=spell_target[64*g+living];
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+            if(ep.mutable_index(g)>=0) {
+                int any=0,all=255,src=0,t=0;
+                u64 ids=ep.roster(g);
+                for(int q=living;q;q&=q-1) {
+                    int k=lane(ids,first(q)),blocked=unit_ward[k]|unit_immune[k];
+                    any|=blocked; all&=blocked; src|=unit_source[k]|unit_source2[k];
+                    t|=int(unit_armor[k]>0)+2*(unit_initiative[k]>=50)+4*(unit_damage[k]>=60)
+                        +8*(unit_accuracy[k]>=80)+16*(unit_damage[k]>=80);
+                }
+                info=any|(all<<8)|(src<<16)|(t<<24);
+            }
+#endif
             ctx.alive=__popc(living);
             ctx.defenses=info&255;
             ctx.sources=(info>>16)&255;
@@ -208,6 +256,10 @@ D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,
             ctx.lethal=avail&~stopped_spells[ctx.defenses]&finishing_spells[min(ctx.largest,SPELL_HP_LIMIT)];
         }
         if(!avail) break;
+#ifdef WILD_GUIDE
+        agent.moment=moment;
+        agent.spell_foe=g;
+#endif // WILD_GUIDE
         int i=draw_cast<learn>(avail,ctx,ground!=0?1+int(bool(ground&WATER_SPELLS)):0,agent,r,ep);
         if(i<0) {
 #ifdef MIXED_TERRAIN
@@ -226,7 +278,11 @@ D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,
         if(kind==SPELL_DAMAGE) {
             #pragma unroll 1
             for(int j=0;j<6;j++) if(lane(hp,j)) {
+#if defined(BROKEN_SEAL) || defined(LEGIONS_SAGA)
+                int k=lane(ep.roster(g),j);
+#else
                 int k=lane(enemy_id[g],j);
+#endif
                 if((unit_immune[k]|unit_ward[k])&spell_element[i]) {
                     ++ep.m[M_spells_blunted];
                     continue;
@@ -257,11 +313,15 @@ D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,
         }
         EVENT(38,i,(key&(offense|BOOK_SUMMON))?g:-1,hp);
 #ifdef RECORD_MARCH
-        if(ep.trace && ep.written && ep.written<32768) {
+        if(ep.trace && ep.written && ep.written<MARCH_TRACE_LIMIT) {
             u64 *row=ep.trace+(ep.written-1)*TRACE_WORDS;
             row[22]=delta;
             row[23]=ep.enchantments;
         }
+#endif
+#ifdef LEGIONS_SAGA
+        if(i==SG_PARALYZE) ++ep.m[M_frozen];
+        if(g>=0 && sg_area[i]) ep.area_cast(g,i);
 #endif
         if(kind==SPELL_SUMMON) return spell_summon[i];
         if(kind==SPELL_DAMAGE && !hp) {++ep.m[M_spell_kills];return -1;}
@@ -272,8 +332,13 @@ D int magic_window(Party &p,Agent &agent,Random &r,Episode &ep,int moment,int g,
 
 #ifdef MIXED_TERRAIN
 D int ground_spell(int dest,const Party &p) {
-    if(p.alive() && army[8]) return 0;
+#ifdef LEGIONS_SAGA
+    if(p.alive() && p.flying) return 0;
+#else
+    if(p.alive() && army[7]) return 0;
+#endif
     int type=travel_terrain[dest];
+    if(type==T_FOREST && p.forestwalk()) return 0;
 #ifdef HERO_EQUIPMENT
     if(p.alive() && p.kit.faster(type)) return 0;
 #endif

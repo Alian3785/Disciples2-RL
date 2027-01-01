@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import csv
 import hashlib
 import importlib.metadata
+from itertools import count as count_blocks
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 from flax import serialization
 from omegaconf import OmegaConf
-from stoix.systems.ppo.anakin.ff_ppo import learner_setup
+from stoix.systems.ppo.anakin.ff_ppo import learner_setup, set_time_fraction
 from stoix.utils.make_env import make
 from stoix.envs.number_grid import MAP, NumberGrid, load_map, wrap_wall_action_mask
 from numbergrid_config import ROOT, make_config
@@ -192,10 +193,17 @@ def train(args):
 
 
 def training_budget(args):
-    """The budget counts transitions across all parallel environments together."""
+    """Total transitions across parallel environments, or None for a timed run."""
     testing = (getattr(args, 'test_run', False)
                or os.environ.get('NUMBERGRID_TEST_RUN') == '1'
                or 'PYTEST_CURRENT_TEST' in os.environ)
+    seconds = getattr(args, 'training_seconds', None)
+    if seconds is not None:
+        if not 0 < seconds < float('inf'):
+            raise ValueError('--training-seconds must be positive and finite')
+        if testing or args.smoke or args.total_timesteps is not None or getattr(args, 'warm_start', None):
+            raise ValueError('--training-seconds requires a fresh run without a test or step budget')
+        return None
     total = 250_000 if args.smoke else args.total_timesteps
     if total is None:
         total = 1_000_000 if testing else 5_000_000
@@ -215,7 +223,9 @@ def run_training(args, tracking):
     if args.no_unit_swaps:
         # Training without party swaps: the map then has no swap actions at all (docs/UNITS.md).
         game_map = {**game_map, 'unit_swaps': False}
-    config = make_config(total, seed, map_config=game_map)
+    num_envs = getattr(args, 'num_envs', 250)
+    duration = getattr(args, 'training_seconds', None)
+    config = make_config(total, seed, map_config=game_map, num_envs=num_envs, training_seconds=duration)
     minimum_speed = getattr(args, 'min_steps_per_second', None)
     if minimum_speed is not None and minimum_speed <= 0:
         raise ValueError('--min-steps-per-second must be positive')
@@ -230,11 +240,11 @@ def run_training(args, tracking):
             reward_transfer=getattr(args, 'reward_transfer', None),
             guardian_potion_transfer=getattr(args, 'guardian_potion_transfer', None))
         initial_steps = warm_start['initial_training_steps']
-        config = make_config(total-initial_steps, seed, map_config=game_map)
+        config = make_config(total-initial_steps, seed, map_config=game_map, num_envs=num_envs)
         for name, rate in warm_start['learning_rates'].items():
             config.system[name] = rate
         config.warm_start = warm_start
-    session_total = total-initial_steps
+    session_total = total-initial_steps if total is not None else None
     learner_block = config.arch.num_updates_per_eval * config.arch.num_envs * config.system.rollout_length
     if tracking.summary_interval % learner_block:
         raise ValueError(f'summary_interval must be a multiple of the learner block ({learner_block})')
@@ -296,6 +306,8 @@ def run_training(args, tracking):
                         'stoix/envs/number_grid.py', 'stoix/envs/number_grid_combat.py', 'stoix/envs/number_grid_progression.py', 'stoix/envs/number_grid_capital.py', 'stoix/envs/number_grid_potions.py', 'stoix/envs/number_grid_chests.py', 'stoix/envs/number_grid_items.py', 'stoix/envs/number_grid_item_combat.py', 'stoix/envs/number_grid_sites.py', 'stoix/envs/number_grid_recruitment.py', 'stoix/envs/number_grid_territory.py', 'stoix/envs/number_grid_ruins.py', 'stoix/envs/number_grid_terrain.py', 'stoix/envs/data/training_prices.json', 'stoix/envs/number_grid_legacy.py',
                         'stoix/utils/make_env.py', 'stoix/wrappers/number_grid_metrics.py',
                         'stoix/wrappers/number_grid_reset.py', 'stoix/systems/ppo/anakin/ff_ppo.py']
+    if game_map.get('scenario_id') == 'S100SC0000':
+        measured_sources += ['stoix/envs/number_grid_broken_seal.py', 'maps/the_broken_seal.json']
     source_hashes = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
                      for name in measured_sources if (ROOT / name).exists()}
     source_hashes['numbergrid_warm_start.py'] = hashlib.sha256((ROOT / 'numbergrid_warm_start.py').read_bytes()).hexdigest()
@@ -309,6 +321,8 @@ def run_training(args, tracking):
     tracking.start(output, OmegaConf.to_container(config, resolve=True), game_map, source_hashes)
     def status(phase, **kwargs):
         record = dict(phase=phase, **kwargs)
+        if duration is not None:
+            record['training_seconds_budget'] = duration
         save_json(output / 'status.json', record)
         print(json.dumps(record), flush=True)
     status('initializing', device=str(jax.devices()[0]), total_timesteps=total)
@@ -329,7 +343,9 @@ def run_training(args, tracking):
         print(f'Loaded checkpoint at {initial_steps} steps; optimizer and episodes reset', flush=True)
     initial_params = jax.device_get(unreplicate(state.params))
     status('compiling')
-    def chunk(s):
+    def chunk(s, remaining):
+        if duration is not None and config.system.decay_learning_rates:
+            s = set_time_fraction(s, remaining)
         result = learner(s)
         losses = {k: jnp.mean(v) for k, v in result.train_metrics.items()}
         finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(v)) for v in result.train_metrics.values()]))
@@ -355,11 +371,12 @@ def run_training(args, tracking):
         return result.learner_state, losses, packets
     jax.block_until_ready(state)
     begin_compile = time.perf_counter()
-    compiled = jax.jit(chunk).lower(state).compile()
+    compiled = jax.jit(chunk).lower(state, np.float32(1.)).compile()
     compile_seconds = time.perf_counter() - begin_compile
     step_size = config.arch.num_updates_per_eval * config.arch.num_envs * config.system.rollout_length
     rows = []
     training_seconds = 0.0
+    completed_episodes = won_episodes = 0
     checkpoints = []
     intermediate_checkpoint_seconds = 0.0
     episode_report_seconds = 0.0
@@ -372,12 +389,18 @@ def run_training(args, tracking):
         episode_report_seconds += report_worker.startup_seconds
     with report_worker if report_worker is not None else nullcontext() as reports:
         loop_started = time.perf_counter()
-        for i in range(session_total // step_size):
+        blocks = count_blocks() if duration is not None else range(session_total // step_size)
+        for i in blocks:
+            remaining = np.float32(1. - training_seconds / duration if duration is not None else 1.)
             begin = time.perf_counter()
-            state, metrics, packets = compiled(state)
+            state, metrics, packets = compiled(state, remaining)
             jax.block_until_ready((state, metrics, packets))
             elapsed = time.perf_counter() - begin
             training_seconds += elapsed
+            completed_steps = initial_steps + (i + 1) * step_size
+            if duration is not None and training_seconds >= duration:
+                total = completed_steps
+                session_total = total - initial_steps
             host_metrics = jax.device_get(metrics)
             if reports is not None:
                 report_started = time.perf_counter()
@@ -397,22 +420,29 @@ def run_training(args, tracking):
             row.update(training_steps=initial_steps + (i + 1) * step_size,
                        session_training_steps=(i + 1) * step_size, training_seconds=training_seconds)
             rows.append(row)
+            completed_episodes += int(row['episodes'])
+            won_episodes += int(row['episode_wins'])
             summary = tracking.log_training(row, step_size, elapsed,
                                             time.perf_counter() - loop_started,
-                                            final=(i + 1) * step_size == session_total)
+                                            final=completed_steps == total)
             if summary is not None:
                 if reports is not None:
                     report_started = time.perf_counter()
                     reports.write_summary(expected_completed=reported_expected)
                     episode_report_seconds += time.perf_counter() - report_started
                 status('training', training_steps=summary['training_steps'], total_timesteps=total,
+                       training_seconds=training_seconds,
+                       completed_training_episodes=completed_episodes, won_training_episodes=won_episodes,
                        session_training_steps=(i + 1) * step_size,
                        mean_steps_per_second=(i + 1) * step_size/training_seconds,
                        mean_episode_return=summary['mean_episode_return'],
                        episode_success_rate=summary['episode_success_rate'],
                        mean_episode_length=summary['mean_episode_length'],
                        episodes=int(summary['episodes']), episode_wins=int(summary['episode_wins']))
-            completed_steps = initial_steps + (i + 1) * step_size
+            elif duration is not None and (i == 0 or int((training_seconds-elapsed)/15) != int(training_seconds/15)):
+                status('training', training_steps=completed_steps, training_seconds=training_seconds,
+                       mean_steps_per_second=(i + 1) * step_size/training_seconds,
+                       completed_training_episodes=completed_episodes, won_training_episodes=won_episodes)
             if minimum_speed is not None:
                 rate = step_size / elapsed
                 progress = dict(training_steps=completed_steps, total_timesteps=total,
@@ -430,11 +460,17 @@ def run_training(args, tracking):
                                                    completed_steps, state=state))
                 save_json(output / 'checkpoints.json', checkpoints)
                 intermediate_checkpoint_seconds += time.perf_counter() - checkpoint_started
+            if completed_steps == total:
+                break
         if reports is not None:
             report_started = time.perf_counter()
             report_summary = reports.finish()
             episode_report_seconds += time.perf_counter() - report_started
         training_loop_seconds = time.perf_counter() - loop_started
+    if duration is not None:
+        config.arch.total_timesteps = session_total
+        config.arch.num_updates = session_total // step_size
+        save_json(output / 'config.json', OmegaConf.to_container(config, resolve=True))
     with (output / 'metrics.csv').open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -536,6 +572,10 @@ def run_training(args, tracking):
         result['rest_penalty_total'] = float(sum(row.get('rest_penalty', 0) for row in rows))
         result['transition_definition'] = 'One agent decision, including all automatic enemy turns, skips and completed retreats up to the next decision. Internal activations spend no additional step budget or per-step penalties.'
     result['source_hashes'] = source_hashes
+    if duration is not None:
+        result['training_seconds_budget'] = duration
+    if game_map.get('scenario_id') == 'S100SC0000':
+        result['reconstruction'] = game_map['reference_source']
     result['campaign_metrics'] = tracking.last_campaign_metrics
     save_json(output / 'results.json', result)
     if getattr(args, 'select_best', False):
@@ -554,6 +594,9 @@ if __name__ == '__main__':
     p.add_argument('--smoke', action='store_true', help='250,000 transitions, separate output')
     p.add_argument('--test-run', action='store_true', help='Test/benchmark mode: at most 1,000,000 total transitions')
     p.add_argument('--total-timesteps', type=int, help='Default: 1,000,000 in test mode, otherwise 5,000,000')
+    p.add_argument('--training-seconds', type=float,
+                   help='Fresh run timed by synchronized learner calls. Finish the last full PPO update.')
+    p.add_argument('--num-envs', type=int, default=250, help='Parallel training environments (default: 250)')
     p.add_argument('--seed', type=int, help='Training seed; omitted: generate a fresh random seed for each run')
     p.add_argument('--output')
     p.add_argument('--min-steps-per-second', type=int,
@@ -570,9 +613,9 @@ if __name__ == '__main__':
                    help='Checkpoint interval in total transitions (default: 5,000,000); independent of summary-interval')
     p.add_argument('--select-best', action='store_true',
                    help='Opt in to evaluation and checkpoint selection: save at checkpoint boundaries, select on 128 fixed episodes, evaluate final and best on 1024 other episodes')
-    p.add_argument('--map', help='Named campaign, including default-capital-2, default-capital-2-empire and '
-                   'default-capital-2-undead, scroll_train, magic_train, item_train, hire_train, '
-                   'orc_duel, formation_train, or a saved map JSON')
+    p.add_argument('--map', help='Named campaign, including default-capital-2, default-capital-2-empire, '
+                   'default-capital-2-undead, default-capital-2-elves, default-capital-2-mountain-clans, '
+                   'the_broken_seal, scroll_train, magic_train, item_train, hire_train, orc_duel, formation_train, or a saved map JSON')
     p.add_argument('--no-unit-swaps', action='store_true',
                    help='Remove the party swap actions and features from the map (unit_swaps: false)')
     reports = p.add_mutually_exclusive_group()

@@ -427,6 +427,16 @@ def _collect_obs_norm_rollouts(
     return all_observations
 
 
+def set_time_fraction(state: OnPolicyLearnerState, remaining: chex.Array) -> OnPolicyLearnerState:
+    """Set the multiplier of both timed schedules without touching Adam's counters."""
+    def set_scale(opt_state):
+        return (*opt_state[:-1], jnp.full_like(opt_state[-1], remaining))
+
+    return state._replace(opt_states=ActorCriticOptStates(
+        set_scale(state.opt_states.actor_opt_state), set_scale(state.opt_states.critic_opt_state)
+    ))
+
+
 def learner_setup(
     env: Environment, keys: chex.Array, config: DictConfig
 ) -> Tuple[LearnerFn[OnPolicyLearnerState], Actor, OnPolicyLearnerState]:
@@ -452,20 +462,33 @@ def learner_setup(
     actor_network = Actor(torso=actor_torso, action_head=actor_action_head)
     critic_network = Critic(torso=critic_torso, critic_head=critic_head)
 
-    actor_lr = make_learning_rate(
-        config.system.actor_lr, config, config.system.epochs, config.system.num_minibatches
-    )
-    critic_lr = make_learning_rate(
-        config.system.critic_lr, config, config.system.epochs, config.system.num_minibatches
-    )
+    time_scale = ()
+    if config.arch.get("training_seconds") is not None:
+        # The host supplies the elapsed fraction once per rollout. The number of
+        # PPO updates is unknown until the final synchronized call completes.
+        actor_lr, critic_lr = config.system.actor_lr, config.system.critic_lr
+        if config.system.decay_learning_rates:
+            time_scale = (optax.GradientTransformation(
+                lambda params: jnp.float32(1.0),
+                lambda updates, scale, params=None: (jax.tree.map(lambda u: u * scale, updates), scale),
+            ),)
+    else:
+        actor_lr = make_learning_rate(
+            config.system.actor_lr, config, config.system.epochs, config.system.num_minibatches
+        )
+        critic_lr = make_learning_rate(
+            config.system.critic_lr, config, config.system.epochs, config.system.num_minibatches
+        )
 
     actor_optim = optax.chain(
         optax.clip_by_global_norm(config.system.max_grad_norm),
         optax.adam(actor_lr, eps=1e-5),
+        *time_scale,
     )
     critic_optim = optax.chain(
         optax.clip_by_global_norm(config.system.max_grad_norm),
         optax.adam(critic_lr, eps=1e-5),
+        *time_scale,
     )
 
     # Initialise observation

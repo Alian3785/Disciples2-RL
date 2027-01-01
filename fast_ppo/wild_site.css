@@ -1,0 +1,23 @@
+#board .camp{--w:clamp(12px,2.9cqw,26px);font-size:clamp(9px,1.65cqw,15px)}
+#board .camp.skipped,#board .camp.cleared{--w:clamp(8px,1.95cqw,18px)}
+#board .camp.large{--w:clamp(19px,4.4cqw,38px)}
+#board .camp.nearby{z-index:2}
+#board .site{width:3.35cqw}
+#board .site.chest{width:2.22cqw}
+#board .site.origin,#board .site.empire{width:5.7cqw}
+#board .town{width:3.65cqw}
+#board #duke{width:clamp(22px,5.5cqw,48px)}
+#board .camp[hidden]{display:none}
+#series{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#series button{padding:10px;border-radius:8px}
+#series [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+#event h2{overflow-wrap:anywhere}
+#event p{overflow-wrap:anywhere}
+.subchoice,.siegeTitle{margin-top:24px}
+#breakdown .goldlink{white-space:nowrap}
+#breakdown .scroll{max-width:100%;margin-top:16px}
+#breakdown td:nth-child(3){white-space:normal;min-width:210px}
+#breakdown .squad-link{padding-left:0}
+#breakdown td:nth-child(2) svg{width:15px;height:15px}
+#bossJump .por{display:inline-block}
+@media(max-width:365px){#bossJump .por{display:none}}

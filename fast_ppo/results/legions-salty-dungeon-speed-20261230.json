@@ -1,0 +1,279 @@
+{
+  "setup": {
+    "map_name": "Соляная темница",
+    "faction": "legions",
+    "hero": "duke",
+    "lord": "warrior",
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "seed": 202612430,
+    "initialization": "fresh",
+    "duration": 600,
+    "initial_sha256": "309c6feeb50141a62d8a98906b7d93a321e694c76a7c453d636ca29fc5467ec4",
+    "days": 300,
+    "limit": 5000,
+    "schedule": "linear decay during the first 90% of the budget",
+    "epochs": 3,
+    "threads": 32,
+    "holdout_seed": 3854002675,
+    "unchanged": "Same initial weights, map rules, reward, action counting, control protocol and holdout. The before/optimized pair has identical PPO settings. Learning rate and entropy follow wall time.",
+    "timing": "PPO includes updates. Wall includes regular checks and saves. Final evaluation and setup are separate. The 120 s windows group complete PPO blocks by end time.",
+    "batch_note": "Default batch 1536 for before and optimized. Separate throughput experiment using --batch 4608. This changes PPO update frequency.",
+    "initial_policy": "uniform_legal",
+    "warm_build": true,
+    "duration_unit": "seconds",
+    "default_batch": 1536,
+    "caveat": "One training run per configuration. Win rates describe the final policies for this seed. In both optimized runs, greedy episode 0 repeatedly targets a field battle after running out of reachable field armies.",
+    "map_id": "the_salty_dungeon",
+    "evaluation_episodes_per_mode": 8192,
+    "holdout_episodes_per_mode": 65536,
+    "evaluation_chunk": 2048,
+    "update_chunk": 16
+  },
+  "extra_table_bytes": 30452036,
+  "before": {
+    "signature": "c727556252d3ecac6fc45e7af55e6197e87414410c4811035eaae0ab86a54cce",
+    "weights_sha256": "27d03e0063851710d20c7aaabcde820b5d095619c7de52f51c6daa1b63383b4a",
+    "updates": 2160,
+    "training_episodes": 3317760,
+    "training_wins": 586460,
+    "training_decisions": 4073619552,
+    "map_decisions": 3052023350,
+    "battle_decisions": 1021596202,
+    "mean_decisions_per_episode": 1227.82,
+    "preparation_s": 4.091,
+    "ppo_s": 530.956,
+    "wall_s": 603.35,
+    "with_final_evaluation_s": 617.929,
+    "ppo_decisions_per_second": 7672233,
+    "wall_decisions_per_second": 6751667,
+    "including_preparation_and_final_eval_per_second": 6549017,
+    "ppo_decisions_per_second_by_120s_window": [
+      7485155,
+      7237607,
+      7733422,
+      7962856,
+      7949305
+    ],
+    "intermediate_evaluations": 44,
+    "sampled": {
+      "episodes": 65536,
+      "wins": 44095,
+      "win_rate": 0.6728363,
+      "timeout_rate": 0.0458984,
+      "key_rate": 0.8644714,
+      "beat_dragon": 0.7900696,
+      "days_to_win": 244.7107835
+    },
+    "greedy": {
+      "episodes": 65536,
+      "wins": 55128,
+      "win_rate": 0.8411865,
+      "timeout_rate": 0.0007324,
+      "key_rate": 0.9218292,
+      "beat_dragon": 0.8898926,
+      "days_to_win": 194.607459
+    }
+  },
+  "optimized": {
+    "signature": "051d16fa5a4c05c7707bea3d6fe1836b343ca00d5fec48650193a1ba46b8aec6",
+    "weights_sha256": "ee7486fc7f97e7502de810d50d8730b5658b30355b33910242f49deed5ff73ce",
+    "updates": 3808,
+    "training_episodes": 5849088,
+    "training_wins": 982252,
+    "training_decisions": 7169214094,
+    "map_decisions": 5105855469,
+    "battle_decisions": 2063358625,
+    "mean_decisions_per_episode": 1225.7,
+    "preparation_s": 7.394,
+    "ppo_s": 536.635,
+    "wall_s": 600.626,
+    "with_final_evaluation_s": 610.665,
+    "ppo_decisions_per_second": 13359565,
+    "wall_decisions_per_second": 11936246,
+    "including_preparation_and_final_eval_per_second": 11599567,
+    "ppo_decisions_per_second_by_120s_window": [
+      15529589,
+      12257261,
+      13101994,
+      13507811,
+      12362120
+    ],
+    "intermediate_evaluations": 48,
+    "sampled": {
+      "episodes": 65536,
+      "wins": 53488,
+      "win_rate": 0.8161621,
+      "timeout_rate": 0.0585022,
+      "key_rate": 0.9432831,
+      "beat_dragon": 0.8961639,
+      "days_to_win": 250.1119316
+    },
+    "greedy": {
+      "episodes": 65536,
+      "wins": 0,
+      "win_rate": 0.0,
+      "timeout_rate": 0.9009399,
+      "key_rate": 0.972702,
+      "beat_dragon": 0.9371796,
+      "days_to_win": 0.0
+    },
+    "example_greedy_episode_0": {
+      "key_day": 56,
+      "won": false,
+      "stationary_final_nights": 128,
+      "last_cell": [
+        40,
+        26
+      ]
+    },
+    "preparation_note": "Timed before CPU batching of direction table construction. Identical route table verified on 30,052,288 entries."
+  },
+  "speedup": {
+    "ppo_decisions_per_second": 1.7413,
+    "wall_decisions_per_second": 1.7679,
+    "training_decisions": 1.7599,
+    "updates": 1.763
+  },
+  "optimized_large_batch": {
+    "batch": 4608,
+    "signature": "051d16fa5a4c05c7707bea3d6fe1836b343ca00d5fec48650193a1ba46b8aec6",
+    "weights_sha256": "deca7764af905a8c54bef6ab24c29fdfe0465197cd04b27783cfe75516746ee1",
+    "updates": 1920,
+    "training_episodes": 8847360,
+    "training_wins": 1725930,
+    "training_decisions": 10630630132,
+    "map_decisions": 7491678103,
+    "battle_decisions": 3138952029,
+    "mean_decisions_per_episode": 1201.56,
+    "preparation_s": 4.448,
+    "ppo_s": 546.587,
+    "wall_s": 601.339,
+    "with_final_evaluation_s": 610.352,
+    "ppo_decisions_per_second": 19449113,
+    "wall_decisions_per_second": 17678265,
+    "including_preparation_and_final_eval_per_second": 17291185,
+    "ppo_decisions_per_second_by_120s_window": [
+      19404954,
+      18742434,
+      20090331,
+      18959197,
+      19975725
+    ],
+    "intermediate_evaluations": 44,
+    "sampled": {
+      "episodes": 65536,
+      "wins": 55119,
+      "win_rate": 0.8410492,
+      "timeout_rate": 0.0437775,
+      "key_rate": 0.9512787,
+      "beat_dragon": 0.9087524,
+      "days_to_win": 248.4679874
+    },
+    "greedy": {
+      "episodes": 65536,
+      "wins": 0,
+      "win_rate": 0.0,
+      "timeout_rate": 0.9213409,
+      "key_rate": 0.9706421,
+      "beat_dragon": 0.9320526,
+      "days_to_win": 0.0
+    },
+    "example_greedy_episode_0": {
+      "key_day": 56,
+      "won": false,
+      "stationary_final_nights": 120,
+      "last_cell": [
+        25,
+        24
+      ]
+    }
+  },
+  "large_batch_vs_optimized": {
+    "ppo_decisions_per_second": 1.4558,
+    "wall_decisions_per_second": 1.4811,
+    "training_decisions": 1.4828,
+    "updates": 0.5042
+  },
+  "equivalence": {
+    "fixed_inputs": [
+      {
+        "policy": "mature",
+        "mode": "sampled",
+        "episodes": 8192,
+        "decisions": 12600943,
+        "wins": 6988
+      },
+      {
+        "policy": "mature",
+        "mode": "greedy",
+        "episodes": 8192,
+        "decisions": 12747170,
+        "wins": 0
+      },
+      {
+        "policy": "uniform",
+        "mode": "sampled",
+        "episodes": 8192,
+        "decisions": 612466,
+        "wins": 0
+      },
+      {
+        "policy": "uniform",
+        "mode": "greedy",
+        "episodes": 8192,
+        "decisions": 15030878,
+        "wins": 0
+      }
+    ],
+    "totals_per_case": 810,
+    "aggregates_identical": true,
+    "mature_policy_sha256": "0682b232146b5c284149acefbab514e4c8e2ac9c9cb62e0f8612b1c02dda4643",
+    "traces_identical": {
+      "policy": "mature",
+      "indices_per_mode": [
+        32,
+        63
+      ],
+      "episodes": 64,
+      "events": 352669,
+      "actions": 99540,
+      "compared": [
+        "event log",
+        "decisions",
+        "action probabilities",
+        "episode counters"
+      ]
+    },
+    "navigation": "All walkable origins and targets, entrances, zones and nearest stationary armies (four occupancy densities).",
+    "cuda_scenario_checks": 49,
+    "lanes": 32,
+    "final_policy_recorded_episodes_per_optimized_run": 64,
+    "fixed_input_episodes": 32768,
+    "fixed_input_decisions": 40991457,
+    "route_pairs_checked": 17671360
+  },
+  "frozen_rollout": {
+    "description": "Repeated CUDA rollout with GAE and trajectory writes. Same mature policy, seed, episode IDs and counters for all variants. No optimization steps.",
+    "timing": "Median of five GPU-synchronized runs after one warm-up per configuration.",
+    "episodes": 9216,
+    "seed": 3854002675,
+    "before": {
+      "batch": 1536,
+      "median_s": 1.653947,
+      "decisions_per_second": 8579078
+    },
+    "optimized": {
+      "batch": 1536,
+      "median_s": 0.981175,
+      "decisions_per_second": 14461578
+    },
+    "optimized_large_batch": {
+      "batch": 4608,
+      "median_s": 0.64169,
+      "decisions_per_second": 22112469
+    },
+    "decisions": 14189339,
+    "wins": 7884,
+    "identical_totals": 810
+  }
+}

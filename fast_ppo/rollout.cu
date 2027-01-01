@@ -2,7 +2,12 @@ EXPORT void sample(const Dist *dist,const int *greedy,u64 *out,u32 start,u32 see
     int id=blockDim.x*blockIdx.x+threadIdx.x;
     Random r(id+start,seed);
     Agent agent{dist,greedy,evaluation,nullptr,0};
+#ifdef LEGIONS_SAGA
+    Episode ep;
+    sg_play<false>(ep,agent,r);
+#else
     Episode ep=play<false>(agent,r);
+#endif
     collect(out,ep);
 }
 
@@ -19,13 +24,33 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
     int id=blockDim.x*blockIdx.x+threadIdx.x;
     Random r(id+start,seed);
     constexpr int stride=32;
+#ifdef JOINT_POLICY
+    int extra=
 #ifdef WORLD_MAGIC
-    u32 *row=path+(id/stride)*stride*(2*TRAJECTORY)+id%stride;
+        TRAJECTORY;
+#else
+        min(TRAJECTORY,SKILL_LAST-1);
+#endif
+#ifdef SAGA_GROWTH
+    extra+=TRAJECTORY;
+#endif // SAGA_GROWTH
+    u32 *row=path+(id/stride)*stride*(TRAJECTORY+extra)+id%stride;
 #else
     u32 *row=path+(id/stride)*stride*(TRAJECTORY)+id%stride;
 #endif
     Agent agent{dist,nullptr,0,row,stride};
+#ifdef LEGIONS_SAGA
+    // Keep a single copy of the large multi-party world per lane.
+    Episode ep;
+#ifdef SAGA_GROWTH
+    ep.duke_rewards=row+2*TRAJECTORY*stride;
+    ep.reward_stride=stride;
+#endif // SAGA_GROWTH
+    sg_play<true>(ep,agent,r);
+    if(ep.clear && start+id<sg_first_success) atomicMin(&sg_first_success,start+id);
+#else
     Episode ep=play<true>(agent,r);
+#endif
     float vnext=0,adv=0,squares=0;
 #ifdef ASSAULT_VIEW
     float campaign_return=0,short_gae=0;
@@ -34,14 +59,70 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
     float discounted=0,gae=0;
 #endif // DEPTH_VIEW
     u32 tok=agent.last;
+#ifdef SAGA_GROWTH
+    u32 paid_growth=0;
+#endif // SAGA_GROWTH
     for (int j=agent.size-1;j>=0;--j) {
 #ifdef DENSE_RECORDS
         int idx=tok&((1u<<REWARD_SHIFT)-1),s=unsigned(idx)/9,a=idx-9*s;
+#ifdef LEGIONS_SAGA
+        if(unsigned(idx)>=STATES*9 || !(legal[s]&bit(a))) {
+            ++ep.m[M_illegal];
+            break;
+        }
+#endif
 #else
         int s=tok&STATE_MASK,a=(tok>>STATE_BITS)&15;
         int idx=s*9+a;
 #endif
         float reward=float(int(tok)>>REWARD_SHIFT)*(1.f/256.f);
+#ifdef WILD_MOUNTAINS
+        #pragma unroll
+        for(int i=0;i<5;i++) if(j+1==ep.growth_step[i]) reward+=9.f+7.f*i;
+#ifdef WILD_DEFENSE
+        // A long route may cross several thresholds in a single decision.
+        // Pay on that decision, outside the compact signed immediate reward.
+        #pragma unroll
+        for(int i=0;i<WILD_MARKS;i++) if(j+1==ep.approach_step[i]) reward+=float(wild_bonus[i]);
+#endif // WILD_DEFENSE
+        if(j+1==ep.first_city_step) reward+=16.f;
+        if(j+1==ep.shorn_step) reward+=120.f;
+        if(j+1==ep.allemon_step) reward+=65.f;
+        if(j+1==ep.gumtik_step) reward+=65.f;
+        if(j+1==agent.size) reward+=500.f*ep.clear-14.f*ep.lost-4.f*(!ep.clear && !ep.lost);
+#else
+#ifdef LEGIONS_SAGA
+        // Quest rewards are tied to the exact decision that passed each
+        // milestone. A lost auxiliary group carries no terminal penalty.
+#ifdef TOWN_FOCUS
+#ifdef TOWN_FINISH
+        for(int i=0;i<20;i++) if(j+1==ep.achieved[i]) reward+=float(ep.bonus[i]);
+#else // TOWN_FINISH
+        for(int i=0;i<15;i++) if(j+1==ep.achieved[i]) reward+=float(ep.bonus[i]);
+#endif // TOWN_FINISH
+#else // TOWN_FOCUS
+#ifdef SIMPLER_CAPITAL
+        for(int i=0;i<Episode::capital_marks;i++) if(j+1==ep.achieved[i]) reward+=float(ep.bonus[i]);
+#else // SIMPLER_CAPITAL
+        for(int i=0;i<6;i++) if(j+1==ep.achieved[i]) reward+=float(ep.bonus[i]);
+#endif // SIMPLER_CAPITAL
+#endif // TOWN_FOCUS
+#ifdef SAGA_GROWTH
+        u32 growth=ep.duke_rewards[j*stride];
+        paid_growth+=growth;
+        reward+=ep.duke_reward(growth,j+1==agent.size);
+#endif // SAGA_GROWTH
+        if(j+1==agent.size)
+            reward+=550.f*ep.clear-18.f*ep.lost-8.f*(!ep.clear && !ep.lost);
+#elif defined(BROKEN_SEAL)
+        if(j+1==ep.contact_step) reward+=8.f;
+        if(j+1==agent.size) reward+=340.f*ep.clear-12.f*ep.lost-8.f*(!ep.clear && !ep.lost)
+                                  +24.f*ep.gymner_damage/ep.gymner_hp;
+#elif defined(SALTY_DUNGEON)
+        if(j+1==ep.key_step) reward+=SALT_KEY_REWARD;
+        if(j+1==ep.dragon_step) reward+=SALT_DRAGON_REWARD;
+        if(j+1==agent.size) reward+=SALT_WIN_REWARD*ep.clear-8.f*ep.lost;
+#else
 #ifdef QUEST_VIEW
         // Once per episode. Keep these large outcome rewards outside
         // the compact signed twelve-bit immediate reward field.
@@ -194,6 +275,8 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
 #endif // STRATEGY_VIEW
         }
 #endif // QUEST_VIEW
+#endif
+#endif
 #ifdef SCALE_REWARDS
         // Keep the critic in a small range without changing the relative
         // value of a kill, a purchase or the final outcome.
@@ -232,11 +315,34 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
         vnext=v;
         squares+=adv*adv;
         Batch *b=stats+idx;
-#ifdef WORLD_MAGIC
-        if(s>=CAST_ROOT) {
+#ifdef WILD_ROUTES
+        if(nav_state(s)) {
+#ifdef LEGIONS_SAGA
+            unsigned slot=row[(TRAJECTORY+j)*stride];
+            if(slot>=unsigned(gridDim.x*blockDim.x*TRAJECTORY) || nav_samples[slot].index!=idx) {
+                ++ep.m[M_illegal];
+                continue;
+            }
+#else
+            unsigned slot=row[(TRAJECTORY+ --agent.factors)*stride];
+#endif
+            nav_samples[slot].advantage=adv;
+            atomicAdd(&b->negative,adv);
+        } else
+#endif // WILD_ROUTES
+#ifdef JOINT_POLICY
+        if(s>=JOINT_ROOT) {
             // Count the conditional distribution only when it was used.
             // negative holds the *unclipped* GAE sum for the root critic.
+#ifdef LEGIONS_SAGA
+            int leaf=a?int(row[(TRAJECTORY+j)*stride]):-1;
+            if(a && (leaf<JOINT_ROOT*9 || leaf>=STATES*9 || !(legal[leaf/9]&bit(leaf%9)))) {
+                ++ep.m[M_illegal];
+                continue;
+            }
+#else
             int leaf=a?int(row[(TRAJECTORY+ --agent.factors)*stride]):-1;
+#endif
             if(leaf>=0) atomicAdd(&stats[leaf].count,1u);
             unsigned cursor=atomicAdd(&moments->joints,1u);
             joint_data(moments)[cursor]={idx,leaf,adv};
@@ -246,6 +352,10 @@ EXPORT void roll(const Dist *dist,const float *values,u32 *path,Batch *stats,Mom
         atomicAdd(adv>0.f ? &b->positive : &b->negative,adv);
         atomicAdd(&b->count,1u);
     }
+#ifdef SAGA_GROWTH
+    if(paid_growth!=ep.m[M_duke_xp_gained]+ep.duke_unit()*(SG_LEVEL_PAY*ep.m[M_duke_level_gains]+SG_RANK_PAY*ep.m[M_duke_leadership_gains]))
+        ++ep.m[M_illegal];
+#endif // SAGA_GROWTH
     unsigned steps=agent.size;
     #pragma unroll
     for(int d=16;d;d>>=1) steps+=__shfl_down_sync(0xffffffffu,steps,d);

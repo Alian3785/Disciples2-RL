@@ -1,0 +1,618 @@
+{
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "planters": "none",
+  "runs_20270101": [
+    {
+      "map": "default",
+      "title": "Simpler Times / города",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 5903263393,
+      "episodes": 4816896,
+      "wins": 3443521,
+      "steps_per_second": 4903734.92,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 57283
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "holdout_seed": 3919902487,
+      "first_training_win": {
+        "update": 32,
+        "elapsed": 3.3157492999998794,
+        "steps": 13566687,
+        "wins": 28,
+        "episodes": 32768
+      },
+      "arena_signature": "cdbb0dbfc684cec753cfb3556d71b03a6f321b52b2921ec2ba8463db8d0d5929"
+    },
+    {
+      "map": "default-blue-dragon",
+      "title": "Simpler Times / Синий дракон",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 5259933834,
+      "episodes": 3670016,
+      "wins": 1515805,
+      "steps_per_second": 4370255.43,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 47741
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "holdout_seed": 3919902487,
+      "first_training_win": {
+        "update": 32,
+        "elapsed": 4.537980699999025,
+        "steps": 15411500,
+        "wins": 32,
+        "episodes": 32768
+      },
+      "arena_signature": "8ae4570803c306ca57d0294d1638069713df9673eef94c101928872356c82dfa",
+      "full_heal_at_dawn": true
+    },
+    {
+      "map": "default-capital",
+      "title": "Simpler Times / Мизраэль",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 4370230167,
+      "episodes": 2228224,
+      "wins": 0,
+      "steps_per_second": 3617270.45,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "holdout_seed": 3919902487,
+      "first_training_win": null,
+      "arena_signature": "64342fb0e6200c5fa03f3970345a141738b2452a003a5772af91c3155cad4fad",
+      "full_heal_at_dawn": false
+    },
+    {
+      "map": "default-capital",
+      "title": "Simpler Times / Мизраэль, 33 победы",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 4356694670,
+      "episodes": 2555904,
+      "wins": 0,
+      "steps_per_second": 3624495.74,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "holdout_seed": 3919902487,
+      "first_training_win": null,
+      "arena_signature": "33be1cb954ae7e58be7a2c273866420c6d0f846ec6301be9a6295854b751b18c",
+      "personal_wins": 33,
+      "full_heal_at_dawn": false
+    },
+    {
+      "map": "the_charmed_child",
+      "title": "Проклятое дитя",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 4118256600,
+      "episodes": 1900544,
+      "wins": 0,
+      "steps_per_second": 3396340,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "arena_signature": "90101711d93461f9a97e7b569928cd26dc774e40b5d4940597e76e2be88692f6",
+      "held_one": 2,
+      "held_two": 0,
+      "guard_victories": 21.097506
+    },
+    {
+      "map": "trade_train",
+      "title": "Trade Train",
+      "engine": "CUDA March",
+      "seed": 42,
+      "seconds_budget": 1200,
+      "steps": 14572982152,
+      "episodes": 5472256,
+      "wins": 0,
+      "steps_per_second": 12136363.0,
+      "sampled": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "greedy": {
+        "episodes": 65536,
+        "wins": 0
+      },
+      "arena_signature": "455c1e61a22556e5f12c3a8fd2f0567de356cc4ecd595c4fcdae245e34b01e33",
+      "holdout_seed": 3919902487
+    },
+    {
+      "map": "the_broken_seal",
+      "title": "Разбитая печать",
+      "engine": "JAX",
+      "seed": 42,
+      "seconds_budget": 1200.0,
+      "steps": 36000000,
+      "episodes": 44288,
+      "wins": 20633,
+      "steps_per_second": 29992.88,
+      "opponent_ai": false,
+      "episode_step_limit": 3000,
+      "reward_profile": "python_reference",
+      "first_win": {
+        "after_s": 125.65983764300017,
+        "by_s": 126.46137234600019,
+        "after_steps": 3875000,
+        "by_steps": 3900000,
+        "wins_in_update": 1
+      },
+      "final_million": {
+        "from_s": 1166.420660806002,
+        "to_s": 1200.2850414100021,
+        "from_steps": 35000000,
+        "to_steps": 36000000,
+        "episodes": 1497,
+        "wins": 1152,
+        "win_rate": 0.7695390781563126,
+        "mean_length": 659.4515714371452
+      },
+      "final_100": {
+        "episode_return_mean": 304.49002517700194,
+        "episode_length_mean": 694.26,
+        "enemy_squads_defeated_mean": 34.38,
+        "unit_upgrades_mean": 6.04,
+        "days_survived_mean": 44.65,
+        "experience_gained_mean": 2771.74,
+        "cities_captured_mean": 1.89,
+        "chests_collected_mean": 4.92,
+        "ruins_cleared_mean": 1.93,
+        "potions_used_mean": 6.64,
+        "hired_units_mean": 3.0,
+        "buildings_built_mean": 4.2,
+        "spell_casts_mean": 6.21,
+        "tracked_enemy_reached_episodes_rate": 0.84,
+        "tracked_enemy_episodes_rate": 0.77
+      },
+      "training_seconds": 1200.2850414100021,
+      "ppo_compile_seconds": 89.50392647800004,
+      "evaluation_status": "not_requested",
+      "wandb": "https://wandb.ai/sergey3784/numbergrid/runs/dwlnfpnp"
+    }
+  ],
+  "cuda_saga_20261231": {
+    "legions-cuda-20261231": [
+      {
+        "mission": 1,
+        "map": "the_broken_seal",
+        "source": "previous",
+        "duke_from": null,
+        "train_seconds": 900,
+        "training_steps": 4239332959,
+        "episodes": 6193152,
+        "training_wins": null,
+        "advanced": true,
+        "sampled": {
+          "episodes": 65536,
+          "wins": 56903
+        },
+        "greedy": {
+          "episodes": 65536,
+          "wins": 30637
+        }
+      },
+      {
+        "mission": 2,
+        "map": "bethrezens_retreat",
+        "source": "fresh",
+        "seed": 202612433,
+        "duke_from": 1,
+        "days": 125,
+        "decision_limit": 4608,
+        "train_seconds": 900.0,
+        "training_steps": 2210086745,
+        "episodes": 3517440,
+        "training_wins": 722481,
+        "advanced": true,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 3875
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 3,
+        "map": "the_dark_alliance",
+        "source": "fresh",
+        "seed": 202612434,
+        "duke_from": 2,
+        "days": 150,
+        "decision_limit": 5888,
+        "train_seconds": 900.0,
+        "training_steps": 1442715590,
+        "episodes": 768000,
+        "training_wins": 8817,
+        "advanced": true,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 596
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 4,
+        "map": "the_salty_dungeon",
+        "source": "fresh",
+        "seed": 202612435,
+        "duke_from": 3,
+        "days": 200,
+        "decision_limit": 5504,
+        "train_seconds": 900.0,
+        "training_steps": 3230500669,
+        "episodes": 2777088,
+        "training_wins": 0,
+        "advanced": false,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 5,
+        "map": "darkness_and_light",
+        "source": "fresh",
+        "seed": 202612436,
+        "duke_from": 3,
+        "days": 220,
+        "decision_limit": 7500,
+        "train_seconds": 900.0,
+        "training_steps": 1516955687,
+        "episodes": 3044352,
+        "training_wins": 0,
+        "advanced": false,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 6,
+        "map": "the_ambush",
+        "source": "fresh",
+        "seed": 202612437,
+        "duke_from": 3,
+        "days": 160,
+        "decision_limit": 8192,
+        "train_seconds": 900.0,
+        "training_steps": 900442657,
+        "episodes": 3122688,
+        "training_wins": 2688956,
+        "advanced": true,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 7328
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 7296
+        }
+      },
+      {
+        "mission": 7,
+        "map": "the_prince_of_hell",
+        "source": "fresh",
+        "seed": 202612438,
+        "duke_from": 6,
+        "days": 190,
+        "decision_limit": 8192,
+        "train_seconds": 900.0,
+        "training_steps": 907272001,
+        "episodes": 1408512,
+        "training_wins": 0,
+        "advanced": false,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      }
+    ],
+    "legions-cuda-top5-20m-20261231": [
+      {
+        "mission": 1,
+        "map": "the_broken_seal",
+        "source": "fresh",
+        "seed": 202612432,
+        "duke_from": null,
+        "days": 100,
+        "decision_limit": 3000,
+        "train_seconds": 1200,
+        "training_steps": 5369735087,
+        "episodes": 7667712,
+        "training_wins": 4266599,
+        "advanced": true,
+        "sampled": {
+          "episodes": 65536,
+          "wins": 56561
+        },
+        "greedy": {
+          "episodes": 65536,
+          "wins": 59661
+        }
+      },
+      {
+        "mission": 2,
+        "map": "bethrezens_retreat",
+        "source": "fresh",
+        "seed": 202612433,
+        "duke_from": 1,
+        "days": 125,
+        "decision_limit": 4608,
+        "train_seconds": 1200.0,
+        "training_steps": 3363354613,
+        "episodes": 2703360,
+        "training_wins": 319368,
+        "advanced": true,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 3603
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 3,
+        "map": "the_dark_alliance",
+        "source": "fresh",
+        "seed": 202612434,
+        "duke_from": 2,
+        "days": 150,
+        "decision_limit": 5888,
+        "train_seconds": 1200.0,
+        "training_steps": 3725917313,
+        "episodes": 2084864,
+        "training_wins": 104,
+        "advanced": true,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 4,
+        "map": "the_salty_dungeon",
+        "source": "fresh",
+        "seed": 202812435,
+        "duke_from": 3,
+        "days": 200,
+        "decision_limit": 5504,
+        "train_seconds": 1200.0,
+        "training_steps": 4081317859,
+        "episodes": 3018752,
+        "training_wins": 0,
+        "advanced": false,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      },
+      {
+        "mission": 5,
+        "map": "darkness_and_light",
+        "source": "fresh",
+        "seed": 202612436,
+        "duke_from": 3,
+        "days": 220,
+        "decision_limit": 7500,
+        "train_seconds": 1200.0,
+        "training_steps": 1502042875,
+        "episodes": 1692672,
+        "training_wins": 0,
+        "advanced": false,
+        "sampled": {
+          "episodes": 8192,
+          "wins": 0
+        },
+        "greedy": {
+          "episodes": 8192,
+          "wins": 0
+        }
+      }
+    ]
+  },
+  "s100_comparison": {
+    "seed": {
+      "jax": 42,
+      "cuda": 202612432
+    },
+    "training_step_rate": {
+      "jax": 29992.875657027253,
+      "cuda": 5236750.420589264
+    },
+    "first_win": {
+      "jax": {
+        "after_s": 125.65983764300017,
+        "by_s": 126.46137234600019,
+        "after_steps": 3875000,
+        "by_steps": 3900000,
+        "wins_in_update": 1
+      },
+      "cuda": {
+        "after_steps": 20611201,
+        "by_steps": 47132729,
+        "after_s": 5.6851203000042005,
+        "by_s": 11.332801600001403,
+        "wins_in_interval": 5
+      }
+    },
+    "near_20m_steps": {
+      "jax": [
+        20600000,
+        4179,
+        21544
+      ],
+      "cuda": [
+        20611201,
+        0,
+        49152
+      ],
+      "columns": [
+        "steps",
+        "wins",
+        "episodes"
+      ]
+    },
+    "cuda_holdout": {
+      "sampled": {
+        "wins": 56561,
+        "episodes": 65536
+      },
+      "greedy": {
+        "wins": 59661,
+        "episodes": 65536
+      }
+    }
+  },
+  "planter_benchmarks_20270101": [
+    {
+      "mission": 2,
+      "name": "bethrezens_retreat",
+      "pairs": 10,
+      "episodes_per_version": 30720,
+      "speed_change_pct": 15.258491309466082,
+      "paired_median_pct": 15.491825229506562,
+      "both": {
+        "steps": 32283257,
+        "seconds": 13.118661900000006,
+        "speed": 2460865.082588948,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 204270,
+        "removed_rods": 166020,
+        "ai_rods": 280965,
+        "ai_removed_rods": 155845
+      },
+      "none": {
+        "steps": 31354912,
+        "seconds": 11.054646300004606,
+        "speed": 2836355.967353468,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 0,
+        "removed_rods": 0,
+        "ai_rods": 0,
+        "ai_removed_rods": 0
+      }
+    },
+    {
+      "mission": 3,
+      "name": "the_dark_alliance",
+      "pairs": 10,
+      "episodes_per_version": 20480,
+      "speed_change_pct": 40.5424935367203,
+      "paired_median_pct": 40.53780348819123,
+      "both": {
+        "steps": 32036057,
+        "seconds": 12.018393399997876,
+        "speed": 2665585.651407089,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 418142,
+        "removed_rods": 323627,
+        "ai_rods": 1902371,
+        "ai_removed_rods": 1822831
+      },
+      "none": {
+        "steps": 30111717,
+        "seconds": 8.037763500000437,
+        "speed": 3746280.541844552,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 0,
+        "removed_rods": 0,
+        "ai_rods": 0,
+        "ai_removed_rods": 0
+      }
+    },
+    {
+      "mission": 5,
+      "name": "darkness_and_light",
+      "pairs": 10,
+      "episodes_per_version": 15360,
+      "speed_change_pct": 38.42094661026083,
+      "paired_median_pct": 39.289197561263876,
+      "both": {
+        "steps": 12712726,
+        "seconds": 12.50705509999898,
+        "speed": 1016444.3906544425,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 293436,
+        "removed_rods": 252285,
+        "ai_rods": 674671,
+        "ai_removed_rods": 532267
+      },
+      "none": {
+        "steps": 12315953,
+        "seconds": 8.753517099996316,
+        "speed": 1406971.947310777,
+        "illegal": 0,
+        "territory_errors": 0,
+        "rods": 0,
+        "removed_rods": 0,
+        "ai_rods": 0,
+        "ai_removed_rods": 0
+      }
+    }
+  ]
+}

@@ -7,6 +7,18 @@ struct Territory {
     u32 covered[3]={land_daily[2],land_daily[3],land_daily[4]};
     int head[4]={}, stamp[4]={}, previous_levels=-1;
     bool fixed=false;
+#ifdef EVENT_TERRAIN
+    int stage=0;
+#else
+    static constexpr int stage=0;
+#endif
+    D bool materialized() const {
+#if defined(EVENT_TERRAIN) && !defined(EVENT_CALENDAR)
+        if(stage) return true;
+#endif
+        return cities!=0;
+    }
+    D int tile(int pos) const {return stage*NCELLS+pos;}
     // Materialized only at the first city capture. All earlier queries can
     // use the immutable calendar, including healing on the preceding day.
     u32 free_cells[4*LAND_BLOCKS];
@@ -14,12 +26,12 @@ struct Territory {
     D int mines() const {return friendly_mines;}
     D u32 stacks(int w) const {return covered[w];}
     D int owner(int pos) const {
-        int rank=land_home_rank[pos];
+        int rank=land_home_rank[tile(pos)];
         if(rank>=LAND_WIDTH) return land_initial[pos];
-        const u32 *words=cities?free_cells:land_available+calendar*4*LAND_BLOCKS;
+        const u32 *words=materialized()?free_cells:land_available+calendar*4*LAND_BLOCKS;
         if(!(words[rank>>5]&(1u<<(rank&31)))) return 1;
         if(!FOREIGN_GROWTH) return 0;
-        int other=(land_links[2*rank+1]>>11)&2047;
+        int other=(land_links[2*(stage*4*LAND_WIDTH+rank)+1]>>11)&2047;
         return (words[3*LAND_BLOCKS+(other>>5)]&(1u<<(other&31)))?0:2;
     }
     D u64 token() const {
@@ -40,6 +52,7 @@ struct Territory {
         return (free_cells[src*LAND_BLOCKS+(rank>>5)]>>(rank&31))&1;
     }
     D int paint(int link,bool foe) {
+        link+=stage*4*LAND_WIDTH;
         u32 lo=land_links[2*link], hi=land_links[2*link+1];
         int a=lo&2047,b=(lo>>11)&2047,c=hi&2047,d=(hi>>11)&2047;
         // A mine's patch can include the cell just painted or overlap
@@ -68,7 +81,7 @@ struct Territory {
     }
     D int grow(int src,int quota) {
         if(!quota) return 0;
-        int length=land_counts[src], w=head[src], end=length, touched=0;
+        int length=land_counts[4*stage+src], w=head[src], end=length, touched=0;
         bool foe=src==3;
         #pragma unroll 1
         while(32*w<length && quota) {
@@ -90,16 +103,55 @@ struct Territory {
         // touched mine, its neighbours and any chained patches for free.
         if(touched) {
             #pragma unroll 1
-            for(int j=land_offsets[touched];j<land_offsets[touched+1];++j)
+            for(int j=land_offsets[65*stage+touched];j<land_offsets[65*stage+touched+1];++j)
                 paint(land_patch[j],foe);
-            int mines=land_mines[touched];
+            int mines=land_mines[64*stage+touched];
             friendly_mines=foe?(friendly_mines&~mines):(friendly_mines|mines);
             foreign_mines=foe?(foreign_mines|mines):(foreign_mines&~mines);
         }
         return end|(touched<<12);
     }
+#ifdef EVENT_TERRAIN
+    D void change(int next) {
+        if(stage==next) return;
+#ifdef EVENT_CALENDAR
+        // The next daily snapshot already uses the new rank order.
+        if(!cities) {stage=next; return;}
+#endif
+        // Only two of the four orders are needed to identify every owner.
+        u32 owned[2*LAND_BLOCKS];
+        const u32 *words=materialized()?free_cells:land_available+calendar*4*LAND_BLOCKS;
+        #pragma unroll 1
+        for(int w=0;w<LAND_BLOCKS;w++) {
+            owned[w]=~words[w];
+            owned[LAND_BLOCKS+w]=FOREIGN_GROWTH?~words[3*LAND_BLOCKS+w]:0;
+        }
+        int prior=stage;
+        stage=next;
+        area=START_LAND;foreign_area=START_FOREIGN_LAND;
+        fixed=false;previous_levels=-1;
+        for(int i=0;i<4;i++) head[i]=0;
+        for(int i=0;i<3;i++) covered[i]=land_daily[2+i];
+        #pragma unroll 1
+        for(int i=0;i<4*LAND_BLOCKS;i++) free_cells[i]=~0u;
+        #pragma unroll 1
+        for(int w=0;w<LAND_BLOCKS;w++) {
+            #pragma unroll 1
+            for(int j=0;j<32;j++) {
+                int a=32*w+j, pos=land_tiles_by_rank[prior*LAND_WIDTH+a];
+                if(pos>=NCELLS) continue;
+                int b=(land_links[2*(prior*4*LAND_WIDTH+a)+1]>>11)&2047;
+                bool ours=owned[w]&(1u<<j);
+                bool theirs=owned[LAND_BLOCKS+(b>>5)]&(1u<<(b&31));
+                if(!(ours || theirs)) continue;
+                int rank=land_home_rank[tile(pos)];
+                if(rank<LAND_WIDTH) paint(rank,theirs);
+            }
+        }
+    }
+#endif
     D void capture(int src,int level) {
-        if(!cities) {
+        if(!materialized()) {
             #pragma unroll 1
             for(int i=0;i<4*LAND_BLOCKS;++i)
                 free_cells[i]=land_available[calendar*4*LAND_BLOCKS+i];
@@ -110,7 +162,7 @@ struct Territory {
         grow(src,city_quota[level]*CAPTURE_PERCENT/100);
     }
     D void night(int nights,int levels) {
-        if(!cities) {
+        if(!materialized()) {
             calendar=min(nights,LAST_SOLO_DAY);
             const u32 *row=land_daily+5*calendar;
             area=row[0]&4095;

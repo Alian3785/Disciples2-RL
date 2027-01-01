@@ -1,8 +1,20 @@
+#ifndef MARCH_TRACE_LIMIT
+#define MARCH_TRACE_LIMIT 32768
+#endif
 // All six actual slots survive formation changes, including numeric ranks.
 D int bit(int x){return 1<<x;}
 D u64 flag64(int x){return 1ull<<x;}
 D int first(int mask){return __ffs(mask)-1;}
 D int byte(u64 x,int i){return (x>>(i*8))&255;}
+#ifdef LEGIONS_SAGA
+D int lane(u64 x,int i) {
+    return int((x>>(i*10))&1023) | (i==2 ? int(x>>60)<<10 : 0);
+}
+#elif defined(WILD_MOUNTAINS)
+D int lane(u64 x,int i) {
+    return int((x>>(i*10))&1023) | (i==1 ? int(x>>60)<<10 : 0);
+}
+#else
 #ifdef BEAST_MAP
 // Only the first enemy HP lane may exceed 1023. The four extension
 // bits are zero for packed IDs, summons and ordinary enemy squads.
@@ -12,7 +24,21 @@ D int lane(u64 x,int i) {
 #else // BEAST_MAP
 D int lane(u64 x,int i){return (x>>(i*10))&1023;}
 #endif // BEAST_MAP
+#endif
 D u64 put(u64 x,int i,int value,int width) {
+#ifdef LEGIONS_SAGA
+    // Uther is the third packed enemy, behind Tiamat and the Doppelganger.
+    if(width==10 && i==2) {
+        x=(x & ((1ull<<60)-1)) | (u64(value>>10)<<60);
+        value&=1023;
+    }
+#endif
+#ifdef WILD_MOUNTAINS
+    if(width==10 && i==1) {
+        x=(x & ((1ull<<60)-1)) | (u64(value>>10)<<60);
+        value&=1023;
+    }
+#endif
 #ifdef BEAST_MAP
     if(width==10 && i==0) {
         x=(x & ((1ull<<60)-1)) | (u64(value>>10)<<60);
@@ -39,10 +65,14 @@ D Six unpack_six(u64 x) {
 }
 D int byte(Six x,int i){return x.get(i);}
 D Six put(Six x,int i,int value,int){x.set(i,value);return x;}
+#ifdef LEGIONS_SAGA
+D bool leader_unit(int k){return k && sg_commander[k];}
+#else
 D bool leader_unit(int k){return unit_base[k]==army[0];}
+#endif
 D int faction(){return army[5];}
 D int col(int slot){return slot<3?slot:slot-3;}
-D int leader_capacity(int level){return army[3]+int(level>=3)+int(level>=6);}
+
 
 #ifdef BATTLE_TOOLS
 constexpr int HAND_BITS=8;
@@ -66,8 +96,9 @@ struct Doses {
     D bool any() const {return front || back;}
 };
 D int highfather_hp(int h) {return min(9999,__double2int_rn(h*1.15));}
-D int potion_hp(int k,int effects) {
+D int potion_hp(int k,int effects,bool tough=false) {
     int hp=unit_hp[k];
+    if(tough) hp=min(9999,(hp*120+50)/100);
     return (effects&P_HIGHFATHER) && hp?min(9999,max(hp+1,highfather_hp(hp))):hp;
 }
 D int potion_armor(int f) {
@@ -79,6 +110,11 @@ D int potion_ward(int f) {
 }
 
 struct Party {
+#ifdef LEGIONS_SAGA
+    int identity=-1, leadership_base=army[3], base_move=army[2], eyes=5, quest=0;
+    int casting=0, skill_floor=1, initial_skills=0;
+    bool flying=false;
+#endif
 #ifdef HERO_EQUIPMENT
     Kit kit;
 #endif
@@ -89,20 +125,44 @@ struct Party {
     }
     u64 front_xp=0,back_xp=0;
     int leader=army[6], load=0, gold=400, bags=START_BAGS, stock=START_STOCK;
+    // Bits 0..23 are distinct abilities. Extra leadership ranks use 24..26.
+    int skills=SKILL_START;
     int valuables=0; // Sources with unsold, priced valuables only.
-    // Two 48-bit inventories. The active kind mask avoids scanning
-    // all bottles at every field decision.
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+    int sale_payout=0;
+#endif
+    // Two 48-bit inventories. S143 has up to 66 copies of a basic potion.
+    // The unused top 16 bits of inv hold four additional high nibbles.
     u64 inv=START_INVENTORY,more=0;
     int carried=0;
     Doses doses;
     D int count(int j) const {
-        return ((j<12?inv:more)>>(4*(j<12?j:j-12)))&15;
+        int n=((j<12?inv:more)>>(4*(j<12?j:j-12)))&15;
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+        if(j<4) n|=(inv>>(44+4*j))&240;
+#endif
+        return n;
     }
     D void receive(int j) {
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+        if(j<4 && (count(j)&15)==15) {
+            inv+=flag64(48+4*j)-(15ull<<(4*j));
+            return;
+        }
+        if(j>=4 && count(j)==15) return;
+#elif defined(EVENT_POTIONS) || defined(MARCH_CAMPAIGN)
+        if(count(j)==15) return; // A scripted reward can fill a four-bit lane.
+#endif
         if(j<12) inv+=flag64(4*j); else more+=flag64(4*(j-12));
         if(j>=4) carried|=bit(j-4);
     }
     D void consume(int j) {
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+        if(j<4 && !(count(j)&15)) {
+            inv-=flag64(48+4*j)-(15ull<<(4*j));
+            return;
+        }
+#endif
         if(j<12) inv-=flag64(4*j); else more-=flag64(4*(j-12));
         if(j>=4 && !count(j)) carried&=~bit(j-4);
     }
@@ -115,19 +175,52 @@ struct Party {
     D int id(int i) const {return units.get(i);}
     D int life(int i) const {return hp.get(i);}
     D int level() const {return unit_level[id(leader)];}
-    D int capacity() const {return leader_capacity(level());}
+    D bool knows(int skill) const {return skills&skill;}
+    D int leadership() const {return __popc(skills&(SK_LEADERSHIP|(7<<24)));}
+#ifdef LEGIONS_SAGA
+    D int capacity() const {return leadership_base+leadership();}
+    D int skill_level() const {return skill_floor+__popc(skills&~initial_skills);}
+    D int sight() const {return alive()?eyes+3*knows(SK_KEEN_SIGHT):0;}
+    D bool forestwalk() const {return alive() && (flying || knows(SK_FORESTWALK));}
+#else
+    D int capacity() const {return army[3]+leadership();}
+#ifdef MARCH_CAMPAIGN
+    D int skill_level() const {return SALT_START_LEVEL+__popc(skills&~SKILL_START);}
+#else
+    D int skill_level() const {return 1+__popc(skills&~SKILL_START);}
+#endif
+    D int sight() const {return alive()?HERO_SIGHT+3*knows(SK_KEEN_SIGHT):0;}
+    D bool forestwalk() const {return alive() && (HERO_FOREST || knows(SK_FORESTWALK));}
+#endif
+    D int wards(int i) const {
+        if(i!=leader) return 0;
+        return S_WATER*knows(SK_WATER_WARD)|S_FIRE*knows(SK_FIRE_WARD)|
+               S_AIR*knows(SK_AIR_WARD)|S_EARTH*knows(SK_EARTH_WARD);
+    }
     D int vacant() const {return capacity()-load;}
     D bool alive() const {return life(leader)>0;}
     D bool claw() const {
 #ifdef HERO_EQUIPMENT
         return kit.has(GEAR_CLAW) && alive();
 #else
-        return !(bags&4) && alive();
+        return !(bags&4) && knows(SK_ARTIFACT_KNOWLEDGE) && alive();
 #endif
     }
-    D int rank_moves() const {return min(level()-1,9)+army[7]*(level()>=2);}
+    D int move_price_base() const {
+#ifdef LEGIONS_SAGA
+        return base_move;
+#else
+        return army[2];
+#endif
+    }
+    D int rank_moves() const {
+        int growth=min(level()-1,9);
+        if(!alive()) return growth;
+        int bonus=20*knows(SK_PATHFINDING)+25*knows(SK_ADVANCED_PATHFINDING);
+        return growth+((move_price_base()+growth)*bonus+50)/100;
+    }
     D int moves() const {
-        int base=army[2];
+        int base=move_price_base();
         if(!alive()) return 20+rank_moves();
 #ifdef HERO_EQUIPMENT
         base+=kit.increased_move(base);
@@ -140,7 +233,10 @@ struct Party {
         else back_xp=put(back_xp,i-3,amount,16);
     }
     D int buffs(int i) const {return doses.get(i);}
-    D int maximum(int i) const {return potion_hp(id(i),buffs(i));}
+    D int maximum_for(int k,int dose) const {
+        return potion_hp(k,dose,knows(SK_TOUGHNESS) && leader_unit(k));
+    }
+    D int maximum(int i) const {return maximum_for(id(i),buffs(i));}
     D int tonics() const {
         if(!carried) return 0;
         int taken=carried;
@@ -196,7 +292,8 @@ struct Party {
         }
         return severity;
     }
-    D void recover(int settlement_bonus) {
+    D int recover(int settlement_bonus) {
+        int additional=0;
         swaps=used=0;
         equipped_today=0;
         doses.rest();
@@ -207,13 +304,31 @@ struct Party {
         for(int i=0;i<6;i++) {
             int h=life(i), k=id(i), cap=maximum(i);
             int pct=unit_regen[k]+WARRIOR_REGEN+settlement_bonus;
-            if(h) hp=put(hp,i,min(cap,h+cap*pct/100),10);
+            if(!h) continue;
+            int restored=min(cap,h+cap*pct/100);
+            if(i==leader && knows(SK_NATURAL_HEALING))
+                additional=min(cap,h+cap*(pct+15)/100)-restored;
+            hp.set(i,restored+(i==leader?additional:0));
         }
+        return additional;
     }
 };
 
 struct Sites {
     u64 lo=0,mid=0;
+#ifdef WILD_MOUNTAINS
+    u64 hi=0;
+    D u64 word(int i) const {return i==0?lo:i==1?mid:hi;}
+    D bool has(int g) const {
+        return unsigned(g)<CAMPS && (word(g>>6)&flag64(g&63));
+    }
+    D void toggle(int g) {
+        u64 b=flag64(g&63);
+        if(g<64) lo^=b; else if(g<128) mid^=b; else hi^=b;
+    }
+    D int size() const {return __popcll(lo)+__popcll(mid)+__popcll(hi);}
+#else
+    D u64 word(int i) const {return i?mid:lo;}
     D bool has(int g) const {
         return g>=0 && g<CAMPS && ((g<64?lo:mid)&flag64(g&63));
     }
@@ -222,6 +337,7 @@ struct Sites {
         if(g<64) lo^=b; else mid^=b;
     }
     D int size() const {return __popcll(lo)+__popcll(mid);}
+#endif
     D u32 section(int j) const {
         int a=j?region_end[j-1]:0,n=region_end[j]-a, shift=a&63;
         u64 value=(a<64?lo:mid)>>shift;
@@ -229,9 +345,43 @@ struct Sites {
         return u32(value)&(~0u>>(32-n));
     }
 };
+#ifdef LEGIONS_SAGA
+static_assert(CAMPS<=256);
+#elif defined(WILD_MOUNTAINS)
+static_assert(CAMPS<=192 && WILD_FIRST>128 && WILD_FIRST<=CAMPS);
+#elif defined(BROKEN_SEAL)
+static_assert(CAMPS<=64 && SEAL_FIRST<64);
+#else
 static_assert(CAMPS>64 && CAMPS<=128);
+#endif
+
+#ifdef MARCH_EVENTS
+// Private to one rollout lane. Inactive and friendly actors are not enemies,
+// but remain distinct from enemies which the player really defeated.
+struct EventState {
+    u32 enabled=EV_ENABLED, fired=0, hidden=EV_START_HIDDEN;
+#ifdef EVENT_FOG
+    u64 scouted[EV_HEIGHT]={};
+#endif
+    int objective=0, forced=-1, relation[EV_SIDES];
+    u64 slain[2]={};
+    D bool killed(int g) const {return slain[g>>6]&flag64(g&63);}
+#ifdef EVENT_VARIABLES
+    int vars[EV_VARS];
+#endif
+#ifdef EVENT_INVENTORY
+    int items[EV_ITEMS];
+#endif
+#ifdef EVENT_STACKS
+    int pos[EV_STACKS], owner[EV_STACKS], order[EV_STACKS], destination[EV_STACKS];
+#endif
+};
+#endif
 
 struct Episode : BasicCounters {
+#ifdef MARCH_EVENTS
+    EventState story;
+#endif
     int m[COUNTER_N]={};
 #ifdef SUSTAIN_VIEW
     int best_development=0;
@@ -261,12 +411,31 @@ struct Episode : BasicCounters {
 #ifdef SUPPLY_VIEW
     int unused_doses=0;
 #endif // SUPPLY_VIEW
+#ifdef LEGIONS_SAGA
+#include "saga_episode.cuh"
+#else
+#ifdef WILD_MOUNTAINS
+    Sites remaining{~0ull,~0ull,~0ull>>(192-WILD_FIRST)};
+#elif defined(BROKEN_SEAL)
+    Sites remaining{(1ull<<SEAL_FIRST)-1,0};
+#else
     Sites remaining{~0ull,~0ull>>(128-CAMPS)};
+#endif
     u64 ruin_hp0=enemy_health[RUIN_FIRST],ruin_hp1=enemy_health[RUIN_FIRST+1];
     int pos=HOME;
     Territory land;
     int levels=START_LEVELS, town_offers=0, mana[5]={};
     bool temple=false;
+#ifdef MARCH_CAMPAIGN
+#ifdef WILD_MOUNTAINS
+#include "wild_episode.cuh"
+#elif defined(BROKEN_SEAL)
+#include "seal_episode.cuh"
+#else
+#include "salty_episode.cuh"
+#endif
+#include "campaign_episode.cuh"
+#else
 #ifdef WORLD_MAGIC
     bool tower=MAGE;
     int learned=0, once=0, twice=0, enchantments=0, declined=0, vacant_cities=0;
@@ -308,6 +477,12 @@ struct Episode : BasicCounters {
             damaged[g>>6]|=b;
             wounds[g]=h;
             bool own=g<CAMPS && ((land.stacks(g>>5)>>(g&31))&1);
+#ifdef EVENT_STACKS
+            if(g<CAMPS && ev_index[g]>=0) {
+                int at=story.pos[ev_index[g]];
+                own=at>=0 && land.owner(at);
+            }
+#endif
             wound_time[g]=u32(nights)|((own?u32(nights):65535u)<<16);
         }
     }
@@ -331,12 +506,23 @@ struct Episode : BasicCounters {
         m[M_mines_gained]+=__popc(now&~before);
 #ifdef WORLD_MAGIC
         if(damaged[0]|damaged[1]) {
+#ifdef EVENT_STACKS
+            #pragma unroll 1
+            for(int i=0;i<EV_STACKS;i++) {
+                int g=ev_group[i],at=story.pos[i];
+                if(at>=0 && (damaged[g>>6]&flag64(g&63)) && (wound_time[g]>>16)==65535u && land.owner(at))
+                    wound_time[g]=(wound_time[g]&65535u)|(u32(nights)<<16);
+            }
+#endif
             #pragma unroll
             for(int w=0;w<3;w++) {
                 u32 mask=u32(damaged[w>>1]>>(32*(w&1)))&land.stacks(w)&~was[w];
                 #pragma unroll 1
                 while(mask) {
                     int g=32*w+first(mask);
+#ifdef EVENT_STACKS
+                    if(g<CAMPS && ev_index[g]>=0) {mask&=mask-1;continue;}
+#endif
                     wound_time[g]=(wound_time[g]&65535u)|(u32(nights)<<16);
                     mask&=mask-1;
                 }
@@ -355,10 +541,10 @@ struct Episode : BasicCounters {
     }
     D bool settlement() const {return pos==HOME || owned(city());}
     D bool near_empire() const {
-        return danger_at[pos]==MIZRAEL && remaining.has(MIZRAEL);
+        return danger_at[land.tile(pos)]==MIZRAEL && remaining.has(MIZRAEL);
     }
     D bool near_boss() const {
-        int g=danger_at[pos];
+        int g=danger_at[land.tile(pos)];
         return g<CAMPS && remaining.has(g);
     }
     D int rest_bonus(int side) const {
@@ -386,11 +572,16 @@ struct Episode : BasicCounters {
             mana[i]=min(MAX_RESOURCE,mana[i]+gain);
         }
     }
+#endif // MARCH_CAMPAIGN
+#endif
 #ifdef RECORD_MARCH
+#ifdef LEGIONS_SAGA
+#include "saga_trace.cuh"
+#else
     u64 *trace=nullptr;
     int written=0,entry_hurt=0;
     D void record(const Party &p,int event,int a=0,int b=0,u64 foes=0) {
-        if(!trace || written>=32768) return;
+        if(!trace || written>=MARCH_TRACE_LIMIT) return;
         u64 *x=trace+TRACE_WORDS*written++;
         x[0]=event | (u64(nights+1)<<8) | (u64(pos)<<20) | (u64(moves+tactics)<<32);
         x[1]=p.units.lo;
@@ -402,7 +593,13 @@ struct Episode : BasicCounters {
         x[5]=u32(a)|(u64(u32(b))<<32);
         x[6]=foes;
         x[7]=remaining.lo;
-        x[8]=p.inv|(u64(p.gold)<<48);
+#ifdef MARCH_EVENTS
+        if(event==51 || event==52 || event==53) {
+            x[22]=story.hidden|(u64(story.objective)<<32);
+            x[23]=story.fired|(u64(story.enabled)<<32);
+        }
+#endif
+        x[8]=(p.inv&0xffffffffffffull)|(u64(p.gold)<<48);
         x[9]=u64(p.stock)|(u64(p.hands)<<48);
         x[24]=p.more|(u64(p.valuables)<<48);
         x[25]=p.doses.front;
@@ -410,16 +607,55 @@ struct Episode : BasicCounters {
         x[10]=m[M_guard0]|(m[M_guard1]<<1)|(u64(p.bags)<<16)|
               (u64(p.built)<<32)|(u64(p.equipped_today)<<54)|(u64(m[M_hire_5])<<55);
         x[18]=remaining.mid;
-        x[19]=land.token()|(u64(levels)<<42)|(u64(temple)<<48);
+#ifdef MARCH_CAMPAIGN
+        x[0]=event | (u64(nights+1)<<8) | (u64(pos)<<20) | (u64(moves+tactics)<<33);
+#ifdef WILD_MOUNTAINS
+        x[19]=land.mines()|(u64(levels)<<17)|(u64(temple)<<41)|(u64(captured)<<42);
+        x[29]=remaining.hi;
+        x[30]=fired;
+        x[31]=defenders[N_TOWNS].hp.lo;
+        x[32]=defenders[N_TOWNS].hp.hi;
+        x[33]=p.skills|(u64(learned)<<32);
+        for(int i=0;i<SALT_MOVERS;i++) x[34+i/4]=put(x[34+i/4],i%4,mobile[i],16);
+        x[44]=defenders[N_TOWNS].units.lo;
+        x[45]=defenders[N_TOWNS].units.hi;
+        x[46]=opened;
+        x[47]=opened_more|(u64(land.rods)<<8)|(u64(baroness)<<25)|(u64(thief)<<26)|
+              (u64(attempts)<<27)|(u64(defending)<<30)|(u64(fort)<<31)|(u64(defender_armor)<<36)|
+              (p.inv&0xffff000000000000ull);
+        x[48]=orders;
+        x[49]=enabled;
+        x[50]=defenders[SHORNHELM].hp.lo;
+        x[51]=defenders[SHORNHELM].hp.hi;
+        x[52]=defenders[SHORNHELM].units.lo;
+        x[53]=defenders[SHORNHELM].units.hi;
+#elif defined(BROKEN_SEAL)
+        seal_record(x,p,a);
+#else
+        x[19]=land.mines()|(u64(levels)<<16)|(u64(temple)<<40)|(u64(captured)<<41);
+        x[29]=opened;
+        x[30]=fired|(u64(orders)<<8)|(u64(pending)<<20)|(u64(pending_fort)<<32)|
+              (u64(key)<<44)|(u64(defending)<<45)|(u64(defender_armor)<<48);
+        x[31]=reserve.hp.lo;
+        x[32]=reserve.hp.hi;
+        x[33]=p.skills|(u64(learned)<<32);
+        #pragma unroll
+        for(int i=0;i<SALT_MOVERS;i++) x[34+i/4]=put(x[34+i/4],i%4,mobile[i],16);
+        x[37]=reserve.units.lo|(u64(reserve.id(SALT_SLOT))<<48);
+#endif
+#else
+        x[19]=land.token()|(u64(levels)<<42)|(u64(temple)<<48)|(u64(land.stage)<<49);
+#endif
 #ifdef HERO_EQUIPMENT
-        if(event==44 || event==17 || event==0 || event==8) x[20]=p.kit.data;
+        if(event==44 || event==17 || event==0 || event==8 || event==55) x[20]=p.kit.data;
 #endif
         // Night, research and cast snapshots. Combat has a separate layout.
-        if(event==7 || event==37 || event==38) {
+        if(event==7 || event==37 || event==38 || event==51) {
             x[20]=mana[0]|(u64(mana[1])<<16)|(u64(mana[2])<<32)|(u64(mana[3])<<48);
             x[21]=mana[4];
         }
     }
+#endif
 #endif
 };
 #ifdef RECORD_MARCH
@@ -432,8 +668,13 @@ struct Episode : BasicCounters {
 D void receive_items(Party &p,Episode &ep,int source,int &mp) {
     if(gear_offsets[source]==gear_offsets[source+1]) return;
     int before=p.moves();
-    p.kit.acquire(source,ep.m,p.level());
+    p.kit.acquire(source,ep.m,p.skills);
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+    p.valuables+=sale_pieces[source];
+    p.sale_payout+=sale_value[source];
+#else
     p.valuables|=SALE_SOURCES&bit(source);
+#endif
     if(p.alive()) {
         int after=p.moves();
         int updated=min(after,max(0,mp+(after-before)));
@@ -442,7 +683,7 @@ D void receive_items(Party &p,Episode &ep,int source,int &mp) {
     }
 #ifdef BATTLE_TOOLS
     #pragma unroll
-    for(int h=0;h<2;h++) if(p.hand(h)>4 && !p.kit.access(p.hand(h)-5,p.level())) p.unhand(h);
+    for(int h=0;h<2;h++) if(p.hand(h)>4 && !p.kit.access(p.hand(h)-5,p.skills)) p.unhand(h);
 #endif
     EVENT(44,source,mp);
 }
@@ -450,13 +691,30 @@ D void receive_items(Party &p,Episode &ep,int source,int &mp) {
 
 template<bool learn>
 D int choice(Agent &agent,Random &r,Episode &ep,int s,int cost,bool battle=false) {
+#ifdef LEGIONS_SAGA
+    if(unsigned(s)>=STATES || ep.capped()) {
+        ++ep.m[M_illegal];
+        return 0;
+    }
+    if(ep.scripted_combat()) return ep.auto_action(s);
+#endif
     int a=agent.act(s,0,r);
+#ifdef LEGIONS_SAGA
+    if(!(legal[s]&bit(a))) ++ep.m[M_illegal];
+#endif
 #ifdef RECORD_MARCH
-    if(ep.trace && ep.written<32768) {
+#ifdef LEGIONS_SAGA
+    ep.record_choice(s,a);
+#else
+    if(ep.trace && ep.written<MARCH_TRACE_LIMIT) {
         u64 *x=ep.trace+TRACE_WORDS*ep.written++;
         x[0]=24 | (u64(ep.nights+1)<<8) | (u64(ep.pos)<<20) | (u64(ep.moves+ep.tactics+1)<<32);
+#ifdef MARCH_CAMPAIGN
+        x[0]=24 | (u64(ep.nights+1)<<8) | (u64(ep.pos)<<20) | (u64(ep.moves+ep.tactics+1)<<33);
+#endif
         x[5]=s | (u64(a)<<32);
     }
+#endif
 #endif
     if(learn) agent.append(s,a,cost);
     if(battle) ++ep.tactics;
@@ -501,18 +759,32 @@ D bool civic_build(Party &p,Agent &agent,Random &r,Episode &ep) {
 template<bool learn>
 D void improve_towns(Party &p,Agent &agent,Random &r,Episode &ep) {
     #pragma unroll 1
-    for(int i=0;i<2;i++) {
+    for(int i=0;i<N_TOWNS;i++) {
         if((ep.town_offers&bit(i)) || !ep.owned(i) || ep.capped()) continue;
         int level=ep.town_level(i),price=city_cost[level];
+#ifdef BROKEN_SEAL
+        if(level>=SEAL_CITY || p.gold<price) continue;
+#else
         if(level>=5 || p.gold<price) continue;
+#endif
         ep.town_offers|=bit(i);
         int ctx=min(7,p.gold/500)+8*(ep.city()==i)+16*int(ep.land.owner(city_gate[i])==2)+
                 32*int(ep.temple)+64*(ep.victories>=MIZRAEL_MIN_WINS);
-        int action=choice<learn>(agent,r,ep,TOWN_ID+i+2*(level-1)+8*ctx,-1);
+        int action=choice<learn>(agent,r,ep,TOWN_ID+(i&1)+2*(level-1)+8*ctx,-1);
         if(!action) continue;
         p.gold-=price;
         ep.levels+=bit(3*i);
+#ifdef LEGIONS_SAGA
+        ep.sync_posts();
+#elif defined(BROKEN_SEAL)
+        ep.sync_posts();
+        ep.check_gymner();
+#endif
+#ifdef MARCH_CAMPAIGN
+        ++ep.m[M_town_upgrades];
+#else
         ++ep.m[M_town0_upgrades+i];
+#endif
         ++ep.m[M_upgrade_from_1+level-1];
         ep.m[M_town_cost]+=price;
         ep.m[M_spent]+=price;
@@ -521,16 +793,27 @@ D void improve_towns(Party &p,Agent &agent,Random &r,Episode &ep) {
 }
 
 D int promotion(const Party &p,int k) {
+#ifdef BROKEN_SEAL
+    if(unit_level[k]>=(leader_unit(k)?SEAL_HERO:SEAL_BUILD)) return 0;
+#endif
     if(next_rank[k]) return next_rank[k];
     int a=next_build0[k],b=next_build1[k];
     if(a && (p.built&bit(a-1))) return next_type0[k];
     if(b && (p.built&bit(b-1))) return next_type1[k];
     return 0;
 }
-D bool has_next_form(int k) {return next_rank[k] || next_build0[k];}
+D bool has_next_form(int k) {
+#ifdef BROKEN_SEAL
+    if(unit_level[k]>=(leader_unit(k)?SEAL_HERO:SEAL_BUILD)) return false;
+#endif
+    return next_rank[k] || next_build0[k];
+}
 
 D void grant_xp(Party &p,Episode &ep,int i,int share,bool escaped,bool tome,bool master) {
     int k=p.id(i);
+#ifdef LEGIONS_SAGA
+    if(ep.automatic || ep.defending) return; // Compact mobile and guard XP are settled on the map.
+#endif
     if(!p.life(i) || !has_next_form(k)) return;
     int threshold=unit_threshold[k], earned=max(1,share);
     if(tome || master) {
@@ -548,17 +831,33 @@ D void grant_xp(Party &p,Episode &ep,int i,int share,bool escaped,bool tome,bool
     int xp=p.exp(i)+earned;
     int next=promotion(p,k);
     if(xp>=threshold && next && !escaped) {
-        p.place(i,next,potion_hp(next,p.buffs(i)),0,p.buffs(i));
-#ifdef HERO_EQUIPMENT
-        if(leader_unit(next)) p.kit.promote(unit_level[next],ep.m);
-#endif
+        p.place(i,next,p.maximum_for(next,p.buffs(i)),0,p.buffs(i));
 #ifdef MASTERY_VIEW
         ep.advanced+=(unit_level[next]>=4 && unit_base[k]!=unit_base[next]);
 #endif // MASTERY_VIEW
         ++ep.m[M_upgrades];
+#ifdef SIMPLER_CAPITAL
+        // Only a new form in the Duke's party counts. A rank increase,
+        // resurrection or swapping a defender back in cannot earn it again.
+        if(p.identity==SG_DUKE && unit_number[next]==SG_INCUBUS_NUMBER && unit_number[k]!=SG_INCUBUS_NUMBER) {
+            int count=0;
+            for(int j=0;j<6;j++) count+=int(j!=p.leader && unit_number[p.id(j)]==SG_INCUBUS_NUMBER);
+            for(int j=ep.m[M_incubus_peak];j<count;j++) ep.mark(10+j,SG_INCUBUS_PAY);
+            ep.m[M_incubus_peak]=max(ep.m[M_incubus_peak],count);
+        }
+#endif // SIMPLER_CAPITAL
         ep.m[M_rankups]+=unit_base[k]==unit_base[next];
         EVENT(8,i,next);
     } else p.set_xp(i,min(xp,threshold-1));
+#ifdef SAGA_GROWTH
+    // The promotion consumes only the XP needed to reach the threshold.
+    // Escaping, cap saturation and surplus XP cannot pay twice.
+    if(i==p.leader) {
+        int promoted=int(p.id(i)!=k);
+        int credited=(promoted?threshold:p.exp(i))-(xp-earned);
+        ep.duke_credit(p,i,max(0,credited),promoted,0);
+    }
+#endif // SAGA_GROWTH
 }
 
 D int house(const Party &p,int a) {
@@ -569,6 +868,9 @@ D int house(const Party &p,int a) {
     return a==6?pit_left[p.pit]:pit_right[p.pit];
 }
 D bool can_build(const Party &p,int n) {
+#ifdef MARCH_CAMPAIGN
+    if(n<0 || !(SALT_BUILD&bit(n))) return false;
+#endif
     return n>=0 && !(p.built&(bit(n)|conflicts[n])) &&
         (p.built&requires_bits[n])==requires_bits[n] && p.gold>=construction_cost[n];
 }
@@ -753,8 +1055,10 @@ D int recruit_squares(const Party &p,int k) {
 }
 D int hire_mask(const Party &p,const Episode &ep) {
     if(p.vacant()<1) return 0;
+#ifndef LEGIONS_SAGA
     if(merc_access[ep.pos] && p.alive() && !ep.m[M_hire_5] && p.gold>=price[5] &&
        recruit_squares(p,offer[5])) return bit(5);
+#endif
     if(!ep.settlement()) return 0;
     int mask=0;
     #pragma unroll
@@ -774,6 +1078,12 @@ D bool enlist(Party &p,Episode &ep,int j) {
     ep.m[M_spent]+=price[j];
     ep.m[M_hire_cost]+=price[j];
     ++ep.m[M_hires];
+#ifdef MARCH_CAMPAIGN
+    // Transfers can free a slot at HOME. Buying the same place repeatedly
+    // must not earn a new expansion reward.
+    ep.m[M_hired_places]+=max(0,p.load-ep.peak_load);
+    ep.peak_load=max(ep.peak_load,p.load);
+#endif
 #ifdef ENLISTMENT_VIEW
     // Measure the time of actual purchases, without changing gold prices
     // or leadership costs. The initial recruit is exempt.
@@ -802,7 +1112,7 @@ D int available(const Party &p,int a) {
 }
 #ifdef BATTLE_TOOLS
 D bool free_copy(const Party &p,int i) {
-    return p.kit.left(i) && i+5!=p.hand(0) && i+5!=p.hand(1) && p.kit.access(i,p.level());
+    return p.kit.left(i) && i+5!=p.hand(0) && i+5!=p.hand(1) && p.kit.access(i,p.skills);
 }
 #ifdef TOOL_SUBMENUS
 // One bit per kind, independent of price, number of copies and acquisition
@@ -928,14 +1238,29 @@ D bool treat(Party &p,Episode &ep,int a,int slot) {
     return true;
 }
 
+#ifndef MARCH_CAMPAIGN
 D int collect_bags(Party &p,Episode &ep,int &mp) {
-    int got=pickups[ep.pos]&p.bags;
+    int got=pickups[ep.land.tile(ep.pos)]&p.bags;
     if(got) {
         p.bags^=got;
         #pragma unroll
         for(int i=0;i<N_BAGS;i++) if(got&bit(i)) {
+#ifdef EVENT_POTIONS
+            // Saturate each packed quantity independently, including chests
+            // picked up after repeatable scenario gifts.
+            #pragma unroll 1
+            for(int j=0;j<24;j++) {
+                int q=int(((j<12?bag_items[i]:bag_more[i])>>(4*(j%12)))&15);
+                if(q) {
+                    int give=min(q,15-p.count(j));
+                    if(give<q && ev_bottle[j]>=0) ep.m[EV_SPENT+ev_bottle[j]]+=q-give;
+                    if(j<12) p.inv+=u64(give)<<(4*j); else p.more+=u64(give)<<(4*(j-12));
+                }
+            }
+#else
             p.inv+=bag_items[i];
             p.more+=bag_more[i];
+#endif
             p.carried|=bag_tonics[i];
             ++ep.m[M_bag0+i];
 #ifdef HERO_EQUIPMENT
@@ -948,6 +1273,7 @@ D int collect_bags(Party &p,Episode &ep,int &mp) {
     }
     return got;
 }
+#endif
 
 // Trade is a world action. Price and stock are checked again on execution.
 // Neither changing location nor resting can reset the stock of this episode.
@@ -966,7 +1292,7 @@ D int buy_mask(const Party &p,const Episode &ep) {
     int mask=0;
     #pragma unroll 1
     for(int j=0;j<24;j++)
-        if(stock_left(p,j) && p.gold>=purchase_price(p,shop_price[j])) mask|=bit(j);
+        if(stock_left(p,j) && p.count(shop_item[j])<15 && p.gold>=purchase_price(p,shop_price[j])) mask|=bit(j);
     return mask;
 }
 
@@ -1072,6 +1398,9 @@ D bool lesson(Party &p,Episode &ep,int i) {
     int cost=amount*training_price[p.id(i)];
     p.gold-=cost;
     p.set_xp(i,p.exp(i)+amount);
+#ifdef SAGA_GROWTH
+    ep.duke_credit(p,i,amount,0,0,true);
+#endif // SAGA_GROWTH
     ep.m[M_spent]+=cost;
     ep.m[M_training_cost]+=cost;
     ep.m[M_training_xp]+=amount;
@@ -1178,6 +1507,14 @@ D int slot_choice(Agent &agent,Random &r,Episode &ep,int targets,int hint,int ph
 // The credit is available before shopping, resting or any new decision.
 D void autosell(Party &p, Episode &ep) {
     if(!p.valuables) return;
+#if defined(WILD_MOUNTAINS) || defined(LEGIONS_SAGA)
+    int cash=p.sale_payout,count=p.valuables;
+#ifdef LEGIONS_SAGA
+    p.kit.sold[0]=p.kit.acquired[0];
+    p.kit.sold[1]=p.kit.acquired[1];
+#endif
+    p.sale_payout=p.valuables=0;
+#else
     int cash=0,count=0;
     #pragma unroll 1
     while(p.valuables) {
@@ -1187,6 +1524,7 @@ D void autosell(Party &p, Episode &ep) {
         ++ep.m[M_sold_source_0+source];
         p.valuables&=p.valuables-1;
     }
+#endif
     int before=p.gold;
     ep.credit(p,cash);
     ep.m[M_gear_sale]+=cash;
@@ -1377,7 +1715,12 @@ D void manage(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
 #endif // ENLISTMENT_VIEW
 #ifdef PROGRESS_VIEW
 #ifdef HORIZON_VIEW
+#ifdef MARCH_CAMPAIGN
+            int places=ep.m[M_hired_places];
+            if(enlist(p,ep,j) && learn) agent.reward(256*(ep.m[M_hired_places]-places));
+#else
             if(enlist(p,ep,j) && learn) agent.reward(384);
+#endif
 #else // HORIZON_VIEW
             if(enlist(p,ep,j) && learn) agent.reward(192*unit_size[offer[j]]);
 #endif // HORIZON_VIEW

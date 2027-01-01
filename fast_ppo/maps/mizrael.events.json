@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "zones": {
+    "pass": {"tiles": [[13, 38], [14, 38], [15, 38], [16, 38]]}
+  },
+  "stacks": {
+    "pass_guard": {
+      "at": [14, 38],
+      "fallback": [[15, 38], [13, 38], [16, 38]],
+      "units": [3, 7, 12],
+      "owner": "empire_patrol",
+      "order": "stand"
+    }
+  },
+  "events": [
+    {
+      "id": "open_pass",
+      "name": "Перевал открыт",
+      "conditions": [{"kind": "day", "day": 15}],
+      "effects": [{"kind": "remove_mountain", "zone": "pass"}]
+    },
+    {
+      "id": "guard_arrives",
+      "name": "Имперский дозор",
+      "conditions": [{"kind": "day", "day": 30}, {"kind": "event_fired", "event": "open_pass"}],
+      "effects": [{"kind": "create_stack", "stack": "pass_guard"}]
+    },
+    {
+      "id": "pass_cache",
+      "name": "Тайник у перевала",
+      "conditions": [{"kind": "enter_zone", "zone": "pass"}, {"kind": "event_fired", "event": "open_pass"}],
+      "effects": [{"kind": "give_item", "item": "restoration"}, {"kind": "give_item", "item": "life"}]
+    }
+  ]
+}

@@ -99,7 +99,7 @@ def patrol_proposal(faction):
         v[[30,32,34,37,39,41]]=-25
         v[[31,40,43,45,46,47]]=45
         v[[63,49,55]]=(-100,-55,-15)
-        v[66:71]=(-60,-30,0,45,45)
+        v[m.board.DRAGONS:m.board.MASTER]=(-60,-30,0,45,45)
     elif faction=="mountain_clans":
         # Distribute XP among three fighters, with the giant in training.
         # Avoid early paralysis and transformations. Favor the high-XP
@@ -110,7 +110,7 @@ def patrol_proposal(faction):
         v[[30,39,41]]=-14
         v[[40,45,47]]=32
         v[[49,50,53,58,63]]=(-38,-29,-22,-12,-6)
-        v[[66,68]]=(-18,40)
+        v[[m.board.DRAGONS,m.board.DRAGONS+2]]=(-18,40)
     return v
 
 
@@ -223,13 +223,13 @@ def propose(base, p, scale=2.):
 # Build the same five bit planes as destination_ranks without a Python sort
 # for each candidate. Only the five patrol sectors have learnable weights.
 RANKER=r"""
-API void rerank(const unsigned char *dist,const float *bias) {
-    for(int cell=0;cell<NCELLS;cell++) {
+API void rerank(const unsigned short *dist,const float *bias) {
+    for(int stage=0;stage<MAP_STAGES;stage++) for(int cell=0;cell<NCELLS;cell++) {
         for(int j=0;j<5;j++) {
             int start=j?region_end[j-1]:0, len=region_end[j]-start;
             float cost[32];
             for(int i=0;i<len;i++)
-                cost[i]=float(dist[(start+i)*NCELLS+cell])+bias[start+i];
+                cost[i]=float(dist[stage*FIELD_STRIDE+(start+i)*NCELLS+cell])+bias[start+i];
             unsigned planes[5]={};
             for(int i=0;i<len;i++) {
                 int rank=0;
@@ -239,7 +239,7 @@ API void rerank(const unsigned char *dist,const float *bias) {
                     planes[k]|=unsigned(!(rank&(16>>k)))<<i;
             }
             for(int k=0;k<5;k++)
-                ranks[RANK_STRIDE*cell+j*5+k]=planes[k];
+                ranks[RANK_STRIDE*(stage*NCELLS+cell)+j*5+k]=planes[k];
         }
     }
 }
@@ -306,7 +306,7 @@ def train_routes(lib,seed,deadline,record,start):
     from collections import OrderedDict
     rng=np.random.default_rng(seed)
     faction=m.board.FACTION
-    dist=np.ascontiguousarray(m.board.geography()["distance"],dtype=np.uint8)
+    dist=np.ascontiguousarray([m.board.geography(t)["distance"] for t in m.board.stages()],dtype=np.uint16)
     base=rng.normal(0,.05,(m.BANKS,1536)).astype(np.float32)
     count=m.board.REGIONS[-1][1]
     planning=m.OBSERVATIONS=="planning"

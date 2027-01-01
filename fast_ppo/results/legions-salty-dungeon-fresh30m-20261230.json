@@ -1,0 +1,1975 @@
+{
+  "setup": {
+    "map_name": "Соляная темница",
+    "objective": "the_salty_dungeon",
+    "faction": "legions",
+    "hero": "duke",
+    "lord": "warrior",
+    "algorithm": "PPO",
+    "device": "NVIDIA GeForce GTX 1660 Ti",
+    "seed": 202612430,
+    "holdout_seed": 3854002675,
+    "observations": "menus",
+    "observation_rows": 105280,
+    "decision_heads": 54,
+    "signature": "c727556252d3ecac6fc45e7af55e6197e87414410c4811035eaae0ab86a54cce",
+    "terrain": "mixed",
+    "landscape": {
+      "size": 74,
+      "terrain": {
+        "forest": 958,
+        "water": 1001,
+        "road": 75
+      },
+      "enemies": 97,
+      "cities": 8,
+      "ruins": 7,
+      "merchants": 3,
+      "towers": 1,
+      "chests": 37
+    },
+    "days": 300,
+    "limit": 5000,
+    "start_utc": "2026-12-30T08:37:25.247779+00:00",
+    "finished_utc": "2026-12-30T09:07:39.830218+00:00",
+    "budget": 1800,
+    "weights_sha256": "0682b232146b5c284149acefbab514e4c8e2ac9c9cb62e0f8612b1c02dda4643",
+    "adam_sha256": "e953176dc9bbcf63f36a4ba0941e64f9ef93271179f92f3865b959fc549300a2",
+    "initialization": "fresh",
+    "target": {
+      "item": "runic_key",
+      "ruin": "Древняя крепость гномов",
+      "entrance_yx": [
+        60,
+        3
+      ],
+      "position_yx": [
+        11,
+        40
+      ],
+      "radius": 1,
+      "tracked_enemy": "S103KC002B",
+      "description": "Доставить рунический ключ ко входу в темницу",
+      "source_sha256": "b9a324141d8f8c5b0c7f0a4764cb06c855a9d3a9cc6a6291bdc71a0e76fb10ae"
+    },
+    "initial_party": {
+      "formation": [
+        "possessed",
+        "duke",
+        null,
+        "cultist",
+        null,
+        null
+      ],
+      "levels": [
+        1,
+        4,
+        0,
+        1,
+        0,
+        0
+      ],
+      "health": [
+        64,
+        195,
+        0,
+        45,
+        0,
+        0
+      ],
+      "at_yx": [
+        11,
+        16
+      ],
+      "garrison": {
+        "name": "Ашкаэль",
+        "key": "g000uu3003",
+        "slot": 4,
+        "hp": 900,
+        "armor_bonus": 50
+      },
+      "gold": 650,
+      "mana": [
+        25,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "batch": 1536,
+    "epochs": 3,
+    "scenario_sha256": "b9a324141d8f8c5b0c7f0a4764cb06c855a9d3a9cc6a6291bdc71a0e76fb10ae",
+    "route_count": "One PPO click can move multiple cells. Battle and management choices are separate decisions.",
+    "initial_policy": "uniform_legal",
+    "initial_sha256": "309c6feeb50141a62d8a98906b7d93a321e694c76a7c453d636ca29fc5467ec4",
+    "validation": "Each control uses 8192 episodes per mode. Window averages give each control equal weight. Only the final weights are evaluated on a separate shared holdout (65536 episodes per mode). One training seed.",
+    "shop": {
+      "name": "Башня Йолана",
+      "foreign_spells": {
+        "cast_17": "Призывание I: Рух",
+        "cast_18": "Призывание I: Скелет"
+      }
+    },
+    "progression": "Hire credit for new peak party load only. Field victory reward includes personal army XP and promotions.",
+    "hyperparameters": {
+      "batch": 1536,
+      "epochs": 3,
+      "gamma": 0.99975,
+      "gae": 0.999,
+      "clip": 0.2,
+      "lr": 0.0032,
+      "final_lr": 0.0003,
+      "vf": 0.018,
+      "entropy": 0.022,
+      "final_entropy": 0.0003,
+      "branch_entropy": 12.0,
+      "reward_scale": 0.05,
+      "seed": 202612430,
+      "holdout": 65536
+    },
+    "navigation": {
+      "phases": [
+        "siege",
+        "before_day_20",
+        "from_day_20",
+        "delivery"
+      ],
+      "travel_cost_per_tile": 0.015625,
+      "rest_in_direction_menu": "only_if_no_exit",
+      "stalled_after_nights": 3
+    },
+    "rewards": {
+      "SALT_KEY_REWARD": 100,
+      "SALT_DRAGON_REWARD": 100,
+      "SALT_WIN_REWARD": 102
+    }
+  },
+  "performance": {
+    "updates": 5504,
+    "warmup_seconds": 4.3642390000022715,
+    "wall_seconds": 1800.3999038999973,
+    "active_training_seconds": 1526.6115443999588,
+    "time_with_final_check": 1814.582456899996,
+    "active_steps_per_second": 8052423.115817446,
+    "wall_steps_per_second": 6827884.217484832,
+    "active_seconds_per_million": 0.12418622141646918,
+    "wall_seconds_per_million": 0.14645825385251876,
+    "active_episodes_per_second": 5537.848859464074,
+    "cells_per_second": 6962479.442128006,
+    "first_win": {
+      "update": 352,
+      "elapsed": 29.963155499994173,
+      "steps": 228598735,
+      "wins": 1,
+      "episodes": 24576
+    },
+    "first_key_battle": {
+      "update": 176,
+      "elapsed": 5.8305877999955555,
+      "steps": 74302404,
+      "visits": 2,
+      "episodes": 24576
+    }
+  },
+  "training": {
+    "episodes": 8454144,
+    "steps": 12292922089,
+    "win_rate": 0.28872160209241765,
+    "loss_rate": 0.6158422425735829,
+    "timeout_rate": 0.09543615533399952,
+    "key_rate": 0.5531173824339874,
+    "beat_dragon": 0.4062588713889898,
+    "wins_with_key": 0.5219897462305401,
+    "days_to_win": 255.16747634268427,
+    "days_to_key": 95.58064931415566,
+    "nights": 156.86164477444436,
+    "fights_won": 41.12983940183654,
+    "map_steps": 1025.1261335269426,
+    "battle_steps": 428.9444487815679,
+    "hero_level": 4.831040966418362,
+    "hires": 2.0233407427174175,
+    "hire_expansion": 1.9985680395318557,
+    "party_xp": 10621.890381095945,
+    "party_promotions": 9.197977820108104,
+    "skills": {
+      "picks": 0.8310331595960514,
+      "pending": 7.806822311046512e-06,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.0005889419437378876,
+        "banner_bearer": 0.00047030190164728684,
+        "orb_lore": 0.0004714847535125969,
+        "marching_lore": 0.00042594495669815894,
+        "talisman_lore": 0.00044664486434108525,
+        "leadership": 0.0012568983920784884,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.0014611769092175387,
+        "weapon_master": 0.0013219552446705426,
+        "forestwalk": 0.0,
+        "keen_sight": 0.00011556462724079458,
+        "might": 0.3369396121002907,
+        "natural_armor": 0.4608615609102471,
+        "accuracy": 0.026672954707182655,
+        "first_strike": 0.0,
+        "toughness": 1.1828518653100775e-07,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 2.7045453685198644,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 2.9048873546511627,
+    "ruins": 1.561578203541364,
+    "chests": 7.64202064691588,
+    "siege_rate": 0.9999089204063711,
+    "defenses": 0.010450851085574128,
+    "garrison_win_rate": 1.0,
+    "capital_loss_rate": 0.0028285536655159884,
+    "totals": {
+      "wins": 2440894,
+      "lost": 5206419,
+      "decision_limit": 99,
+      "day_limit": 806732,
+      "key_acquired": 4676134,
+      "key_delivered": 2440894,
+      "dragon_beaten": 3434571,
+      "salt_start": 8454144,
+      "siege_arrivals": 34115594,
+      "siege_cleared": 8446499,
+      "party_defenses": 34025785,
+      "party_defense_wins": 33927269,
+      "garrison_battles": 88353,
+      "garrison_decisions": 228456,
+      "garrison_wins": 88353,
+      "reserve_hires": 23939747,
+      "reserve_transfers": 414304,
+      "guardian_dead": 0,
+      "capital_losses": 23913,
+      "guardian_hp": 7608647057,
+      "walks": 10629001494,
+      "army_steps": 1057300233,
+      "ambush_fights": 5408887,
+      "pursuit_fights": 13631945,
+      "zone_stops": 259889930,
+      "blocked_zones": 548637,
+      "spell_casts": 318285105,
+      "spell_kills": 41881,
+      "casts_summon": 47493774,
+      "summon_wins": 773345,
+      "summon_losses": 45658317,
+      "summon_retreats": 1062112,
+      "hired_places": 16896182,
+      "party_battle_xp": 89798990834,
+      "party_promotions": 77761029,
+      "tower_visits": 3991915,
+      "tower_buys": 2450619,
+      "event_learned_0": 600061,
+      "event_learned_17": 1005800,
+      "event_learned_18": 844758,
+      "cast_0": 17173555,
+      "cast_17": 6174251,
+      "cast_18": 23778233,
+      "defeat_41": 6822496,
+      "defeat_42": 3154904,
+      "defeat_71": 3322562,
+      "defeat_78": 2848401,
+      "route_steps": 10457555868,
+      "goals": 1938290667,
+      "town_upgrades": 51095793,
+      "gear_found": 20282380,
+      "gear_equips": 195185,
+      "sale_count": 1509323,
+      "skill_picks": 7025674,
+      "illegal_service": 0
+    },
+    "cells_per_100_decisions": 86.46440136077234,
+    "cast_counts": {
+      "Вызов Адской гончей": 17173555,
+      "Блуждающий огонек": 70085610,
+      "Сон разума": 197387178,
+      "Адские муки": 2855305,
+      "Вызов Белиарха": 367735,
+      "Огненный морок": 369571,
+      "Проклятье демонов": 34846,
+      "Время": 35961,
+      "Ментальный удар": 21514,
+      "Проклятие": 479,
+      "Отвод глаз": 112,
+      "Знак пламени": 335,
+      "Мощь земли": 404,
+      "Великий Хронос": 16,
+      "Призывание I: Рух": 6174251,
+      "Призывание I: Скелет": 23778233
+    },
+    "route_choices": {
+      "rest": 420055774,
+      "quest": 152841221,
+      "army": 349965015,
+      "chest": 67319499,
+      "town": 105963142,
+      "return": 540572923,
+      "trade": 40002226,
+      "ruin": 47703377,
+      "step": 213867490
+    },
+    "timeout_episodes": 806831,
+    "events": {
+      "S103EV000D": 3836163,
+      "S103EV000E": 8454144,
+      "S103EV0010": 2831401,
+      "S103EV0014": 5408888,
+      "S103EV001B": 8037081
+    },
+    "loss_leaders": [
+      {
+        "index": 41,
+        "source": "S103KC002D",
+        "at": [
+          58,
+          50
+        ],
+        "name": "Жезловик гномов",
+        "losses": 834490
+      },
+      {
+        "index": 17,
+        "source": "S103KC000F",
+        "at": [
+          28,
+          14
+        ],
+        "name": "Человек ящер",
+        "losses": 750654
+      },
+      {
+        "index": 24,
+        "source": "S103KC0016",
+        "at": [
+          41,
+          4
+        ],
+        "name": "Скелет рыцарь",
+        "losses": 721316
+      },
+      {
+        "index": 71,
+        "source": "S103KC006B",
+        "at": [
+          50,
+          54
+        ],
+        "name": "Метатель топоров",
+        "losses": 427756
+      },
+      {
+        "index": 16,
+        "source": "S103KC000E",
+        "at": [
+          28,
+          7
+        ],
+        "name": "Копейщик",
+        "losses": 316873
+      }
+    ]
+  },
+  "sampled": {
+    "episodes": 65536,
+    "steps": 100798435,
+    "win_rate": 0.856903076171875,
+    "loss_rate": 0.092010498046875,
+    "timeout_rate": 0.05108642578125,
+    "key_rate": 0.9621124267578125,
+    "beat_dragon": 0.92608642578125,
+    "wins_with_key": 0.8906475504734113,
+    "days_to_win": 257.8952241888956,
+    "days_to_key": 59.76357984552678,
+    "nights": 242.52003479003906,
+    "fights_won": 86.87413024902344,
+    "map_steps": 931.4100494384766,
+    "battle_steps": 606.6520080566406,
+    "hero_level": 6.1093902587890625,
+    "hires": 2.0108489990234375,
+    "hire_expansion": 2.010528564453125,
+    "party_xp": 26802.635665893555,
+    "party_promotions": 17.043350219726562,
+    "skills": {
+      "picks": 2.1093902587890625,
+      "pending": 0.0,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.00341796875,
+        "banner_bearer": 0.002899169921875,
+        "orb_lore": 0.002716064453125,
+        "marching_lore": 0.0026092529296875,
+        "talisman_lore": 0.002777099609375,
+        "leadership": 0.01092529296875,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.0094451904296875,
+        "weapon_master": 0.00958251953125,
+        "forestwalk": 0.0,
+        "keen_sight": 0.0018768310546875,
+        "might": 0.8752899169921875,
+        "natural_armor": 0.93560791015625,
+        "accuracy": 0.2522430419921875,
+        "first_strike": 0.0,
+        "toughness": 0.0,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 22.643386840820312,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 7.29852294921875,
+    "ruins": 5.94635009765625,
+    "chests": 11.461868286132812,
+    "siege_rate": 0.999969482421875,
+    "defenses": 0.0011444091796875,
+    "garrison_win_rate": 1.0,
+    "capital_loss_rate": 6.103515625e-05,
+    "totals": {
+      "wins": 56158,
+      "lost": 6030,
+      "decision_limit": 0,
+      "day_limit": 3348,
+      "key_acquired": 63053,
+      "key_delivered": 56158,
+      "dragon_beaten": 60692,
+      "salt_start": 65536,
+      "siege_arrivals": 262365,
+      "siege_cleared": 65536,
+      "party_defenses": 262290,
+      "party_defense_wins": 262286,
+      "garrison_battles": 75,
+      "garrison_decisions": 127,
+      "garrison_wins": 75,
+      "reserve_hires": 27497,
+      "reserve_transfers": 26,
+      "guardian_dead": 0,
+      "capital_losses": 4,
+      "guardian_hp": 58982400,
+      "walks": 140248826,
+      "army_steps": 10335777,
+      "ambush_fights": 62157,
+      "pursuit_fights": 136702,
+      "zone_stops": 4133557,
+      "blocked_zones": 169,
+      "spell_casts": 3107743,
+      "spell_kills": 149,
+      "casts_summon": 52619,
+      "summon_wins": 921,
+      "summon_losses": 51259,
+      "summon_retreats": 439,
+      "hired_places": 131762,
+      "party_battle_xp": 1756537531,
+      "party_promotions": 1116953,
+      "tower_visits": 15159,
+      "tower_buys": 6032,
+      "event_learned_0": 852,
+      "event_learned_17": 3902,
+      "event_learned_18": 1278,
+      "cast_0": 15196,
+      "cast_17": 13662,
+      "cast_18": 13227,
+      "defeat_41": 65340,
+      "defeat_42": 59659,
+      "defeat_71": 60248,
+      "defeat_78": 59556,
+      "route_steps": 140217546,
+      "goals": 21581435,
+      "town_upgrades": 959136,
+      "gear_found": 316928,
+      "gear_equips": 948,
+      "sale_count": 15143,
+      "skill_picks": 138241,
+      "illegal_service": 0
+    },
+    "cells_per_100_decisions": 139.13790030569422,
+    "cast_counts": {
+      "Вызов Адской гончей": 15196,
+      "Блуждающий огонек": 330993,
+      "Сон разума": 2685376,
+      "Адские муки": 29826,
+      "Вызов Белиарха": 10534,
+      "Огненный морок": 5846,
+      "Проклятье демонов": 1416,
+      "Время": 1206,
+      "Ментальный удар": 430,
+      "Проклятие": 3,
+      "Отвод глаз": 2,
+      "Знак пламени": 12,
+      "Мощь земли": 14,
+      "Призывание I: Рух": 13662,
+      "Призывание I: Скелет": 13227
+    },
+    "route_choices": {
+      "rest": 3781499,
+      "quest": 1581503,
+      "army": 8018056,
+      "chest": 98378,
+      "town": 1702110,
+      "return": 4545028,
+      "trade": 129687,
+      "ruin": 921604,
+      "step": 803570
+    },
+    "timeout_episodes": 3348,
+    "events": {
+      "S103EV000D": 60866,
+      "S103EV000E": 65536,
+      "S103EV0010": 59526,
+      "S103EV0014": 62157,
+      "S103EV001B": 65494
+    },
+    "loss_leaders": [
+      {
+        "index": 29,
+        "source": "S103KC001C",
+        "at": [
+          57,
+          7
+        ],
+        "name": "Тамплиер",
+        "losses": 1848
+      },
+      {
+        "index": 28,
+        "source": "S103KC001B",
+        "at": [
+          63,
+          3
+        ],
+        "name": "Дракон смерти",
+        "losses": 944
+      },
+      {
+        "index": 42,
+        "source": "S103KC002E",
+        "at": [
+          64,
+          65
+        ],
+        "name": "Скальной гигант",
+        "losses": 601
+      },
+      {
+        "index": 71,
+        "source": "S103KC006B",
+        "at": [
+          50,
+          54
+        ],
+        "name": "Метатель топоров",
+        "losses": 474
+      },
+      {
+        "index": 27,
+        "source": "S103KC001A",
+        "at": [
+          48,
+          5
+        ],
+        "name": "Лорд тьмы",
+        "losses": 422
+      }
+    ]
+  },
+  "greedy": {
+    "episodes": 65536,
+    "steps": 102358765,
+    "win_rate": 0.0,
+    "loss_rate": 0.0726165771484375,
+    "timeout_rate": 0.9273834228515625,
+    "key_rate": 0.963104248046875,
+    "beat_dragon": 0.9355926513671875,
+    "wins_with_key": 0.0,
+    "days_to_win": 0.0,
+    "days_to_key": 54.69257581038689,
+    "nights": 283.1100616455078,
+    "fights_won": 73.88206481933594,
+    "map_steps": 1085.1812744140625,
+    "battle_steps": 476.6895294189453,
+    "hero_level": 5.8733367919921875,
+    "hires": 2.0,
+    "hire_expansion": 2.0,
+    "party_xp": 20811.804107666016,
+    "party_promotions": 15.30926513671875,
+    "skills": {
+      "picks": 1.8733367919921875,
+      "pending": 0.0,
+      "learned": {
+        "artifact_knowledge": 0.0,
+        "book_lore": 0.0,
+        "banner_bearer": 0.0,
+        "orb_lore": 0.0,
+        "marching_lore": 0.0,
+        "talisman_lore": 0.0,
+        "leadership": 0.0,
+        "pathfinding": 0.0,
+        "advanced_pathfinding": 0.0,
+        "weapon_master": 0.0,
+        "forestwalk": 0.0,
+        "keen_sight": 0.0,
+        "might": 0.927337646484375,
+        "natural_armor": 0.9459991455078125,
+        "accuracy": 0.0,
+        "first_strike": 0.0,
+        "toughness": 0.0,
+        "critical_hit": 0.0,
+        "natural_healing": 0.0,
+        "incorruptible": 0.0,
+        "water_ward": 0.0,
+        "earth_ward": 0.0,
+        "fire_ward": 0.0,
+        "air_ward": 0.0
+      },
+      "master_xp": 0.0,
+      "critical_damage": 0.0,
+      "ward_blocks": 0.0,
+      "healing": 0.0,
+      "revealed": 0.0,
+      "thief_blocks": 0.0
+    },
+    "cities": 0.9337310791015625,
+    "ruins": 0.963104248046875,
+    "chests": 9.590682983398438,
+    "siege_rate": 1.0,
+    "defenses": 0.0,
+    "garrison_win_rate": 0.0,
+    "capital_loss_rate": 0.0,
+    "totals": {
+      "wins": 0,
+      "lost": 4759,
+      "decision_limit": 0,
+      "day_limit": 60777,
+      "key_acquired": 63118,
+      "key_delivered": 0,
+      "dragon_beaten": 61315,
+      "salt_start": 65536,
+      "siege_arrivals": 262243,
+      "siege_cleared": 65536,
+      "party_defenses": 262243,
+      "party_defense_wins": 262243,
+      "garrison_battles": 0,
+      "garrison_decisions": 0,
+      "garrison_wins": 0,
+      "reserve_hires": 0,
+      "reserve_transfers": 0,
+      "guardian_dead": 0,
+      "capital_losses": 0,
+      "guardian_hp": 58982400,
+      "walks": 130315391,
+      "army_steps": 11251604,
+      "ambush_fights": 62489,
+      "pursuit_fights": 171361,
+      "zone_stops": 4150695,
+      "blocked_zones": 0,
+      "spell_casts": 2788496,
+      "spell_kills": 0,
+      "casts_summon": 0,
+      "summon_wins": 0,
+      "summon_losses": 0,
+      "summon_retreats": 0,
+      "hired_places": 131072,
+      "party_battle_xp": 1363922394,
+      "party_promotions": 1003308,
+      "tower_visits": 0,
+      "tower_buys": 0,
+      "event_learned_0": 0,
+      "event_learned_17": 0,
+      "event_learned_18": 0,
+      "cast_0": 0,
+      "cast_17": 0,
+      "cast_18": 0,
+      "defeat_41": 65437,
+      "defeat_42": 60781,
+      "defeat_71": 61189,
+      "defeat_78": 60779,
+      "route_steps": 130455290,
+      "goals": 22279142,
+      "town_upgrades": 122457,
+      "gear_found": 123508,
+      "gear_equips": 0,
+      "sale_count": 0,
+      "skill_picks": 122771,
+      "illegal_service": 0
+    },
+    "cells_per_100_decisions": 127.31239088318426,
+    "cast_counts": {
+      "Сон разума": 2788496
+    },
+    "route_choices": {
+      "rest": 1425498,
+      "quest": 1333550,
+      "army": 14139517,
+      "chest": 0,
+      "town": 0,
+      "return": 5380577,
+      "trade": 0,
+      "ruin": 0,
+      "step": 0
+    },
+    "timeout_episodes": 60777,
+    "events": {
+      "S103EV000D": 61774,
+      "S103EV000E": 65536,
+      "S103EV0010": 60779,
+      "S103EV0014": 62489,
+      "S103EV001B": 65536
+    },
+    "loss_leaders": [
+      {
+        "index": 29,
+        "source": "S103KC001C",
+        "at": [
+          57,
+          7
+        ],
+        "name": "Тамплиер",
+        "losses": 1970
+      },
+      {
+        "index": 27,
+        "source": "S103KC001A",
+        "at": [
+          48,
+          5
+        ],
+        "name": "Лорд тьмы",
+        "losses": 711
+      },
+      {
+        "index": 28,
+        "source": "S103KC001B",
+        "at": [
+          63,
+          3
+        ],
+        "name": "Дракон смерти",
+        "losses": 582
+      },
+      {
+        "index": 39,
+        "source": "S103KC002B",
+        "at": [
+          57,
+          44
+        ],
+        "name": "Зелёный дракон",
+        "losses": 459
+      },
+      {
+        "index": 42,
+        "source": "S103KC002E",
+        "at": [
+          64,
+          65
+        ],
+        "name": "Скальной гигант",
+        "losses": 408
+      }
+    ]
+  },
+  "control": [
+    {
+      "minute": 3,
+      "controls": 15,
+      "last_control_s": 179.76,
+      "control_steps": 1132421734,
+      "training_wins": 20,
+      "steps": 1132421734,
+      "active_steps_per_second": 7167146,
+      "training_window": {
+        "episodes": 1671168,
+        "steps": 1132421734,
+        "win_rate": 1.1967677696078431e-05,
+        "active_seconds": 158.00175820000732,
+        "active_steps_per_second": 7167146.409640064,
+        "decisions_per_episode": 677.6229164273132,
+        "cells_per_100_decisions": 55.08501331889838,
+        "cells_per_second": 3948023.5543351765
+      },
+      "greedy": {
+        "win_rate": 0.0,
+        "loss_rate": 0.4163818,
+        "timeout_rate": 0.5836182,
+        "key_rate": 0.0,
+        "beat_dragon": 0.7947998,
+        "days_to_key": 0.0,
+        "days_to_win": 0.0,
+        "fights_won": 58.7052002,
+        "hero_level": 5.3179932,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.0,
+        "window_min": 0.0,
+        "window_max": 0.0,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 39.0,
+          "quest": 0.0,
+          "army": 132.99,
+          "chest": 4.9,
+          "town": 0.0,
+          "return": 100.31,
+          "trade": 0.0,
+          "ruin": 0.0,
+          "step": 0.0
+        },
+        "checks_without_wins": 15,
+        "day_limit": 4781,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.0,
+        "loss_rate": 0.9621582,
+        "timeout_rate": 0.0378418,
+        "key_rate": 0.0003662,
+        "beat_dragon": 0.0202637,
+        "days_to_key": 250.0,
+        "days_to_win": 0.0,
+        "fights_won": 16.7036133,
+        "hero_level": 4.0540771,
+        "capital_loss_rate": 0.0097656,
+        "window_win_rate": 8.1e-06,
+        "window_min": 0.0,
+        "window_max": 0.0001220703125,
+        "tower_visits": 16,
+        "tower_buys": 9,
+        "goals_per_episode": {
+          "rest": 28.92,
+          "quest": 1.33,
+          "army": 16.64,
+          "chest": 8.2,
+          "town": 1.71,
+          "return": 36.72,
+          "trade": 0.65,
+          "ruin": 4.73,
+          "step": 22.21
+        },
+        "checks_without_wins": 14,
+        "day_limit": 310,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 6,
+      "controls": 12,
+      "last_control_s": 346.61,
+      "control_steps": 2144652157,
+      "training_wins": 349,
+      "steps": 2212962735,
+      "active_steps_per_second": 7052841,
+      "training_window": {
+        "episodes": 1228800,
+        "steps": 1080541001,
+        "win_rate": 0.00026774088541666667,
+        "active_seconds": 155.76720529999147,
+        "active_steps_per_second": 6936896.626725697,
+        "decisions_per_episode": 879.3465177408854,
+        "cells_per_100_decisions": 56.06923100921739,
+        "cells_per_second": 3889464.59450944
+      },
+      "greedy": {
+        "win_rate": 0.8684082,
+        "loss_rate": 0.1315918,
+        "timeout_rate": 0.0,
+        "key_rate": 0.9520264,
+        "beat_dragon": 0.8936768,
+        "days_to_key": 55.1236056,
+        "days_to_win": 143.2669384,
+        "fights_won": 29.8693848,
+        "hero_level": 4.8684082,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.0723674,
+        "window_min": 0.0,
+        "window_max": 0.868408203125,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 8.43,
+          "quest": 65.33,
+          "army": 12.99,
+          "chest": 0.0,
+          "town": 0.0,
+          "return": 70.46,
+          "trade": 0.0,
+          "ruin": 0.0,
+          "step": 3.78
+        },
+        "checks_without_wins": 11,
+        "day_limit": 0,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.0001221,
+        "loss_rate": 0.9100342,
+        "timeout_rate": 0.0898438,
+        "key_rate": 0.4044189,
+        "beat_dragon": 0.0194092,
+        "days_to_key": 173.8237247,
+        "days_to_win": 286.0,
+        "fights_won": 15.8831787,
+        "hero_level": 4.0882568,
+        "capital_loss_rate": 0.0075684,
+        "window_win_rate": 0.0001933,
+        "window_min": 0.0,
+        "window_max": 0.0006103515625,
+        "tower_visits": 615,
+        "tower_buys": 577,
+        "goals_per_episode": {
+          "rest": 41.64,
+          "quest": 25.56,
+          "army": 6.58,
+          "chest": 4.87,
+          "town": 1.72,
+          "return": 70.74,
+          "trade": 1.69,
+          "ruin": 2.7,
+          "step": 24.21
+        },
+        "checks_without_wins": 2,
+        "day_limit": 735,
+        "decision_limit": 1
+      }
+    },
+    {
+      "minute": 9,
+      "controls": 14,
+      "last_control_s": 537.27,
+      "control_steps": 3385567094,
+      "training_wins": 4259,
+      "steps": 3385567094,
+      "active_steps_per_second": 7314987,
+      "training_window": {
+        "episodes": 712704,
+        "steps": 1172604359,
+        "win_rate": 0.005486148527298851,
+        "active_seconds": 149.057163400008,
+        "active_steps_per_second": 7866809.834916912,
+        "decisions_per_episode": 1645.2894315171516,
+        "cells_per_100_decisions": 67.65063048857385,
+        "cells_per_second": 5321946.452658427
+      },
+      "greedy": {
+        "win_rate": 0.0,
+        "loss_rate": 0.1173096,
+        "timeout_rate": 0.8826904,
+        "key_rate": 0.9312744,
+        "beat_dragon": 0.8968506,
+        "days_to_key": 54.4168305,
+        "days_to_win": 0.0,
+        "fights_won": 71.6575928,
+        "hero_level": 5.7884521,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.0014736,
+        "window_min": 0.0,
+        "window_max": 0.0206298828125,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 6.36,
+          "quest": 23.59,
+          "army": 195.04,
+          "chest": 10.31,
+          "town": 0.0,
+          "return": 101.46,
+          "trade": 0.0,
+          "ruin": 0.09,
+          "step": 0.0
+        },
+        "checks_without_wins": 13,
+        "day_limit": 7231,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.0102539,
+        "loss_rate": 0.7801514,
+        "timeout_rate": 0.2095947,
+        "key_rate": 0.6755371,
+        "beat_dragon": 0.1976318,
+        "days_to_key": 148.7636429,
+        "days_to_win": 279.1190476,
+        "fights_won": 26.2279053,
+        "hero_level": 4.4626465,
+        "capital_loss_rate": 0.0029297,
+        "window_win_rate": 0.0069318,
+        "window_min": 0.0001220703125,
+        "window_max": 0.028076171875,
+        "tower_visits": 1847,
+        "tower_buys": 2596,
+        "goals_per_episode": {
+          "rest": 57.62,
+          "quest": 30.03,
+          "army": 16.05,
+          "chest": 10.87,
+          "town": 5.96,
+          "return": 92.69,
+          "trade": 3.77,
+          "ruin": 4.29,
+          "step": 42.89
+        },
+        "checks_without_wins": 0,
+        "day_limit": 1717,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 12,
+      "controls": 13,
+      "last_control_s": 710.28,
+      "control_steps": 4540798437,
+      "training_wins": 31479,
+      "steps": 4587112819,
+      "active_steps_per_second": 7537233,
+      "training_window": {
+        "episodes": 663552,
+        "steps": 1201545725,
+        "win_rate": 0.041021653163580245,
+        "active_seconds": 145.76757920000819,
+        "active_steps_per_second": 8242887.283950536,
+        "decisions_per_episode": 1810.7785448615934,
+        "cells_per_100_decisions": 72.03446052791708,
+        "cells_per_second": 5937719.386918044
+      },
+      "greedy": {
+        "win_rate": 0.8862305,
+        "loss_rate": 0.1137695,
+        "timeout_rate": 0.0,
+        "key_rate": 0.9654541,
+        "beat_dragon": 0.9296875,
+        "days_to_key": 57.2229106,
+        "days_to_win": 141.3735537,
+        "fights_won": 60.4349365,
+        "hero_level": 5.5369873,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.2247127,
+        "window_min": 0.0,
+        "window_max": 0.8931884765625,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 21.09,
+          "quest": 20.76,
+          "army": 50.26,
+          "chest": 0.0,
+          "town": 33.58,
+          "return": 66.45,
+          "trade": 0.0,
+          "ruin": 2.72,
+          "step": 0.0
+        },
+        "checks_without_wins": 7,
+        "day_limit": 0,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.0526123,
+        "loss_rate": 0.7756348,
+        "timeout_rate": 0.1717529,
+        "key_rate": 0.7232666,
+        "beat_dragon": 0.2606201,
+        "days_to_key": 140.1962869,
+        "days_to_win": 275.3967517,
+        "fights_won": 28.6387939,
+        "hero_level": 4.5526123,
+        "capital_loss_rate": 0.0018311,
+        "window_win_rate": 0.049138,
+        "window_min": 0.01513671875,
+        "window_max": 0.099853515625,
+        "tower_visits": 2502,
+        "tower_buys": 2812,
+        "goals_per_episode": {
+          "rest": 55.79,
+          "quest": 30.5,
+          "army": 15.76,
+          "chest": 9.95,
+          "town": 9.9,
+          "return": 94.86,
+          "trade": 4.42,
+          "ruin": 5.1,
+          "step": 42.07
+        },
+        "checks_without_wins": 0,
+        "day_limit": 1407,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 15,
+      "controls": 14,
+      "last_control_s": 897.29,
+      "control_steps": 5868052072,
+      "training_wins": 110610,
+      "steps": 5868052072,
+      "active_steps_per_second": 7722188,
+      "training_window": {
+        "episodes": 663552,
+        "steps": 1280939253,
+        "win_rate": 0.11925365306712964,
+        "active_seconds": 151.30125719997886,
+        "active_steps_per_second": 8466150.755819226,
+        "decisions_per_episode": 1930.4278383608219,
+        "cells_per_100_decisions": 74.55557386998117,
+        "cells_per_second": 6311987.280698772
+      },
+      "greedy": {
+        "win_rate": 0.850708,
+        "loss_rate": 0.1485596,
+        "timeout_rate": 0.0007324,
+        "key_rate": 0.9517822,
+        "beat_dragon": 0.8897705,
+        "days_to_key": 53.6694883,
+        "days_to_win": 150.3225714,
+        "fights_won": 59.05896,
+        "hero_level": 5.4414062,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.7452829,
+        "window_min": 0.2998046875,
+        "window_max": 0.940185546875,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 44.08,
+          "quest": 15.11,
+          "army": 49.3,
+          "chest": 0.0,
+          "town": 32.15,
+          "return": 58.16,
+          "trade": 0.85,
+          "ruin": 1.26,
+          "step": 0.0
+        },
+        "checks_without_wins": 0,
+        "day_limit": 6,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.2095947,
+        "loss_rate": 0.6101074,
+        "timeout_rate": 0.1802979,
+        "key_rate": 0.8231201,
+        "beat_dragon": 0.46875,
+        "days_to_key": 120.9323743,
+        "days_to_win": 268.1077461,
+        "fights_won": 38.4957275,
+        "hero_level": 4.8984375,
+        "capital_loss_rate": 0.0021973,
+        "window_win_rate": 0.1167603,
+        "window_min": 0.02783203125,
+        "window_max": 0.2095947265625,
+        "tower_visits": 6554,
+        "tower_buys": 5897,
+        "goals_per_episode": {
+          "rest": 69.89,
+          "quest": 29.12,
+          "army": 21.85,
+          "chest": 10.12,
+          "town": 16.49,
+          "return": 92.6,
+          "trade": 8.37,
+          "ruin": 4.04,
+          "step": 39.92
+        },
+        "checks_without_wins": 0,
+        "day_limit": 1477,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 18,
+      "controls": 13,
+      "last_control_s": 1078.28,
+      "control_steps": 7132735907,
+      "training_wins": 347452,
+      "steps": 7132735907,
+      "active_steps_per_second": 7817044,
+      "training_window": {
+        "episodes": 638976,
+        "steps": 1264683835,
+        "win_rate": 0.37065867888621795,
+        "active_seconds": 152.5644589999938,
+        "active_steps_per_second": 8289504.929847727,
+        "decisions_per_episode": 1979.2352686172876,
+        "cells_per_100_decisions": 81.10216424170552,
+        "cells_per_second": 6722967.9030293785
+      },
+      "greedy": {
+        "win_rate": 0.8674316,
+        "loss_rate": 0.1157227,
+        "timeout_rate": 0.0168457,
+        "key_rate": 0.9394531,
+        "beat_dragon": 0.9044189,
+        "days_to_key": 51.2704002,
+        "days_to_win": 132.8923445,
+        "fights_won": 59.2416992,
+        "hero_level": 5.3131104,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.6695744,
+        "window_min": 0.0,
+        "window_max": 0.9219970703125,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 30.31,
+          "quest": 15.81,
+          "army": 40.16,
+          "chest": 9.96,
+          "town": 35.5,
+          "return": 54.4,
+          "trade": 0.86,
+          "ruin": 0.06,
+          "step": 0.0
+        },
+        "checks_without_wins": 3,
+        "day_limit": 138,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.4187012,
+        "loss_rate": 0.4549561,
+        "timeout_rate": 0.1263428,
+        "key_rate": 0.8415527,
+        "beat_dragon": 0.6462402,
+        "days_to_key": 94.975776,
+        "days_to_win": 256.6932945,
+        "fights_won": 49.9702148,
+        "hero_level": 5.1936035,
+        "capital_loss_rate": 0.0010986,
+        "window_win_rate": 0.3817984,
+        "window_min": 0.2530517578125,
+        "window_max": 0.505126953125,
+        "tower_visits": 11643,
+        "tower_buys": 8607,
+        "goals_per_episode": {
+          "rest": 70.91,
+          "quest": 25.98,
+          "army": 34.94,
+          "chest": 14.19,
+          "town": 19.96,
+          "return": 79.55,
+          "trade": 11.86,
+          "ruin": 4.63,
+          "step": 31.79
+        },
+        "checks_without_wins": 0,
+        "day_limit": 1035,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 21,
+      "controls": 12,
+      "last_control_s": 1248.3,
+      "control_steps": 8319684285,
+      "training_wins": 684899,
+      "steps": 8369673824,
+      "active_steps_per_second": 7893515,
+      "training_window": {
+        "episodes": 614400,
+        "steps": 1236937917,
+        "win_rate": 0.5492301432291666,
+        "active_seconds": 147.86330499999167,
+        "active_steps_per_second": 8365415.050069858,
+        "decisions_per_episode": 2013.2453076171876,
+        "cells_per_100_decisions": 87.88038696690708,
+        "cells_per_second": 7351559.117389276
+      },
+      "greedy": {
+        "win_rate": 0.7421875,
+        "loss_rate": 0.256958,
+        "timeout_rate": 0.0008545,
+        "key_rate": 0.977417,
+        "beat_dragon": 0.8903809,
+        "days_to_key": 57.3970276,
+        "days_to_win": 227.1291118,
+        "fights_won": 71.0845947,
+        "hero_level": 5.7181396,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.4816081,
+        "window_min": 0.0,
+        "window_max": 0.92919921875,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 44.4,
+          "quest": 23.39,
+          "army": 91.49,
+          "chest": 0.0,
+          "town": 25.78,
+          "return": 87.71,
+          "trade": 0.0,
+          "ruin": 0.22,
+          "step": 0.0
+        },
+        "checks_without_wins": 3,
+        "day_limit": 7,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.6047363,
+        "loss_rate": 0.2921143,
+        "timeout_rate": 0.1031494,
+        "key_rate": 0.9090576,
+        "beat_dragon": 0.7941895,
+        "days_to_key": 76.9149993,
+        "days_to_win": 251.2319338,
+        "fights_won": 64.4625244,
+        "hero_level": 5.5578613,
+        "capital_loss_rate": 0.0008545,
+        "window_win_rate": 0.5403239,
+        "window_min": 0.439453125,
+        "window_max": 0.6090087890625,
+        "tower_visits": 14506,
+        "tower_buys": 5685,
+        "goals_per_episode": {
+          "rest": 73.16,
+          "quest": 24.12,
+          "army": 57.4,
+          "chest": 11.68,
+          "town": 24.19,
+          "return": 79.63,
+          "trade": 13.58,
+          "ruin": 6.72,
+          "step": 30.62
+        },
+        "checks_without_wins": 0,
+        "day_limit": 845,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 24,
+      "controls": 14,
+      "last_control_s": 1438.7,
+      "control_steps": 9661574619,
+      "training_wins": 1124480,
+      "steps": 9661574619,
+      "active_steps_per_second": 7962874,
+      "training_window": {
+        "episodes": 663552,
+        "steps": 1291900795,
+        "win_rate": 0.6624665436921297,
+        "active_seconds": 153.00482300001022,
+        "active_steps_per_second": 8443529.881407162,
+        "decisions_per_episode": 1946.9473304277585,
+        "cells_per_100_decisions": 100.4704093397512,
+        "cells_per_second": 8483249.034573983
+      },
+      "greedy": {
+        "win_rate": 0.8924561,
+        "loss_rate": 0.1020508,
+        "timeout_rate": 0.0054932,
+        "key_rate": 0.9279785,
+        "beat_dragon": 0.9105225,
+        "days_to_key": 54.0281505,
+        "days_to_win": 188.803994,
+        "fights_won": 77.838623,
+        "hero_level": 5.8143311,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.8297817,
+        "window_min": 0.0286865234375,
+        "window_max": 0.948486328125,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 29.47,
+          "quest": 16.61,
+          "army": 105.51,
+          "chest": 0.0,
+          "town": 25.28,
+          "return": 68.34,
+          "trade": 0.0,
+          "ruin": 1.91,
+          "step": 0.0
+        },
+        "checks_without_wins": 0,
+        "day_limit": 45,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.7429199,
+        "loss_rate": 0.1772461,
+        "timeout_rate": 0.079834,
+        "key_rate": 0.9381104,
+        "beat_dragon": 0.8662109,
+        "days_to_key": 71.9886792,
+        "days_to_win": 250.2048965,
+        "fights_won": 75.2375488,
+        "hero_level": 5.7687988,
+        "capital_loss_rate": 0.0002441,
+        "window_win_rate": 0.6774118,
+        "window_min": 0.5709228515625,
+        "window_max": 0.742919921875,
+        "tower_visits": 5314,
+        "tower_buys": 1776,
+        "goals_per_episode": {
+          "rest": 73.08,
+          "quest": 21.15,
+          "army": 82.78,
+          "chest": 5.49,
+          "town": 26.51,
+          "return": 76.43,
+          "trade": 6.18,
+          "ruin": 9.68,
+          "step": 19.19
+        },
+        "checks_without_wins": 0,
+        "day_limit": 654,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 27,
+      "controls": 13,
+      "last_control_s": 1610.42,
+      "control_steps": 10879384757,
+      "training_wins": 1707477,
+      "steps": 10959497532,
+      "active_steps_per_second": 8012744,
+      "training_window": {
+        "episodes": 737280,
+        "steps": 1297922913,
+        "win_rate": 0.7907402886284722,
+        "active_seconds": 154.43073390000063,
+        "active_steps_per_second": 8404563.523219744,
+        "decisions_per_episode": 1760.4206176757812,
+        "cells_per_100_decisions": 118.70615624149937,
+        "cells_per_second": 9976734.307289293
+      },
+      "greedy": {
+        "win_rate": 0.0,
+        "loss_rate": 0.0646973,
+        "timeout_rate": 0.9353027,
+        "key_rate": 0.9796143,
+        "beat_dragon": 0.942627,
+        "days_to_key": 57.430405,
+        "days_to_win": 0.0,
+        "fights_won": 74.4290771,
+        "hero_level": 5.8862305,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.3640137,
+        "window_min": 0.0,
+        "window_max": 0.9229736328125,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 11.83,
+          "quest": 22.14,
+          "army": 227.19,
+          "chest": 0.0,
+          "town": 0.0,
+          "return": 90.58,
+          "trade": 0.0,
+          "ruin": 0.0,
+          "step": 0.0
+        },
+        "checks_without_wins": 7,
+        "day_limit": 7662,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.847168,
+        "loss_rate": 0.1072998,
+        "timeout_rate": 0.0455322,
+        "key_rate": 0.9622803,
+        "beat_dragon": 0.9151611,
+        "days_to_key": 61.3757453,
+        "days_to_win": 252.4873199,
+        "fights_won": 83.1022949,
+        "hero_level": 5.8907471,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.7881611,
+        "window_min": 0.7366943359375,
+        "window_max": 0.84716796875,
+        "tower_visits": 4022,
+        "tower_buys": 1481,
+        "goals_per_episode": {
+          "rest": 60.31,
+          "quest": 23.2,
+          "army": 114.82,
+          "chest": 3.16,
+          "town": 25.44,
+          "return": 71.03,
+          "trade": 4.46,
+          "ruin": 7.14,
+          "step": 11.91
+        },
+        "checks_without_wins": 0,
+        "day_limit": 373,
+        "decision_limit": 0
+      }
+    },
+    {
+      "minute": 30,
+      "controls": 12,
+      "last_control_s": 1795.92,
+      "control_steps": 12255167802,
+      "training_wins": 2440894,
+      "steps": 12292922089,
+      "active_steps_per_second": 8052423,
+      "training_window": {
+        "episodes": 860160,
+        "steps": 1333424557,
+        "win_rate": 0.8526518322172619,
+        "active_seconds": 158.85326019996864,
+        "active_steps_per_second": 8394064.782311993,
+        "decisions_per_episode": 1550.2052606491816,
+        "cells_per_100_decisions": 137.5509960703386,
+        "cells_per_second": 11546119.718859645
+      },
+      "greedy": {
+        "win_rate": 0.0,
+        "loss_rate": 0.078125,
+        "timeout_rate": 0.921875,
+        "key_rate": 0.9606934,
+        "beat_dragon": 0.9313965,
+        "days_to_key": 54.5678526,
+        "days_to_win": 0.0,
+        "fights_won": 73.581665,
+        "hero_level": 5.864624,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.0,
+        "window_min": 0.0,
+        "window_max": 0.0,
+        "tower_visits": 0,
+        "tower_buys": 0,
+        "goals_per_episode": {
+          "rest": 21.59,
+          "quest": 20.52,
+          "army": 214.69,
+          "chest": 0.0,
+          "town": 0.0,
+          "return": 81.72,
+          "trade": 0.0,
+          "ruin": 0.0,
+          "step": 0.0
+        },
+        "checks_without_wins": 12,
+        "day_limit": 7552,
+        "decision_limit": 0
+      },
+      "sampled": {
+        "win_rate": 0.8508301,
+        "loss_rate": 0.0992432,
+        "timeout_rate": 0.0499268,
+        "key_rate": 0.9604492,
+        "beat_dragon": 0.9188232,
+        "days_to_key": 59.7484748,
+        "days_to_win": 258.0674319,
+        "fights_won": 86.3041992,
+        "hero_level": 6.0999756,
+        "capital_loss_rate": 0.0,
+        "window_win_rate": 0.8537191,
+        "window_min": 0.8414306640625,
+        "window_max": 0.8648681640625,
+        "tower_visits": 1888,
+        "tower_buys": 745,
+        "goals_per_episode": {
+          "rest": 57.76,
+          "quest": 23.84,
+          "army": 120.93,
+          "chest": 1.42,
+          "town": 25.67,
+          "return": 69.21,
+          "trade": 1.95,
+          "ruin": 14.23,
+          "step": 12.26
+        },
+        "checks_without_wins": 0,
+        "day_limit": 409,
+        "decision_limit": 0
+      }
+    }
+  ],
+  "highlight": {
+    "criterion": "Earliest delivery, then fewest decisions, mode order, episode index",
+    "modes": {
+      "greedy": {
+        "episodes": 65536,
+        "victories": 0
+      },
+      "sampled": {
+        "episodes": 65536,
+        "victories": 56158,
+        "day": 136,
+        "same_day": 1,
+        "decisions": 1007,
+        "index": 20089,
+        "median_win_day": 258.0
+      }
+    },
+    "seed": 3854002675,
+    "weights_sha256": "0682b232146b5c284149acefbab514e4c8e2ac9c9cb62e0f8612b1c02dda4643",
+    "mode": "sampled",
+    "index": 20089,
+    "day": 136,
+    "decisions": 1007,
+    "file": "replay-sampled-20089.html",
+    "verified_warp_start": 20064,
+    "totals": {
+      "walks": 1160,
+      "key_days": 56,
+      "dragon_days": 108,
+      "defeated": 65,
+      "hero_levels": 6,
+      "town_captures": 3,
+      "bags_opened": 10,
+      "spell_casts": 32,
+      "skill_picks": 2,
+      "party_defenses": 4,
+      "garrison_battles": 0,
+      "guardian_hp": 900,
+      "final_gold": 2235
+    },
+    "milestones": [
+      {
+        "day": 1,
+        "decision": 0,
+        "name": "Легионы отправляются в поход",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 1,
+        "decision": 0,
+        "name": "Четыре отряда идут к столице",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 1,
+        "decision": 4,
+        "name": "В отряд принят Сектант",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 2,
+        "decision": 8,
+        "name": "Атака на столицу",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 2,
+        "decision": 14,
+        "name": "Атака на столицу",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 2,
+        "decision": 27,
+        "name": "В отряд принят Одержимый",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 3,
+        "decision": 32,
+        "name": "Атака на столицу",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 3,
+        "decision": 42,
+        "name": "Атака на столицу",
+        "yx": [
+          11,
+          16
+        ]
+      },
+      {
+        "day": 20,
+        "decision": 180,
+        "name": "Альдерик получает приказ преследовать Герцога",
+        "yx": [
+          14,
+          7
+        ]
+      },
+      {
+        "day": 26,
+        "decision": 217,
+        "name": "Победа в бою · Альдерик",
+        "yx": [
+          33,
+          25
+        ]
+      },
+      {
+        "day": 56,
+        "decision": 371,
+        "name": "Получен рунический ключ",
+        "yx": [
+          61,
+          4
+        ]
+      },
+      {
+        "day": 56,
+        "decision": 371,
+        "name": "Победа в бою · Древняя крепость гномов",
+        "yx": [
+          61,
+          4
+        ]
+      },
+      {
+        "day": 69,
+        "decision": 458,
+        "name": "Взят город Ницерил",
+        "yx": [
+          25,
+          5
+        ]
+      },
+      {
+        "day": 77,
+        "decision": 528,
+        "name": "Засада нежити",
+        "yx": [
+          37,
+          21
+        ]
+      },
+      {
+        "day": 77,
+        "decision": 528,
+        "name": "Нападение · Зомби",
+        "yx": [
+          37,
+          21
+        ]
+      },
+      {
+        "day": 87,
+        "decision": 585,
+        "name": "Взят город Балу",
+        "yx": [
+          36,
+          24
+        ]
+      },
+      {
+        "day": 90,
+        "decision": 614,
+        "name": "Умение · Природная броня",
+        "yx": [
+          50,
+          29
+        ]
+      },
+      {
+        "day": 103,
+        "decision": 702,
+        "name": "Взят город Келлара",
+        "yx": [
+          61,
+          26
+        ]
+      },
+      {
+        "day": 108,
+        "decision": 752,
+        "name": "Погоня у дракона",
+        "yx": [
+          56,
+          40
+        ]
+      },
+      {
+        "day": 108,
+        "decision": 763,
+        "name": "Победа в бою · Зелёный дракон",
+        "yx": [
+          56,
+          43
+        ]
+      },
+      {
+        "day": 111,
+        "decision": 779,
+        "name": "Победа в бою · Метатель топоров",
+        "yx": [
+          60,
+          31
+        ]
+      },
+      {
+        "day": 113,
+        "decision": 810,
+        "name": "Победа в бою · Бродульф",
+        "yx": [
+          64,
+          32
+        ]
+      },
+      {
+        "day": 130,
+        "decision": 954,
+        "name": "Скальный гигант начинает погоню",
+        "yx": [
+          31,
+          44
+        ]
+      },
+      {
+        "day": 132,
+        "decision": 977,
+        "name": "Победа в бою · Скальной гигант",
+        "yx": [
+          34,
+          44
+        ]
+      },
+      {
+        "day": 135,
+        "decision": 999,
+        "name": "Умение · Мощь",
+        "yx": [
+          16,
+          42
+        ]
+      },
+      {
+        "day": 136,
+        "decision": 1007,
+        "name": "Ключ доставлен",
+        "yx": [
+          12,
+          39
+        ]
+      }
+    ],
+    "final_party": [
+      {
+        "name": "Адский рыцарь",
+        "level": 4,
+        "hp": 270
+      },
+      {
+        "name": "Герцог",
+        "level": 6,
+        "hp": 259
+      },
+      {
+        "name": "Адский рыцарь",
+        "level": 4,
+        "hp": 270
+      },
+      {
+        "name": "Пандемонеус",
+        "level": 4,
+        "hp": 135
+      },
+      {
+        "name": "Пандемонеус",
+        "level": 4,
+        "hp": 135
+      }
+    ],
+    "casts": {
+      "Заклинание · Сон разума": 32
+    },
+    "frames": 1714,
+    "route_analysis": {
+      "goals": {
+        "rest": 41,
+        "quest": 20,
+        "army": 67,
+        "chest": 2,
+        "town": 10,
+        "return": 50,
+        "trade": 0,
+        "ruin": 1,
+        "step": 1
+      },
+      "after_key": {
+        "rest": 22,
+        "quest": 0,
+        "army": 61,
+        "chest": 0,
+        "town": 10,
+        "return": 30,
+        "trade": 0,
+        "ruin": 1,
+        "step": 1
+      },
+      "route_choices_outside_argmax": 35,
+      "quest_choices_outside_argmax": 0,
+      "last_order": {
+        "day": 136,
+        "decision": 1007,
+        "action": "army",
+        "destination": [
+          8,
+          37
+        ],
+        "enemy": "S103KC0074",
+        "squad": "Гном, Холмовой гигант, Гном, Метатель топоров, Арбалетчик",
+        "probability": 0.8493236899375916,
+        "quest_probability": 0.00019178827642463148,
+        "end_yx": [
+          12,
+          39
+        ]
+      }
+    }
+  },
+  "replay_checks": {
+    "holdout_totals_verified": [
+      "greedy",
+      "sampled"
+    ],
+    "recorded_batch_size": 32,
+    "mask_checks": true
+  },
+  "policy_after_key": {
+    "source": "actions.npy",
+    "alive_leader_route_rows": 1024,
+    "quest_argmax_rows": 19,
+    "constraints": [
+      "All eight towns owned",
+      "All seven ruins cleared",
+      "At least three nights since a victory or a new best distance"
+    ],
+    "note": "Necessary conditions in this learned policy, not game rules. State codes are not visit frequencies. The greedy holdout cleared no ruins other than the one with the key.",
+    "non_key_ruins_greedy": 0
+  }
+}

@@ -94,6 +94,11 @@ EXPORT void predict(const float *features,const float *weights,float *raw,float 
     int s=network<false>(q,features,weights,nullptr);
     int t=threadIdx.x;
     if(s<0) return;
+#ifdef WILD_ROUTES
+    if(s==0 && t==0) nav_weights=weights;
+    if(!(t&1) && nav_state(s))
+        for(int j=0;j<9;++j) nav_base[s][j]=q.y[t/2][j];
+#endif // WILD_ROUTES
     #pragma unroll
     for(int k=0;k<8;k++) raw[s*16+(t%2)*8+k]=q.y[t/2][(t%2)*8+k];
     if(!(t&1)) distribution<false>(s,q.y[t/2],old,v,cdf,best,nullptr,nullptr,nullptr,0,0,0);
@@ -111,12 +116,19 @@ EXPORT void select_active(const Batch *stats,int *active) {
     if(seen) active[POLICY_BANKS+bank_offset(bank)+atomicAdd(active+bank,1)]=s;
 }
 
-#ifdef WORLD_MAGIC
-// Only visited magic rows need a fresh softmax before the joint PPO loss.
+#ifdef WILD_ROUTES
+#include "wild_route_loss.cuh"
+#endif // WILD_ROUTES
+#ifdef JOINT_POLICY
+// Only visited conditional policy rows need a fresh softmax before the joint PPO loss.
 // The ordinary cache and critic remain frozen at the rollout policy.
 EXPORT void cast_ratios(const float *features,const float *weights,const int *active,
                         const float *old,float *ratio,Batch *stats) {
-    if(blockIdx.x*ROWS<CAST_ROOT) return;
+#ifdef WILD_ROUTES
+    if(blockIdx.x*ROWS>=FIELD_ID && blockIdx.x*ROWS<JOINT_ROOT) return;
+#else // WILD_ROUTES
+    if(blockIdx.x*ROWS<JOINT_ROOT) return;
+#endif // WILD_ROUTES
     int bank=bank_for(blockIdx.x);
     if(blockIdx.x*ROWS>=active[bank]+bank_offset(bank)) return;
     __shared__ Tile q;
@@ -124,6 +136,15 @@ EXPORT void cast_ratios(const float *features,const float *weights,const int *ac
     if((threadIdx.x&1) || s<0) return;
     int mask=mask_for(s);
     const float *z=q.y[threadIdx.x/2];
+#ifdef WILD_ROUTES
+    if(s<JOINT_ROOT) {
+        if(nav_state(s)) for(int j=0;j<9;++j) {
+            nav_base[s][j]=z[j];
+            stats[s*9+j].positive=0.f;
+        }
+        return;
+    }
+#endif // WILD_ROUTES
     float peak=-1.e30f,denom=0.f,p[9];
     #pragma unroll
     for(int a=0;a<9;++a) if(mask&(1<<a)) peak=fmaxf(peak,z[a]);

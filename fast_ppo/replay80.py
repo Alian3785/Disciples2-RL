@@ -10,11 +10,11 @@ import numpy as np
 
 import march as arena
 import train
-from cuda_driver import Cuda, I, U
+from cuda_driver import Cuda, DEV, I, U
 
 ROOT = Path(__file__).resolve().parent
 RUN = "march80_1h_20261227_a_extended2"
-MAX_ROWS, WORDS, WARP = 32768, arena.TRACE_WORDS, 32
+MAX_ROWS, WARP = 32768, 32
 
 RECORDER = r"""
 EXPORT void capture(const Dist *dist, const int *greedy, u32 *path, u64 *log,
@@ -38,6 +38,10 @@ EXPORT void capture(const Dist *dist, const int *greedy, u32 *path, u64 *log,
 
 def instrumented(source):
     # Event layout is owned by Episode.record, including promotions and sales.
+    if arena.OBJECTIVE in arena.CAMPAIGNS:
+        # A map frame stores every mobile stack. Avoid expanding the same
+        # campaign serializer at every action in both simulation kernels.
+        source=source.replace("D void record(", "__device__ __noinline__ void record(")
     return "#define RECORD_MARCH 1\n" + source + "\n" + RECORDER
 
 
@@ -65,6 +69,36 @@ def read_run(run):
 
 def record(run, mode, start):
     meta, src, w, sha = read_run(run)
+    yield from _record(run, mode, start, meta, src, w, sha)
+
+
+def record_control(run, checkpoint, report, start):
+    """Replay a saved periodic S143 control without treating it as the final holdout."""
+    settings = arena.configure_run(run)
+    src = train.cuda_source(arena)
+    if arena.OBJECTIVE != arena.WILD or arena.signature(src) != settings["signature"]:
+        raise ValueError("The simulation does not match the recorded S143 control.")
+    checks = [r for line in (run/"curve.jsonl").read_text(encoding="utf-8").splitlines()
+              if line.endswith("}") and (r := json.loads(line))["phase"] == "control"]
+    index, mode = report["control"], report["mode"]
+    if mode not in ("sampled", "greedy") or not 0 <= index < len(checks):
+        raise ValueError("Invalid control index or policy mode")
+    row = checks[index]
+    seed = (settings["seed"] + 0x234567 + 2 * index) % (1 << 31)
+    sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    if (report["update"] != row["update"] or report["seed"] != seed or
+            report["sha256"] != sha or report["episodes"] != row[mode]["episodes"] or
+            report["matched_counters"] != len(row[mode]["totals"])):
+        raise ValueError("Control weights or statistics do not match the log.")
+    with np.load(checkpoint) as w:
+        weights = np.concatenate([w[key].reshape(arena.BANKS, -1) for key in ("w1", "w2")], axis=1)
+    meta = dict(row, holdout_seed=seed, arena_signature=settings["signature"])
+    yield from _record(run/checkpoint.stem, mode, start, meta, src, weights.astype(np.float32), sha)
+
+
+def _record(run, mode, start, meta, src, w, sha):
+    words = arena.TRACE_WORDS
+    step_shift = 33 if arena.OBJECTIVE in arena.CAMPAIGNS else 32
     counters = train.COUNTERS + arena.EXTRA_COUNTERS
     if start % WARP or start < 0 or start + WARP > meta[mode]["episodes"]:
         raise ValueError("Expected an aligned warp within the holdout sample.")
@@ -81,12 +115,18 @@ def record(run, mode, start):
         gpu.prepare("predict", (size + 63) // 64, 128, gpu.upload(arena.features()), gpu.upload(w),
                     gpu.alloc(size * 64), probs, gpu.alloc(size * 4), dist, best)()
         path = gpu.alloc(arena.LIMIT * WARP * arena.PATH_BYTES)
-        log = gpu.alloc(WARP * MAX_ROWS * WORDS * 8)
+        log = gpu.alloc(WARP * MAX_ROWS * words * 8)
         out = gpu.alloc(WARP * (len(counters) + 1) * 4)
         gpu.prepare("capture", 1, WARP, dist, best, path, log, out, U(seed), I(start), I(greedy))()
         counts = gpu.download(out, (WARP, 1 + len(counters)))
         trail = gpu.download(path, (arena.LIMIT, WARP), np.uint32)
-        traces = gpu.download(log, (WARP, MAX_ROWS, WORDS), np.uint64)
+        if np.any((counts[:,0]<=0) | (counts[:,0]>=MAX_ROWS)):
+            raise RuntimeError("Empty or truncated March event trace")
+        # A map frame can include a full fog bitmap. Copying capacity instead
+        # of the live rows would retain nearly 1 GB per replay warp on S100.
+        pitch=MAX_ROWS*words*np.dtype(np.uint64).itemsize
+        traces=[gpu.download(DEV(log.value+i*pitch),(int(rows),words),np.uint64)
+                for i,rows in enumerate(counts[:,0])]
         pr = gpu.download(probs, (size, 9), np.float32)
         argmax = gpu.download(best, size)
         # Reproduce the same 32 indices in the ordinary forward-only kernel
@@ -103,7 +143,7 @@ def record(run, mode, start):
             raise RuntimeError("The event recorder disagrees with the ordinary rollout.")
     finally:
         gpu.close()
-    if greedy and start==0:
+    if greedy and start==0 and not arena.CONTEXT_ROUTES:
         # Keep the actual GPU argmax for paired horizon comparisons. This
         # removes differences between NumPy tanh and CUDA for tied choices.
         folder = ROOT / ".cache" / run.name
@@ -113,34 +153,69 @@ def record(run, mode, start):
     legal = arena.action_mask()
     for i, count in enumerate(counts):
         n = int(count[1] + count[2])
-        trace = traces[i, :count[0]]
+        trace = traces[i]
         moves = trail[:n, i]
-        if arena.MAGIC or (arena.GEAR and arena.GEAR.tools):
-            ids, chosen = np.divmod(moves & ((1<<20)-1), 9)
-        else:
-            ids = moves & 65535
-            chosen = (moves >> 16) & 15
+        ids, chosen = np.divmod(moves & ((1<<20)-1), 9)
         steps = trace[(trace[:, 0] & 255) == 24]
+        probs, best_actions = pr[ids], argmax[ids]
+        if arena.CONTEXT_ROUTES:
+            # Identical base rows may have different probabilities in one
+            # replay. Use the actual per-step CUDA softmax, including zeros.
+            routed=steps[:,23]==1
+            sub=arena.LANDMARK+6144+5*256+64
+            expected=(ids<4096) | ((ids>=arena.GOAL)&(ids<arena.LANDMARK))
+            if arena.OBJECTIVE==arena.SEAL:
+                expected|=(ids>=4352)&(ids<5120)
+            else:
+                expected|=(ids>sub)&(ids<sub+72)
+            if not np.array_equal(expected,routed):
+                raise ValueError("Missing or unexpected navigation context")
+            defense=steps[:,23]==2
+            expected_defense=(((ids>=5120)&(ids<arena.GOAL)) |
+                              ((ids>=arena.LANDMARK+2048)&(ids<arena.LANDMARK+6144)))
+            if not np.array_equal(expected_defense & arena.WILD_DEFENSE,defense):
+                raise ValueError("Missing or unexpected S143 garrison context")
+            if arena.WILD_DEFENSE:
+                counters_here=dict(zip(counters,map(int,count[1:]),strict=True))
+                threats=steps[defense,27]
+                active=(threats&255)>0
+                early=active & (((threats>>8)&255)>1)
+                if (routed.sum()!=counters_here["nav_choices"] or defense.sum()!=counters_here["fort_choices"] or
+                        active.sum()!=counters_here["fort_alerts"] or early.sum()!=counters_here["fort_early_alerts"]):
+                    raise ValueError("S143 observation counts differ from the replay")
+            routed|=defense
+            prob=steps[routed,7:16].astype(np.uint32).view(np.float32)
+            if not np.isfinite(prob).all() or (prob<0).any() or np.any(prob[~legal[ids[routed]]]):
+                raise ValueError("Invalid contextual action probabilities")
+            probs[routed]=prob
+            best_actions[routed]=prob.argmax(axis=1)
         if (count[0] >= MAX_ROWS or int(trace[-1, 0]) & 255 != 17 or len(steps) != n
             or not np.array_equal(steps[:, 5] & 0xffffffff, ids)
             or not np.array_equal(steps[:, 5] >> 32, chosen)
-            or not np.array_equal(steps[:, 0] >> 32, np.arange(1, n + 1))
-            or not np.all(legal[ids, chosen]) or (greedy and not np.array_equal(argmax[ids], chosen))
-            or not np.allclose(pr[ids].sum(axis=1), 1.0, atol=1e-6)):
+            or not np.array_equal(steps[:, 0] >> step_shift, np.arange(1, n + 1))
+            or not np.all(legal[ids, chosen]) or (greedy and not np.array_equal(best_actions, chosen))
+            or not np.allclose(probs.sum(axis=1), 1.0, atol=1e-6)):
             raise ValueError(f"Decision stream mismatch in episode {i + start}")
-        factors = {}
+        paired = (ids >= arena.SKILLS.root)
         if arena.MAGIC:
-            paired = (ids >= arena.MAGIC.root) & (chosen > 0)
-            if not np.array_equal(steps[:,6]!=0,paired):
-                raise ValueError("Missing or unexpected conditional spell draw")
-            child, action = np.divmod(steps[paired,6], 9)
-            if (not np.all(legal[child,action]) or not np.all(child>=arena.MAGIC.leaves[0])
-                    or (greedy and not np.array_equal(argmax[child],action))):
-                raise ValueError("Invalid conditional spell distribution")
-            factors = {int(s):pr[s].tolist() for s in np.unique(child)}
+            paired |= (ids >= arena.MAGIC.root) & (chosen > 0)
+        if not np.array_equal(steps[:,6]!=0,paired):
+            raise ValueError("Missing or unexpected conditional skill or spell draw")
+        child, action = np.divmod(steps[paired,6], 9)
+        skill = ids[paired] >= arena.SKILLS.root
+        parents = chosen[paired]
+        if (np.any(child >= arena.STATES) or not np.all(legal[child,action])
+                or np.any(parents[skill] == 0)
+                or np.any(ids[paired][skill] >= arena.SKILLS.leaves[0])
+                or np.any((child[skill]-arena.SKILLS.root)//1024 != parents[skill])
+                or (arena.MAGIC and np.any((child[~skill] < arena.MAGIC.leaves[0]) |
+                                           (child[~skill] >= arena.SKILLS.root)))
+                or (greedy and not np.array_equal(argmax[child],action))):
+            raise ValueError("Invalid conditional skill or spell distribution")
+        factors = {int(s):pr[s].tolist() for s in np.unique(child)}
         yield dict(seed=seed, mode=mode, index=start + i, sha=sha, factors=factors,
                    stats=dict(zip(counters, map(int, count[1:]), strict=True)), rows=trace,
-                   moves=moves, probs=pr[ids])
+                   moves=moves, probs=probs)
 
 
 def cache_path(run, mode, index):
@@ -177,6 +252,15 @@ if __name__ == "__main__":
     fields = ("wins", "nights", "survivors", "battle_count", "mizrael_first_wins", "mizrael_rounds",
               "mizrael_first_protected_pair", "mizrael_first_accuracy_incubi", "summons", "deaths",
               "hires", "upgrades", "combat_50", "combat_100", "combat_200", "combat_life", "use_iron_skin","hire_5", "swaps", "lessons", "purchases", "use_invulnerability", "end_two_incubi")
+    objective=json.loads((args.run/"clock.json").read_bytes()).get("objective")
+    if objective==arena.WILD:
+        fields=("wins","nights","survivors","battle_count","shornhelm","allemon_killed","gumtik_killed",
+                "garrison_battles","garrison_wins","capital_losses","hero_levels","reserve_hires",
+                "reserve_transfers","city_transfers","rod_count","thief_uses","attacker_casts")
+    elif objective==arena.SALTY:
+        fields=("wins","nights","survivors","battle_count","key_acquired","dragon_beaten",
+                "garrison_battles","garrison_wins","party_defenses","capital_losses","hero_levels",
+                "town_captures","ruins_cleared","bags_opened","spell_casts","skill_picks")
     print("index", *fields)
     for result in record(args.run, args.mode, args.start):
         save(args.run, result)

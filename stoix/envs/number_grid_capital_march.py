@@ -1,11 +1,9 @@
 """Automatic route and temporary action lock for Default Capital 2."""
-from collections import deque
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from stoix.envs.number_grid_legacy import DIRECTIONS
+from stoix.envs.number_grid_guardian_route import guardian_terrain_distances
 
 
 class CapitalMarch:
@@ -19,26 +17,13 @@ class CapitalMarch:
         target = tuple(env.map_config['opponent_positions'][self.target])
         cities = [tuple(p['position']) for p in env.territory.cities]
         blocked = set(env.territory.impassable_cells)
-        if target in blocked:
-            raise ValueError('Mizrael must be on an attackable entrance tile')
         self.unreachable = size*size+1
-        distances = []
+        distances = [guardian_terrain_distances(size, target, blocked)]
         # A dead leader may be refused entry into hostile cities. Their handful
         # of entrance tiles is the only changing passability on this map.
-        for bits in range(1 << len(cities)):
+        for bits in range(1, 1 << len(cities)):
             excluded = blocked | {p for i, p in enumerate(cities) if bits & (1 << i)}
-            distance = np.full((size, size), self.unreachable, np.int32)
-            distance[target] = 0
-            queue = deque([target])
-            while queue:
-                row, col = queue.popleft()
-                for dr, dc in DIRECTIONS:
-                    tile = row+dr, col+dc
-                    if (0 < tile[0] < size-1 and 0 < tile[1] < size-1 and tile not in excluded
-                            and distance[tile] == self.unreachable):
-                        distance[tile] = distance[row, col]+1
-                        queue.append(tile)
-            distances.append(distance)
+            distances.append(guardian_terrain_distances(size, target, excluded - {target}))
         if distances[0][tuple(env.map_config['agent_position'])] == self.unreachable:
             raise ValueError('No route from the starting party to Mizrael')
         self.distances = jnp.asarray(np.stack(distances))

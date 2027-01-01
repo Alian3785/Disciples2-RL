@@ -1,8 +1,32 @@
-"""Shortest routes for the party's automatic march to a capital guard."""
+"""Shortest distances and routes to a capital guard."""
+from collections import deque
+
 import jax
 import jax.numpy as jnp
+import numpy as np
+
+from stoix.envs.number_grid_legacy import DIRECTIONS
 
 UNREACHABLE = 65535
+
+
+def guardian_terrain_distances(size, target, blocked):
+    """Count legal terrain steps to a fixed guard tile, ignoring army occupancy."""
+    if target in blocked:
+        raise ValueError('Mizrael must be on an attackable entrance tile')
+    unreachable = size * size + 1
+    distances = np.full((size, size), unreachable, np.int32)
+    distances[target] = 0
+    queue = deque([target])
+    while queue:
+        row, column = queue.popleft()
+        for dr, dc in DIRECTIONS:
+            tile = row + dr, column + dc
+            if (0 < tile[0] < size-1 and 0 < tile[1] < size-1 and tile not in blocked
+                    and distances[tile] == unreachable):
+                distances[tile] = distances[row, column] + 1
+                queue.append(tile)
+    return distances
 
 
 def _adjacent(tiles):

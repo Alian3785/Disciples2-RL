@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from stoix.envs.number_grid_buildings import CATALOG as BUILDING_CATALOG
 from stoix.envs.number_grid_capital_clearance_reward import (
-    BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS, FACTION_BRANCH_CHART_UNITS,
+    BRANCH_BUILDINGS_FIELD, BRANCH_EVOLUTION_FIELDS, FACTION_BRANCH_CHART_UNITS, GUARDIAN_APPROACH_FIELDS,
 )
 
 # Means include completed episodes only. Battle victories, hiring and potion use show the last
@@ -47,8 +47,14 @@ CAMPAIGN_CHARTS = (
 )
 BRANCH_BUILDINGS_CHART = f'campaign/window/{BRANCH_BUILDINGS_FIELD}_mean'
 BRANCH_UNIT_CHARTS = {unit: f'campaign/window/{field}_mean' for unit, field in BRANCH_EVOLUTION_FIELDS.items()}
+UNIT_TYPE_LOCK_CHART = 'campaign/window/unit_type_lock_episodes_rate'
+GUARDIAN_ENTRY_BONUS_CHART = 'campaign/completed/capital_guardian_bonuses_mean'
+GUARDIAN_APPROACH_CHART = ('Получены бонусы за подход к Мизраэлю',
+                          tuple(f'campaign/{field}_total' for field in GUARDIAN_APPROACH_FIELDS.values()))
 CHART_TITLES = {
     BRANCH_BUILDINGS_CHART: 'Зданий целевых веток на эпизод — последние 100 эпизодов',
+    UNIT_TYPE_LOCK_CHART: 'Доля эпизодов с закреплением формы бойца — последние 100 эпизодов',
+    **{f'campaign/{field}_total': f'Рубеж {distance} клеток' for distance, field in GUARDIAN_APPROACH_FIELDS.items()},
     **{BRANCH_UNIT_CHARTS[unit]: f'{name} — доля эпизодов с эволюцией, последние 100 эпизодов'
        for units in FACTION_BRANCH_CHART_UNITS.values() for unit, name in units.items()},
     'campaign/mean_seconds_per_million_steps': 'Секунд на 1 млн шагов — в среднем с начала запуска',
@@ -95,7 +101,7 @@ CHART_TITLES = {
     'campaign/window/capital_health_effects_when_reached_mean': 'Эффектов постоянного HP — в эпизодах с Мизраэлем (последние 100)',
     'campaign/window/capital_guardian_rounds_when_reached_mean': 'Новых раундов — в эпизодах с Мизраэлем (последние 100)',
     'campaign/completed/capital_entry_strength_mean': 'Сила армии при первом входе к Мизраэлю — на эпизод',
-    'campaign/completed/capital_guardian_bonuses_mean': 'Бой с Мизраэлем после 70+ побед (+10) — доля эпизодов',
+    GUARDIAN_ENTRY_BONUS_CHART: 'Бонус за вход в бой с Мизраэлем — доля эпизодов',
     'campaign/window/capital_bot_heroes_defeated_mean': 'Побед над героями бота Империи на эпизод — последние 100 эпизодов',
     'campaign/window/experience_gained_mean': 'Опыт, полученный бойцами агента, на эпизод — последние 100 эпизодов',
     'campaign/window/capital_incubi_mean': 'Инкубов в отряде — максимум за эпизод, последние 100 эпизодов',
@@ -172,7 +178,8 @@ def map_charts(game_map):
     """Map-specific panels: a name is one metric; a (title, metrics) pair is one multi-line panel."""
     from numbergrid_campaign import captor_metric_names
     captors = tuple(captor_metric_names(game_map).values())
-    return ((OBJECTIVE_ITEM_CHARTS if game_map.get('objective_item') else ())
+    return (((UNIT_TYPE_LOCK_CHART,) if game_map.get('unit_type_locks') else ())
+            + (OBJECTIVE_ITEM_CHARTS if game_map.get('objective_item') else ())
             + (TRACKED_ENEMY_CHARTS if game_map.get('tracked_enemy') is not None else ())
             + (CAMPAIGN_EVENT_CHARTS+((CAPTOR_CHART, captors),) if captors else ())
             + (SABOTAGE_CHARTS if game_map.get('thief_poison') else ())
@@ -200,7 +207,15 @@ def comet_campaign_charts(game_map=None):
     game_map = game_map or {}
     if game_map.get('campaign_objective') == 'capital_guardian':
         supplies = (GUARDIAN_POTION_CHART,) if game_map.get('capital_guardian_reserve_supplies') else ()
-        return CAMPAIGN_CHARTS[:3] + supplies + faction_branch_charts(game_map) + CAMPAIGN_CHARTS[3:]
+        locks = (UNIT_TYPE_LOCK_CHART,) if game_map.get('unit_type_locks') else ()
+        approach = (GUARDIAN_APPROACH_CHART,) if game_map.get('capital_guardian_approach_rewards') else ()
+        charts = CAMPAIGN_CHARTS[:3] + locks + supplies + approach + faction_branch_charts(game_map) + CAMPAIGN_CHARTS[3:]
+        bonus = game_map.get('capital_guardian_first_battle_reward')
+        if bonus:
+            clearance = game_map.get('capital_guardian_first_battle_clearance_pct', 0)
+            label = f'Первый бой с Мизраэлем после {clearance}% зачистки (+{bonus:g}) — доля эпизодов'
+            charts = tuple((label, (chart,)) if chart == GUARDIAN_ENTRY_BONUS_CHART else chart for chart in charts)
+        return charts
     charts = tuple(name for name in CAMPAIGN_CHARTS if name not in CAPITAL_CHARTS)
     return charts[:3] + map_charts(game_map) + charts[3:]
 
@@ -213,6 +228,8 @@ def comet_view_name(game_map=None):
             else VIEW_NAME)
     if game_map.get('capital_guardian_reserve_supplies'):
         name = f'{name} — Сбор зелий'
+    if game_map.get('capital_guardian_approach_rewards'):
+        name = f'{name} — Подход к столице'
     if game_map.get('campaign_objective') == 'capital_guardian' and faction_branch_charts(game_map):
         faction = BUILDING_CATALOG['factions'][game_map['faction']]['name']
         name = f'{name} — {faction}'

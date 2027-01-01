@@ -24,25 +24,26 @@ D bool imperial_open(const Episode &ep) {
 // Direct attacks on city and Imperial gates require a living leader.
 // The elite is always attackable, even by a single inexperienced unit.
 D int movement_mask(const Party &p,const Episode &ep,int mask,int bearing) {
-    int codes=gated_steps[ep.pos];
+    int codes=gated_steps[ep.land.tile(ep.pos)];
     if(!codes) return mask;
     #pragma unroll
     for(int i=0;i<8;i++) {
         int d=rotate_action[bearing*8+i];
         if(!(codes&bit(d))) continue;
-        int gate=zone_at[ep.pos+delta[d]];
+        int gate=march_zone(ep,ep.pos+delta[d]);
         if(ep.remaining.has(gate)?(!p.alive() || (gate==MIZRAEL && !imperial_open(ep))):(gate>=RUIN_FIRST && gate<MIZRAEL)) mask&=~bit(i);
     }
     return mask;
 }
 
 D int travel_profile(const Party &p,const Episode &ep) {
-    if(p.alive() && army[8]) return 0;
+    if(p.alive() && army[7]) return 0;
     int clear=0;
 #ifdef MIXED_TERRAIN
 #ifdef HERO_EQUIPMENT
     if(p.alive()) clear=int(p.kit.faster(T_FOREST))+2*int(p.kit.faster(T_WATER));
 #endif
+    clear|=int(p.forestwalk());
 #ifdef WORLD_MAGIC
     clear|=int(bool(ep.enchantments&FOREST_SPELLS))+2*int(bool(ep.enchantments&WATER_SPELLS));
 #endif
@@ -51,14 +52,14 @@ D int travel_profile(const Party &p,const Episode &ep) {
 }
 
 D int enter_tile(Party &p,Episode &ep,int dest,int &mp) {
-    int zone=zone_at[dest];
+    int zone=march_zone(ep,dest);
     bool contact=ep.remaining.has(zone);
     if(zone>=RUIN_FIRST && zone<MIZRAEL && !contact) return -1;
     if(contact && zone>=CITY_FIRST && !p.alive()) return -1;
     if(contact && zone==MIZRAEL && !imperial_open(ep)) return -1;
-    if(!contact || (site_at[dest]!=zone && zone_at[ep.pos]!=zone)) {
+    if(!contact || (march_site(ep,dest)!=zone && march_zone(ep,ep.pos)!=zone)) {
         ep.pos=dest;
-        int type=travel_terrain[dest], profile=travel_profile(p,ep);
+        int type=travel_terrain[ep.land.tile(dest)], profile=travel_profile(p,ep);
         int spent=min(mp,tile_cost[profile*4+type]);
         mp-=spent;
         ++ep.m[M_walk_plain+type];
@@ -94,15 +95,16 @@ D int special_mask(const Party &p,const Episode &ep) {
     int gems=(p.bags>>GEM_FIRST)<<4;
     if(!p.alive()) return gems;
     return gems | int(!trainer_access[ep.pos]) | (int(!merc_access[ep.pos] && !ep.m[M_hire_5] && p.vacant())<<1)
-        | (int(ep.remaining.has(RUIN_FIRST))<<2) | (int(ep.remaining.has(RUIN_FIRST+1))<<3);
+        | (int(ep.remaining.has(RUIN_FIRST) && event_visible(ep,RUIN_FIRST))<<2)
+        | (int(ep.remaining.has(RUIN_FIRST+1) && event_visible(ep,RUIN_FIRST+1))<<3);
 }
 D int landmark_mask(const Party &p,const Episode &ep) {
     int mask=((p.valuables || (p.stock && p.alive())) && !shop_access[ep.pos]);
     #pragma unroll
     for(int i=0;i<2;i++)
-        if(ep.pos!=city_gate[i] && (ep.owned(i) || p.alive())) mask|=bit(1+i);
-    if(ep.remaining.has(MASTER)) mask|=8;
-    if(ep.remaining.has(ELITE)) mask|=16;
+        if(ep.pos!=city_gate[i] && (ep.owned(i) || (p.alive() && event_visible(ep,CITY_FIRST+i)))) mask|=bit(1+i);
+    if(ep.remaining.has(MASTER) && event_visible(ep,MASTER)) mask|=8;
+    if(ep.remaining.has(ELITE) && event_visible(ep,ELITE)) mask|=16;
 #ifdef PROVISION_VIEW
     // Both groups of chests now share their own top-level menu.
 #else // PROVISION_VIEW
@@ -117,7 +119,7 @@ template<bool learn>
 D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
     int options=0;
     #pragma unroll
-    for(int j=0;j<5;j++) if(ep.remaining.section(j)) options|=bit(j);
+    for(int j=0;j<5;j++) if(march_targets(ep,j)) options|=bit(j);
     if(p.bags&3) options|=32;
 #ifdef PROVISION_VIEW
     // Both chest types can be chosen at the same time. A second menu
@@ -125,7 +127,7 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
     if(p.bags&24) options|=32;
 #endif // PROVISION_VIEW
     if(p.bags&4) options|=64;
-    bool imperial=p.alive() && imperial_open(ep) && (ep.remaining.has(MIZRAEL));
+    bool imperial=p.alive() && imperial_open(ep) && ep.remaining.has(MIZRAEL) && event_visible(ep,MIZRAEL);
     if(ep.pos!=HOME || imperial) options|=128;
     int landmarks=landmark_mask(p,ep);
     if(landmarks) options|=256;
@@ -243,7 +245,7 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
     ++ep.m[M_goals];
     int target;
     if(a<5) {
-        target=nearest(ep.pos,a,ep.remaining.section(a));
+        target=nearest(ep.land.tile(ep.pos),a,march_targets(ep,a));
 #ifdef PROVISION_VIEW
     } else if(a==5) {
         bool protect=bool(p.bags&24);
@@ -252,10 +254,10 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
             int stage=8*int(imperial)+4*int(ep.victories>=18)+2*int(p.level()>=3)+int(p.vacant()>0);
             protect=choice<learn>(agent,r,ep,BRANCH_ID+40+stage,-1);
         }
-        target=protect?nearest(ep.pos,6,(p.bags>>3)&3):nearest(ep.pos,5,p.bags&3);
+        target=protect?nearest(ep.land.tile(ep.pos),6,(p.bags>>3)&3):nearest(ep.land.tile(ep.pos),5,p.bags&3);
     }
 #else // PROVISION_VIEW
-    } else if(a==5) target=nearest(ep.pos,a,p.bags&3);
+    } else if(a==5) target=nearest(ep.land.tile(ep.pos),a,p.bags&3);
 #endif // PROVISION_VIEW
     else if(a==6) target=CAMPS+2;
     else if(a==7) {
@@ -300,7 +302,7 @@ D int select_goal(Party &p,Agent &agent,Random &r,Episode &ep) {
         if(j==0) target=SHOP_GOAL;
         else if(j<=2) target=CITY_FIRST+j-1;
         else if(j<=4) target=MASTER+j-3;
-        else if(j==5) target=nearest(ep.pos,6,(p.bags>>3)&3);
+        else if(j==5) target=nearest(ep.land.tile(ep.pos),6,(p.bags>>3)&3);
         else if(j==6) target=CAMPS+5;
         else if(j==7) target=CAMPS+6;
         else {
@@ -340,6 +342,22 @@ D void victory(int site,int g,Episode &ep,Party &p,int &mp,bool by_magic=false) 
             ep.m[M_mizrael_half]=1;
         }
     }
+#endif
+#ifdef MARCH_EVENTS
+#ifdef EVENT_STACKS
+    if(g<CAMPS && ev_index[g]>=0) {
+        ep.story.pos[ev_index[g]]=-1;
+        if(g>=EV_BASE) ++ep.m[M_event_defeated];
+        if(ep.story.killed(g)) {
+            // A respawn is a real fight, but the capital gate counts distinct armies.
+            ep.remaining.toggle(site);
+            ++ep.m[M_event_rekills];
+            ep.clear=!MIZRAEL_ONLY && ep.remaining.size()==0;
+            return;
+        }
+    }
+#endif
+    ep.story.slain[g>>6]|=flag64(g&63);
 #endif
     ++ep.victories;
 #ifdef ATTRITION_XP_VIEW
@@ -394,6 +412,10 @@ D void victory(int site,int g,Episode &ep,Party &p,int &mp,bool by_magic=false) 
         ++ep.m[M_ruin0+idx];
         ep.m[M_ruin_income]+=ruin_gold[idx];
         ep.credit(p,ruin_gold[idx]);
+#ifdef EVENT_POTIONS
+        int bottle=ruin_loot[idx];
+        if(p.count(bottle)==15 && ev_bottle[bottle]>=0) ++ep.m[EV_SPENT+ev_bottle[bottle]];
+#endif
         p.receive(ruin_loot[idx]);
 #ifdef HERO_EQUIPMENT
         receive_items(p,ep,GEAR_RUIN+idx,mp);
@@ -414,7 +436,7 @@ D void victory(int site,int g,Episode &ep,Party &p,int &mp,bool by_magic=false) 
 }
 
 template<bool learn>
-D void night(Party &p,Agent &agent,Episode &ep,int &mp) {
+D void night(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
     ++ep.nights;
     ep.town_offers=0;
 #ifdef WORLD_MAGIC
@@ -438,7 +460,7 @@ D void night(Party &p,Agent &agent,Episode &ep,int &mp) {
 #endif
     ep.m[M_own_land_rests]+=bonus && !ep.settlement();
     ep.m[M_foreign_land_rests]+=!ep.settlement() && side==2;
-    p.recover(bonus);
+    ep.m[M_skill_healing]+=p.recover(bonus);
     ep.advance_land(p);
 #ifdef SUPPLY_VIEW
     if(learn && ep.unused_doses) {
@@ -452,6 +474,9 @@ D void night(Party &p,Agent &agent,Episode &ep,int &mp) {
     if(learn) agent.reward(-4-(ep.nights==DAYS?512:0));
 #endif // PROGRESS_VIEW
     EVENT(7,mp);
+    if(ep.nights<DAYS && p.alive() && p.level()>p.skill_level() && p.skill_level()<SKILL_LAST)
+        choose_skills<learn>(p,agent,r,ep,mp);
+    event_day(p,ep,r,mp);
 }
 
 #ifdef SUSTAIN_VIEW
@@ -481,7 +506,7 @@ D void record_pair(const Party &p,Episode &ep) {
             ready+=hp>mitigated(unit_damage[U_MIZRAEL]+5,unit_armor[k]+potion_armor(p.buffs(i)|P_INVULNERABILITY));
 #endif // HEALER_GROWTH_VIEW
             if(hp<goal && next)
-                hp+=max(0,potion_hp(next,p.buffs(i))-hp)*p.exp(i)/unit_threshold[k];
+                hp+=max(0,p.maximum_for(next,p.buffs(i))-hp)*p.exp(i)/unit_threshold[k];
             score=100-min(75,2*max(0,goal-hp));
         }
         second=max(second,min(best,score));
@@ -604,7 +629,7 @@ D void arrival(const Combat &b,const Party &p,Episode &ep,int i) {
         // hit. Progress between numeric ranks matters even after evolution.
         int hp=p.maximum(i), goal=mitigated(unit_damage[U_MIZRAEL]+5,50)+1;
         int next=next_rank[k];
-        if(hp<goal && next) hp+=max(0,potion_hp(next,p.buffs(i))-hp)*p.exp(i)/unit_threshold[k];
+        if(hp<goal && next) hp+=max(0,p.maximum_for(next,p.buffs(i))-hp)*p.exp(i)/unit_threshold[k];
         ep.healer_progress+=min(55,max(0,hp-goal+55));
 #endif // RECOVERY_VIEW
         ++ep.m[M_first_group_healers];
@@ -748,8 +773,9 @@ D void finish(Episode &ep,const Party &p) {
 #endif // GATE_STATS
     ep.survivors=__popc(p.live());
     ep.m[M_alive_leader]=p.alive();
-    ep.m[M_leadership_4]=p.level()>=3;
-    ep.m[M_leadership_5]=p.level()>=6;
+    ep.m[M_leadership_4]=p.capacity()>=4;
+    ep.m[M_leadership_5]=p.capacity()>=5;
+    ep.m[M_skill_pending]=max(0,min(SKILL_LAST,p.level())-p.skill_level());
     ep.m[M_hero_levels]=p.level();
     ep.m[M_full_formation]=p.load==5;
     ep.m[M_other_clear]=ep.victories-ep.m[M_mizrael_wins]==BATTLES-1;
@@ -768,7 +794,7 @@ D void finish(Episode &ep,const Party &p) {
     ep.m[M_waited_win]=ep.clear && ep.m[M_waits];
     ep.m[M_retreated_win]=ep.clear && ep.m[M_retreats];
     ep.m[M_paid_win]=ep.clear && ep.m[M_temple_cost];
-    ep.m[M_level_six_win]=ep.clear && ep.m[M_leadership_5];
+    ep.m[M_level_six_win]=ep.clear && p.level()>=6;
     ep.m[M_first_promotion]=(ep.m[M_upgrades]>0);
     #pragma unroll
     for(int i=0;i<6;i++) {
@@ -822,15 +848,39 @@ D Episode play(Agent &agent,Random &r
     // construction, any recruits or formation changes, including in training.
     ep.m[M_start_solo]=(ep.pos==HOME && !p.load && p.leader==army[6] &&
         p.id(p.leader)==army[0] && p.life(p.leader)==army[1] && p.occupied()==bit(p.leader));
+#ifdef MARCH_EVENTS
+    event_init(ep);
+#endif
     EVENT(0);
+    event_day(p,ep,r,mp);
     // Reconverge before tactical combat. Let each lane run through its own
     // intervening overland turns, so battles with different lengths do not
     // interrupt the movement loop of the other lanes.
     #pragma unroll 1
     for(;;) {
         int g=-1,summoned_unit=0;
+        bool forced_battle=false;
         #pragma unroll 1
         while(!ep.lost && !ep.clear && ep.nights<DAYS && !ep.capped()) {
+#ifdef EVENT_BATTLES
+            if(event_pending(ep)) {
+                g=ep.story.forced;
+                ep.story.forced=-1;
+                if(!ep.remaining.has(g)) {g=-1;continue;}
+                forced_battle=true;
+                target=-1;
+#ifdef WORLD_MAGIC
+                pending=-1;
+#endif
+                hurt=p.wounded();
+                ++ep.m[M_event_forced];
+                EVENT(54,g,mp);
+                break;
+            }
+#endif
+#ifdef MARCH_EVENTS
+            if(target>=0 && target<CITY_FIRST && !ep.remaining.has(target)) target=-1;
+#endif
 #ifdef WORLD_MAGIC
             if(pending>=0) {
                 int site=pending,foe=defenders(site,ep);
@@ -844,10 +894,11 @@ D Episode play(Agent &agent,Random &r
                 if(which<0) {
                     victory(site,foe,ep,p,mp,true);
                     EVENT(42,foe,0);
+                    event_changed(p,ep,r,mp);
                     target=-1;
-                    if(mp==0 && !ep.capped() && !ep.clear) {
+                    if(mp==0 && !ep.capped() && !ep.clear && !ep.lost && !event_pending(ep)) {
                         if(ep.learned&BOOK_MOVES) magic_window<learn>(p,agent,r,ep,MOVE_MAGIC,-1,mp);
-                        if(!mp && !ep.capped()) {night<learn>(p,agent,ep,mp);new_day=true;}
+                        if(!mp && !ep.capped()) {night<learn>(p,agent,r,ep,mp);new_day=true;}
                     }
                     continue;
                 }
@@ -871,14 +922,19 @@ D Episode play(Agent &agent,Random &r
                 }
                 new_day=false;
                 manage<learn>(p,agent,r,ep,mp);
-                if(ep.capped()) break;
+                event_changed(p,ep,r,mp);
+                if(ep.capped() || ep.clear || ep.lost) break;
+                if(event_pending(ep)) continue;
+#ifdef MARCH_EVENTS
+                if(target>=0 && target<CITY_FIRST && !ep.remaining.has(target)) target=-1;
+#endif
                 bool selecting=target<0;
                 if(selecting) target=select_goal<learn>(p,agent,r,ep);
                 if(ep.capped()) break;
                 if(target<0) {
                     choice<learn>(agent,r,ep,0,-1);
                     ++ep.rests;
-                    night<learn>(p,agent,ep,mp);
+                    night<learn>(p,agent,r,ep,mp);
                     new_day=true;
                     continue;
                 }
@@ -900,11 +956,16 @@ D Episode play(Agent &agent,Random &r
                 int at=ep.pos;
                 int offset=target*NCELLS+at;
 #ifdef MIXED_TERRAIN
-                offset+=travel_profile(p,ep)*FIELD_STRIDE;
+                offset+=(9*ep.land.stage+travel_profile(p,ep))*FIELD_STRIDE;
+#else
+                offset+=ep.land.stage*FIELD_STRIDE;
 #endif
                 u32 view=field[offset];
+#ifdef EVENT_MOVEMENT
+                view=event_compass(ep,target,view);
+#endif
                 int bearing=(view>>13)&7;
-                int nearby=zone_at[at+delta[bearing]];
+                int nearby=march_zone(ep,at+delta[bearing]);
                 bool imminent=nearby<CAMPS && (ep.remaining.has(nearby));
                 int mask=movement_mask(p,ep,1|((view&127)<<1),bearing);
                 // The second bearing is a suggestion, not a forced move.
@@ -953,8 +1014,15 @@ D Episode play(Agent &agent,Random &r
 #endif // BINARY_VIEW
                         int span=choice<learn>(agent,r,ep,DURATION_ID+band,-1);
                         int days=min(rest_days[span],DAYS-ep.nights);
-                        for(int day=1;day<days && !ep.capped();day++)
-                            night<learn>(p,agent,ep,mp);
+                        for(int day=1;day<days && !ep.capped();day++) {
+                            night<learn>(p,agent,r,ep,mp);
+                            if(ep.clear || ep.lost || event_pending(ep)) break;
+                        }
+                        if(ep.clear || ep.lost || event_pending(ep)) {
+                            ++ep.rests;
+                            new_day=true;
+                            break;
+                        }
                     }
 #endif // HORIZON_VIEW
                     ++ep.rests;
@@ -964,7 +1032,7 @@ D Episode play(Agent &agent,Random &r
                     a=rotate_action[bearing*8+a];
                     int dest=at+delta[a];
 #if defined(MIXED_TERRAIN) && defined(WORLD_MAGIC)
-                    int terrain=ground_spell(dest,p);
+                    int terrain=ground_spell(ep.land.tile(dest),p);
                     if(terrain&ep.learned&~(ep.enchantments|ep.declined_terrain))
                         magic_window<learn>(p,agent,r,ep,TERRAIN_MAGIC,-1,mp,terrain);
                     if(ep.capped()) break;
@@ -983,6 +1051,16 @@ D Episode play(Agent &agent,Random &r
                     if(learn) agent.reward(-5*(1-change));
 #endif // PROGRESS_VIEW
                     EVENT(15,a,mp,1-change);
+#ifdef MARCH_EVENTS
+                    event_changed(p,ep,r,mp,at);
+                    if(ep.clear || ep.lost || event_pending(ep)) break;
+                    if((ep.pos!=at && ep.pos!=dest) ||
+                       (contact>=0 && (!ep.remaining.has(contact) || march_zone(ep,dest)!=contact))) {
+                        target=-1;
+                        break;
+                    }
+                    if(target<CITY_FIRST && !ep.remaining.has(target)) target=-1;
+#endif
                     if(contact>=0) {
 #ifdef WORLD_MAGIC
                         if(ep.learned) {pending=contact;contact_magic=true;break;}
@@ -991,7 +1069,9 @@ D Episode play(Agent &agent,Random &r
                     }
                     int got=collect_bags(p,ep,mp);
                     if(got) {
+                        event_changed(p,ep,r,mp);
                         target=-1;
+                        if(ep.clear || ep.lost || event_pending(ep)) break;
 #ifdef MASTERY_VIEW
                         // Only actual chest contents count. A chest empties once.
                         if(learn) for(int j=0;j<N_BAGS;j++) if(got&bit(j))
@@ -1021,8 +1101,13 @@ D Episode play(Agent &agent,Random &r
                         target=-1;
                     }
                     if(ep.city()>=0 && ep.pos!=at) target=-1;
-                    if(target>=0 && mp>0 && ep.near_boss() && danger_at[at]!=danger_at[ep.pos]) {
+                    if(target>=0 && mp>0 && ep.near_boss() && danger_at[ep.land.tile(at)]!=danger_at[ep.land.tile(ep.pos)]) {
                         manage<learn>(p,agent,r,ep,mp);
+                        event_changed(p,ep,r,mp);
+                        if(ep.clear || ep.lost || event_pending(ep)) break;
+#ifdef MARCH_EVENTS
+                        if(target<CITY_FIRST && !ep.remaining.has(target)) target=-1;
+#endif
                         hurt=p.wounded();
                         int live=p.live();
                         depleted=(live!=p.occupied()) ? 1+int(!p.alive() || __popc(live)<=2) : 0;
@@ -1033,7 +1118,8 @@ D Episode play(Agent &agent,Random &r
                     }
                 }
             } while(target>=0 && mp>0 && !ep.capped());
-            if(g>=0) break;
+            if(g>=0 || ep.clear || ep.lost) break;
+            if(event_pending(ep)) continue;
 #ifdef WORLD_MAGIC
             if(pending>=0) continue;
             if(!voluntary && !mp && (ep.learned&BOOK_MOVES))
@@ -1042,16 +1128,20 @@ D Episode play(Agent &agent,Random &r
             if(mp==0 && !ep.capped()) {
                 // Both services are available on arrival with the last point
                 // of movement, before rest clears the day's temporary effects.
-                if(target<0 && (shop_access[ep.pos] || trainer_access[ep.pos] || merc_access[ep.pos]))
+                if(target<0 && (shop_access[ep.pos] || trainer_access[ep.pos] || merc_access[ep.pos])) {
                     manage<learn>(p,agent,r,ep,mp);
+                    event_changed(p,ep,r,mp);
+                    if(ep.clear || ep.lost) break;
+                    if(event_pending(ep)) continue;
+                }
                 if(ep.capped()) break;
-                night<learn>(p,agent,ep,mp);
+                night<learn>(p,agent,r,ep,mp);
                 new_day=true;
             }
         }
         if(!__any_sync(0xffffffffu,g>=0)) break;
         if(g>=0) {
-            int site=g;
+            int site=g, origin=ep.pos;
             g=defenders(site,ep);
             int loss=g==MIZRAEL?M_loss_mizrael:g>=CITY_FIRST?M_loss_city:(g==MASTER?M_loss_master:
                      (g==ELITE?M_loss_elite:M_loss_start+region(g)));
@@ -1061,8 +1151,8 @@ D Episode play(Agent &agent,Random &r
 #endif
             // Count only living fighters here. Death already has its own cost.
             if(!summoned_unit) {
-                if(learn && hurt>=2) agent.reward(hurt==3?-128:-64);
-                mp=max(0,mp-(p.moves()+1)/2);
+                if(learn && !forced_battle && hurt>=2) agent.reward(hurt==3?-128:-64);
+                if(!forced_battle) mp=max(0,mp-(p.moves()+1)/2);
                 if(fought.has(site)) ++ep.m[M_repeat_battles];
                 else fought.toggle(site);
             }
@@ -1182,10 +1272,11 @@ D Episode play(Agent &agent,Random &r
                 if(result>0) {
                     victory(site,g,ep,p,mp,true);
                     EVENT(42,g,1);
+                    event_changed(p,ep,r,mp);
                     target=pending=-1;
-                    if(!ep.clear && !mp && !ep.capped()) {
+                    if(!ep.clear && !ep.lost && !event_pending(ep) && !mp && !ep.capped()) {
                         if(ep.learned&BOOK_MOVES) magic_window<learn>(p,agent,r,ep,MOVE_MAGIC,-1,mp);
-                        if(!mp && !ep.capped()) {night<learn>(p,agent,ep,mp);new_day=true;}
+                        if(!mp && !ep.capped()) {night<learn>(p,agent,r,ep,mp);new_day=true;}
                     }
                 }
             } else {
@@ -1201,6 +1292,7 @@ D Episode play(Agent &agent,Random &r
 #endif // PROGRESS_VIEW
             }
             if(result>0) {
+                int prior=ep.victories;
                 victory(site,g,ep,p,mp);
 #ifdef ATTRITION_VIEW
                 if(!ep.m[M_mizrael_episodes]) record_growth(p,ep);
@@ -1224,7 +1316,7 @@ D Episode play(Agent &agent,Random &r
                 fought.toggle(site);
                 ep.m[M_elite_ready_wins]+=ready;
                 ep.m[M_buffed_wins]+=buffed;
-                if(learn) {
+                if(learn && prior!=ep.victories) {
                     int promoted=ep.m[M_upgrades]-before;
                     if(!MIZRAEL_ONLY) agent.reward(256+1024*ep.clear+56*promoted);
 #ifdef PROGRESS_VIEW
@@ -1302,14 +1394,15 @@ D Episode play(Agent &agent,Random &r
                 if(learn) agent.reward(-128);
             }
             EVENT(16,g,result);
+            event_changed(p,ep,r,mp,origin);
 #ifdef WORLD_MAGIC
-            if(!ep.clear && !ep.lost && !ep.capped()) {
+            if(!ep.clear && !ep.lost && !event_pending(ep) && !ep.capped()) {
                 if(ep.learned&BOOK_HEAL) magic_window<learn>(p,agent,r,ep,HEAL_MAGIC,-1,mp);
                 if(!mp && (ep.learned&BOOK_MOVES)) magic_window<learn>(p,agent,r,ep,MOVE_MAGIC,-1,mp);
             }
 #endif
-            if(!ep.clear && !ep.lost && mp==0 && !ep.capped()) {
-                night<learn>(p,agent,ep,mp);
+            if(!ep.clear && !ep.lost && !event_pending(ep) && mp==0 && !ep.capped()) {
+                night<learn>(p,agent,r,ep,mp);
                 new_day=true;
             }
 #ifdef WORLD_MAGIC
@@ -1318,6 +1411,10 @@ D Episode play(Agent &agent,Random &r
         }
         __syncwarp();
     }
+#ifdef MARCH_EVENTS
+    if(learn && ep.m[M_event_wins]) agent.reward(1024);
+    if(learn && ep.m[M_event_losses]) agent.reward(-256);
+#endif
     if(learn && ep.capped() && !ep.clear && !ep.lost) agent.reward(-512);
     finish(ep,p);
     return ep;

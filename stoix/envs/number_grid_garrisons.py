@@ -44,7 +44,7 @@ from stoix.envs.number_grid_fog import revealed_at
 import numpy as np
 
 from stoix.envs.number_grid_combat import HP
-from stoix.envs.number_grid_limits import MAX_HP
+from stoix.envs.number_grid_limits import MAX_HP, MAX_LEVEL
 from stoix.envs.number_grid_territory import CAPITAL_ARMOR, CAPITAL_REGENERATION
 
 GUARDIANS = dict(empire='g000uu3001', mountain_clans='g000uu3002', legions='g000uu3003',
@@ -142,7 +142,27 @@ class GarrisonRules:
         cells = (jnp.arange(self.count)[:, None] == self.capital_index) & (jnp.arange(6) == GUARDIAN_SLOT)
         self.initial_ids = jnp.where(cells, unit, 0).astype(jnp.int32)
         self.initial_levels = jnp.where(cells, spec['level'], 0).astype(jnp.int32)
+        reserves = game_map.get('initial_capital_reserves', [])
+        taken = {GUARDIAN_SLOT}
+        for reserve in reserves:
+            slot, uid, level = reserve['slot'], progression.ids[reserve['unit']], reserve['level']
+            big = int(progression.sizes[uid]) == 2
+            if (type(slot) is not int or not 0 <= slot < 6 or slot in taken
+                    or (big and (slot >= 3 or slot+3 in taken))
+                    or bool(progression.capital_guards[uid]) or progression.rows[uid].get('hero')
+                    or type(level) is not int or not progression.rows[uid]['level'] <= level <= MAX_LEVEL):
+                raise ValueError('Invalid initial capital reserve or occupied cell')
+            taken.add(slot)
+            if big:
+                taken.add(slot+3)
+            self.initial_ids = self.initial_ids.at[self.capital_index, slot].set(uid)
+            self.initial_levels = self.initial_levels.at[self.capital_index, slot].set(level)
         self.initial_hp = self.max_hp(self.initial_ids, self.initial_levels)
+        for reserve in reserves:
+            slot, hp = reserve['slot'], reserve['hp']
+            if type(hp) is not int or not 0 <= hp <= int(self.initial_hp[self.capital_index, slot]):
+                raise ValueError('Invalid initial capital reserve HP')
+            self.initial_hp = self.initial_hp.at[self.capital_index, slot].set(hp)
         self.guardian_max_hp = int(self.initial_hp[self.capital_index, GUARDIAN_SLOT])
         defended = [i for i, c in enumerate(game_map.get('cities', [])) if c.get('defended', False)]
         if len(defended) > 1 or any(type(c.get('defended', False)) is not bool for c in game_map.get('cities', [])):

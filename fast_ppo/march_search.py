@@ -255,7 +255,7 @@ def quality(pair):
 
 
 def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None, mission="clear", days=360, limit=9600, min_wins=0, profile="baseline", observations="standard", faction="legions",
-        hero="auto", lord="warrior", terrain="mixed"):
+        hero="auto", lord="warrior", terrain="mixed", events=None):
     if profile != "baseline" and mission != "mizrael":
         raise ValueError("This search profile requires --objective mizrael")
     warm=profile in ("portfolio","scaled","fast")
@@ -269,7 +269,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
     if warm and observations=="standard":
         raise ValueError("The opening portfolio requires economy or campaign observations")
     frontier.configure_mission(mission, days, limit, min_wins, observations, faction,
-                               hero=hero, lord=lord, terrain=terrain)
+                               hero=hero, lord=lord, terrain=terrain, events=events)
     if mission != "clear" and from_short is not None:
         raise ValueError("The historic short run required a full clearance")
     if from_short is not None and from_agent is not None:
@@ -369,7 +369,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
         faction=faction,
         hero=frontier.board.UNITS[frontier.board.ACADEMY.hero].key,
         lord=lord, start_party=frontier.board.start_metadata(),
-        terrain=terrain, landscape=frontier.board.terrain_metadata(),
+        terrain=terrain, landscape=frontier.board.terrain_metadata(), scenario_events=frontier.scenario_config(),
         merchant=frontier.gear_rules.sale_metadata(frontier.GEAR,frontier.board),
         territory=frontier.board.territory_metadata(),
         warrior_regen_pct=frontier.WARRIOR_REGEN,
@@ -1035,7 +1035,7 @@ def run(out, seed, duration, *, diverse=False, from_short=None, from_agent=None,
             arena_signature=meta["signature"],
             objective=mission, faction=faction, hero=meta["hero"], warrior_regen_pct=frontier.WARRIOR_REGEN,
             days=frontier.MAX_DAYS, limit=frontier.LIMIT, min_wins=frontier.MIN_WINS, profile=profile, observations=observations,
-            initialization=meta["initialization"],
+            initialization=meta["initialization"], scenario_events=meta["scenario_events"],
             seed=seed,
             device=g.gpu.name,
             stage=STAGES[stage],
@@ -1103,6 +1103,7 @@ def main():
     parser.add_argument(
         "--diverse", action="store_true", help="Archive army profiles and broaden search on a plateau."
     )
+    frontier.event_rules.option(parser)
     args = parser.parse_args()
     if args.seconds <= 0 or not 0 <= args.seed < 2**31:
         parser.error("Use a positive time budget and seed in [0, 2**31).")
@@ -1113,7 +1114,8 @@ def main():
     os.environ["NUMBERGRID_COMET_VIEW_SCOPE"] = os.environ.get("COMET_PROJECT_NAME", "march80-"+args.objective)
     run(output.resolve(), args.seed, args.seconds, diverse=args.diverse,from_short=args.from_short,
         from_agent=args.from_agent,mission=args.objective,days=args.days,limit=args.decisions,min_wins=args.min_wins,profile=args.profile,
-        observations=args.observations,faction=args.faction,hero=args.hero,lord=args.lord,terrain=args.terrain)
+        observations=args.observations,faction=args.faction,hero=args.hero,lord=args.lord,terrain=args.terrain,
+        events=frontier.event_rules.read(args.events))
 
 
 if __name__ == "__main__":

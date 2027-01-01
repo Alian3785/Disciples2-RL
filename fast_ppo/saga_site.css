@@ -1,0 +1,52 @@
+#ownership{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ownership,#fog{image-rendering:pixelated}
+#duke[hidden],#ownership[hidden],#fog[hidden],#terrainTiles[hidden]{display:none!important}
+#board .camp{--w:clamp(12px,2.4cqw,26px);font-size:clamp(9px,1.52cqw,16px);border-color:var(--faction)}
+#board .camp.skipped,#board .camp.cleared{--w:clamp(8px,1.49cqw,18px);background:#101b1d}
+#board .camp.large{--w:clamp(17px,3.8cqw,43px);border-color:var(--faction)}
+#board .camp.ally{z-index:3;box-shadow:0 0 2px 2px #29120f,0 1px 9px #e75b2f99}
+#board .camp.walking{z-index:4;border-color:#ffe69a}
+#board .camp.idle{opacity:.82;border-style:dashed}
+#board .camp .por{display:block;width:100%;height:100%;border-radius:50%}
+#board .camp.skipped span{display:block;width:47%;height:47%;border-radius:50%;background:var(--faction)}
+#board .site{width:3.1cqw}
+#board .site.chest,#board .site.mine{width:1.9cqw;min-width:9px}
+#board .site.empire{width:5.25cqw}
+#board .site.town{width:3.4cqw}
+#board .site.town,#board .site.empire{color:var(--fort-color)}
+#board .site.quest-city{box-shadow:0 0 7px #ffda7d;border:1px solid #ffdc80;border-radius:4px}
+#board .site.goal{color:#f4c772;filter:drop-shadow(0 0 4px #f3bb67)}
+#actorPin{width:4.7cqw;min-width:22px}
+#baroness{width:3.5cqw;min-width:17px}
+.compass-card{display:grid;gap:7px;margin-top:8px}
+.recruit-line{display:flex;align-items:center;gap:12px;line-height:1.55;flex-wrap:wrap}
+.recruit-line span{color:var(--muted);font-variant-numeric:tabular-nums}
+.recruit-line button{margin-left:auto}
+.unit-chip{display:flex;align-items:center;text-align:left;gap:9px;padding:7px 10px;border-radius:8px;background:#141e1d;line-height:1.35}
+.unit-chip.selected{background:#272822;border-color:#ad8749;color:#f6d69d}
+.unit-chip b{margin-left:auto;font-size:.81rem;white-space:nowrap}
+.unit-chip small,.action-prob small{display:block;margin-top:3px;color:var(--muted);font-size:.8rem}
+.unit-chip .por{display:block;flex:0 0 34px;aspect-ratio:1;border-radius:5px}
+.handoff{margin:18px 0}
+#breakdown .row{flex-wrap:wrap}
+#breakdown,#training,.pane,.action-prob span{min-width:0;overflow-wrap:anywhere}
+#training .pane{overflow-x:auto}
+#history .info-list{min-width:0}
+#history .logtabs button{padding:0 6px}
+#sealChart svg{display:block;cursor:crosshair}
+#series button[aria-pressed=true]{border-color:#e1b976;color:var(--gold);background:#29271e}
+#series{flex-wrap:wrap}
+.reviewPoint{display:flex;gap:16px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.reviewPoint input{min-width:120px;flex:1;accent-color:var(--gold)}
+.reviewPoint output{color:var(--gold);font-variant-numeric:tabular-nums}
+#training td:not(:first-child){font-variant-numeric:tabular-nums;white-space:nowrap}
+#agentlinks{flex-wrap:wrap}
+#manual{line-height:1.55}
+@media(max-width:700px){
+ #board .camp{--w:clamp(9px,2.45cqw,16px);font-size:8px}
+ #board .camp.skipped{--w:clamp(6px,1.5cqw,10px)}
+ #board .camp.large{--w:clamp(15px,4cqw,24px)}
+ #breakdown{overflow:auto}
+ #turnbar .orderPicker{flex-basis:100%}
+ #training .pane table,#breakdown table{font-size:.82rem}
+}

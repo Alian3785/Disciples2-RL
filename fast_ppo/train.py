@@ -40,10 +40,35 @@ def metrics(counts, n, elapsed=None, arena=game):
     goal=len(arena.SQUADS)
     # The guardian can be the first battle. Without a win at most the
     # other encounters can be completed in either mission.
-    minimum = 1 if getattr(arena, "OBJECTIVE", "clear") in ("mizrael", "beast") else goal
-    if not (minimum*a["wins"] <= a["defeated"] <= (goal-1)*n+a["wins"]
+    minimum = 1 if getattr(arena, "OBJECTIVE", "clear") in ("mizrael", "beast", "the_salty_dungeon") else goal
+    scripted = getattr(arena, "EVENTS", None)
+    if scripted and getattr(arena, "OBJECTIVE", "") == "clear":
+        # Dormant and dismissed stacks do not count as kills.
+        minimum = goal - len(scripted.mobile)
+    ordinary = a["wins"] - a.get("event_wins", 0)
+    # A scenario may finish or start a battle before the first map decision.
+    first_move = 0 if scripted and scripted.flags & {"EVENT_ENDINGS","EVENT_BATTLES","EVENT_HERO_SPELL"} else n
+    maximum=(goal-1)*n+a["wins"]
+    if getattr(arena,"OBJECTIVE","") in getattr(arena,"SAGA",()):
+        # A delivery can win without a battle. Recaptured settlements have a
+        # new garrison and can therefore be defeated more than once.
+        minimum=0
+        first_move=0
+        maximum=steps+a["ai_captures"]+n*goal
+    if getattr(arena,"OBJECTIVE","")=="the_broken_seal":
+        # The neutral event spell may finish an already wounded Gymner.
+        # The Clans can summon a fresh Rukh on later days.
+        minimum=1
+        ordinary-=a["ritual_kill"]
+        maximum=arena.board.ORIGINAL*n+n+a["clans_spells"]
+    if getattr(arena,"OBJECTIVE","")=="wild_mountains":
+        # Recurring templates can be killed several times, but a dormant
+        # stack cannot count as a victory without a corresponding spawn.
+        minimum=1
+        maximum=arena.board.DORMANT[0]*n+a["spawned"]
+    if not (minimum*ordinary <= a["defeated"] <= maximum
             and a["wins"]+a["lost"]<=n
-            and n<=a["map"]<=n*arena.MAX_MAP_STEPS and a["battle"]<=n*arena.MAX_BATTLE_STEPS):
+            and first_move<=a["map"]<=n*arena.MAX_MAP_STEPS and a["battle"]<=n*arena.MAX_BATTLE_STEPS):
         raise RuntimeError(f"Invalid training counters {n} {a}")
     m = dict(episodes=n, goal=goal, steps=steps, win_rate=a["wins"]/n,
              loss_rate=a["lost"]/n, timeout_rate=1-(a["wins"]+a["lost"])/n,
@@ -111,31 +136,48 @@ class Run:
         self.active = gpu.alloc((self.banks+s)*4)
         self.stat_bytes = s*9*12
         self.stats = gpu.alloc(self.stat_bytes)
-        self.joint_cast = bool(getattr(arena,"MAGIC",None))
+        self.joint_policy = hasattr(arena,"joint_capacity")
         max_len = getattr(arena,"LIMIT",arena.MAX_MAP_STEPS + arena.MAX_BATTLE_STEPS)
-        self.moment_bytes = 12 if self.joint_cast else 8
-        # A cast can produce at most one auxiliary triplet per transition.
-        joint_bytes = par.batch*max_len*12 if self.joint_cast else 0
+        self.moment_bytes = 12 if self.joint_policy else 8
+        # Skill-only runs need at most fourteen auxiliary triplets per episode.
+        extra = arena.joint_capacity(max_len) if self.joint_policy else 0
+        joint_bytes = par.batch*extra*12
         self.moments = gpu.alloc(self.moment_bytes+joint_bytes,clear=False)
         self.counts = gpu.alloc(self.counter_bytes)
-        self.path = gpu.alloc(par.batch*max_len*arena.PATH_BYTES,clear=False)
+        rewards = arena.reward_capacity(max_len) if hasattr(arena,"reward_capacity") else 0
+        path_bytes = (max_len+extra+rewards)*4 if self.joint_policy else max_len*arena.PATH_BYTES
+        self.path = gpu.alloc(par.batch*path_bytes,clear=False)
         self.index = U(0)
         self.seed = U(par.seed)
         self.eval_mode = I(0)
         self.rate = C.c_float(par.lr)
         self.entropy = C.c_float(par.entropy)
         self.step = I(0)
+        self.nav_policy = getattr(arena,"CONTEXT_ROUTES",False)
+        if self.nav_policy:
+            # At most one contextual choice per decision. Allocate once,
+            # retaining only the visited contexts across the PPO epochs.
+            rows=gpu.alloc(par.batch*max_len*52,clear=False)
+            self.nav_reset=gpu.prepare("nav_reset",1,1,rows)
+            self.nav_loss=gpu.prepare("nav_loss",512,128,self.moments,self.stats,dw,
+                                      C.c_float(par.clip),self.entropy)
         threads = par.threads
         self.roll = gpu.prepare("roll",par.batch//threads,threads,self.dist,self.values,self.path,
                                 self.stats,self.moments,self.counts,self.index,self.seed,
                                 C.c_float(par.gamma),C.c_float(par.gae))
+        self.archive=None
+        if getattr(arena,"OBJECTIVE","") in getattr(arena,"SAGA",()):
+            self.winner=gpu.alloc(size)
+            self.winner_index=gpu.alloc(4)
+            self.archive=gpu.prepare("saga_archive",(size//4+127)//128,128,w,
+                                     self.winner,self.winner_index,self.index,U(par.batch),U(size//4))
         self.sample = gpu.prepare("sample",par.control//threads,threads,self.dist,self.greedy,
                                   self.counts,self.index,self.seed,self.eval_mode)
         self.holdout = gpu.prepare("sample",par.holdout//threads,threads,self.dist,self.greedy,
                                   self.counts,self.index,self.seed,self.eval_mode)
         self.infer = gpu.prepare("predict",(s+63)//64,128,x,w,raw,self.old,self.values,self.dist,self.greedy)
         self.select = gpu.prepare("select_active",(s+255)//256,256,self.stats,self.active)
-        if self.joint_cast:
+        if self.joint_policy:
             # raw is scratch between two predict calls. Neither old nor values
             # may be overwritten during the epochs of an on-policy batch.
             self.cast_ratios = gpu.prepare("cast_ratios",(s+63)//64,128,x,w,self.active,
@@ -162,6 +204,10 @@ class Run:
                 w2[:, :9] = 0.
             layers.extend((w1.ravel(),w2.ravel()))
         self.initial=np.concatenate(layers).astype(np.float32)
+        if self.nav_policy:
+            self.arena.init_route_weights(self.initial)
+            if getattr(self.arena,"WILD_DEFENSE",False):
+                self.arena.init_defense_weights(self.initial)
         self.gpu.upload(self.initial,self.weights)
         self.gpu.clear(self.m,self.initial.nbytes)
         self.gpu.clear(self.v,self.initial.nbytes)
@@ -193,12 +239,18 @@ class Run:
             self.gpu.clear(self.stats,self.stat_bytes)
             self.gpu.clear(self.moments,self.moment_bytes)
             self.gpu.clear(self.active,self.banks*4)
+            if self.nav_policy:
+                self.nav_reset()
             self.roll()
+            if self.archive:
+                self.archive()
             self.select()
             for epoch in range(self.par.epochs):
-                if self.joint_cast:
+                if self.joint_policy:
                     self.cast_ratios()
                     self.cast_loss()
+                if self.nav_policy:
+                    self.nav_loss()
                 self.loss()
                 self.step.value+=1
                 self.adam()
