@@ -43,6 +43,13 @@ D int sg_available(const Episode &ep) {
 }
 template<bool learn>
 SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
+#ifdef CUDA_PROFILE
+    int prior=-1;
+    if(agent.step->resuming_day) {
+        prior=agent.step->prior;
+        agent.step->resuming_day=false;
+    } else {
+#endif
     sg_dawn(ep);
     if(ep.done()) return;
 #ifdef SALT_EXPLORATION
@@ -68,9 +75,16 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
 #else // NO_AGENT_PLANTERS
     if(ep.bar_hp) sg_bar_march(ep);
 #endif // NO_AGENT_PLANTERS
+#ifdef CUDA_PROFILE
+    }
+#else
     int prior=-1;
+#endif
     #pragma unroll 1
     while(!ep.done()) {
+#ifdef CUDA_PROFILE
+        agent.step->checkpoint(ep,r,ep.heroes[ep.selected],ep.mp[ep.selected],prior);
+#endif
         int available=sg_available(ep);
         if(!available) break;
         int i=first(available);
@@ -86,6 +100,10 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
         sg_select(ep,i);
         Party &p=ep.heroes[i];
         int &mp=ep.mp[i];
+#ifdef CUDA_PROFILE
+        agent.step->party=&p;
+        agent.step->mp=&mp;
+#endif
         ++ep.m[M_slot_orders_0+i];
         ep.record(p,56,i,mp);
         prior=i;
@@ -97,6 +115,11 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
             if(!i) sg_withdraw<learn>(p,agent,r,ep);
             if(!ep.done()) sg_garrison<learn>(p,agent,r,ep);
         }
+#ifdef CUDA_PROFILE
+        // Only combine adjacent decisions. Preserve all intervening native
+        // spell windows and forced interruptions.
+        agent.step->merge_travel=!(ep.learned&(BOOK_BUFF|BOOK_HEALTH|BOOK_WARD|BOOK_MOVES|BOOK_HEAL));
+#endif
         if(!ep.done()) manage<learn>(p,agent,r,ep,mp);
         if(ep.done()) break;
         sg_look(ep,i);
@@ -181,17 +204,29 @@ SG_FN void sg_finish(Episode &ep) {
 }
 template<bool learn>
 SG_FN void sg_play(Episode &ep,Agent &agent,Random &r,u64 *trace=nullptr) {
+#ifdef CUDA_PROFILE
+    auto &profile=*agent.step;
+    profile.world=&ep;profile.party=&ep.heroes[0];profile.mp=&ep.mp[0];
+    if(profile.resume()) profile.restore(ep,r);
+    else {
+#endif
     ep.trace=trace;
     sg_start_game(ep);
     // Let the new policy resolve promotions from the previous victory
     // before scripts, commander selection or movement on day one.
     sg_opening_skills<learn>(ep,agent,r);
+#ifdef CUDA_PROFILE
+    }
+#endif
     #pragma unroll 1
-    for(int d=0;d<DAYS && !ep.done();d++) {
+    for(int d=ep.nights;d<DAYS && !ep.done();d++) {
         ep.nights=d;
         sg_day<learn>(ep,agent,r);
     }
     sg_finish(ep);
+#ifdef CUDA_PROFILE
+    profile.finish(ep,ep.heroes[0]);
+#endif
 }
 D void collect(u64 *out,const Episode &ep) {
     collect_common(out,ep);

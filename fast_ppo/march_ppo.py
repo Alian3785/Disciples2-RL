@@ -404,7 +404,14 @@ def restore_run(g, folder, parent_signature):
 
 
 def main():
-    args = parse_args()
+    # Keep the original CUDA-only path independent of JAX/Flax imports.
+    backend = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    backend.add_argument("--profile", choices=("native", "jax"), default="native")
+    selected, argv = backend.parse_known_args()
+    if selected.profile == "jax":
+        from jax_profile import main as train_reference
+        return train_reference(argv)
+    args = parse_args(argv)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     salt = args.map in march.CAMPAIGNS
     wild = args.map==march.WILD

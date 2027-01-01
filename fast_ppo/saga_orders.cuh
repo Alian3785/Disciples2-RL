@@ -286,7 +286,12 @@ SG_FN void sg_market(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
         }
 #ifdef SIMPLER_TIMES
         int row=sg_product_row[left];
+#ifdef CUDA_PROFILE
+        int choice_id=mask?agent.step->draw(left,r,MARKET,1+2*mask)-1:-1;
+        ep.moves+=mask!=0;
+#else
         int choice_id=mask?choice<learn>(agent,r,ep,row+mask,-1)-1:-1;
+#endif
         if(choice_id<0) {
             if(end>=sg_offsets[sh+1]) return;
             left=end;end=min(left+8,sg_offsets[sh+1]);
@@ -547,6 +552,18 @@ D bool sg_step(Episode &ep,Party &p,Agent &agent,Random &r,int tile) {
 template<bool learn>
 SG_FN void sg_travel(Episode &ep,Party &p,Agent &agent,Random &r) {
     int i=ep.selected,g=sg_control[i],&mp=ep.mp[i];
+#ifdef CUDA_PROFILE
+    int entrance=-1,direction=-1;
+    int mask=agent.step->travel_options(p,direction,entrance);
+    int d=agent.step->planned<0?agent.step->draw(mask,r,TRAVEL_ONE,mask|256):agent.step->planned;
+    ++ep.moves;
+    ++ep.m[M_goals];
+    if(d==8) {++ep.rests;mp=0;ep.note(2,g);return;}
+    ++ep.m[M_manual_moves];
+    if(d==direction) {sg_engage<learn>(ep,agent,r,entrance,false);return;}
+    if(sg_step<learn>(ep,p,agent,r,ep.pos+delta[d]) && !ep.done() && ep.control(g))
+        sg_objective_progress(ep);
+#else
     int targets[9],foe[8],sectors=0;
     int row=sg_menu(ep,p,targets,foe,&sectors);
     int action=sg_decision<learn>(agent,r,ep,p,row,-4,targets);
@@ -630,4 +647,5 @@ SG_FN void sg_travel(Episode &ep,Party &p,Agent &agent,Random &r) {
 #else // SALT_EXPLORATION
     if(learn && !ep.done()) agent.reward(min(36,(ep.m[M_explored]-prior)/2));
 #endif // SALT_EXPLORATION
+#endif
 }
