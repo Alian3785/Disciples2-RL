@@ -146,7 +146,10 @@ def parse_args(argv=None):
     if not selected.observations:
         selected.observations = previous["observations"] if previous else (
             "assault" if selected.map == "beast" else "menus" if selected.map in march.CAMPAIGNS else "campaign")
-    parser = argparse.ArgumentParser(description=__doc__, parents=[profile])
+    parser = argparse.ArgumentParser(
+        description=__doc__, parents=[profile],
+        epilog="The default is --profile native. For the CUDA environment with Stoix FF-PPO "
+               "on the_charmed_child and the_salty_dungeon, see --profile jax --help.")
     parser.add_argument("--check-only", action="store_true",
                         help="Check a standalone scenario on CUDA and exit without training")
     parser.set_defaults(observations=selected.observations, map=selected.map)
@@ -404,7 +407,14 @@ def restore_run(g, folder, parent_signature):
 
 
 def main():
-    args = parse_args()
+    # Keep the original CUDA-only path independent of JAX/Flax imports.
+    backend = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    backend.add_argument("--profile", choices=("native", "jax"), default="native")
+    selected, argv = backend.parse_known_args()
+    if selected.profile == "jax":
+        from jax_profile import main as train_reference
+        return train_reference(argv)
+    args = parse_args(argv)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     salt = args.map in march.CAMPAIGNS
     wild = args.map==march.WILD

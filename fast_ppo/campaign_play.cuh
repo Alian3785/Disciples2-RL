@@ -10,18 +10,34 @@ D Episode play(Agent &agent,Random &r
 #ifdef RECORD_MARCH
     ep.trace=trace;
 #endif
+#ifdef CUDA_PROFILE
+    int mp,contact=-1;
+    bool morning=true;
+    auto &profile=*agent.step;
+    profile.world=&ep;profile.party=&p;profile.mp=&mp;
+    if(profile.resume()) profile.restore(ep,r,&p,&mp,&contact,&morning);
+    else {
+#endif // CUDA_PROFILE
     salt_begin(p,ep);
 #ifdef BROKEN_SEAL
     seal_deploy<learn>(p,agent,r,ep);
 #endif
+#ifdef CUDA_PROFILE
+    mp=p.moves();
+    }
+#else // CUDA_PROFILE
     int mp=p.moves(),contact=-1;
     bool morning=true;
+#endif // CUDA_PROFILE
     #pragma unroll 1
     while(true) {
         int g=-1,summon=0;
         bool forced=false;
         #pragma unroll 1
         while(!ep.clear && !ep.lost && !ep.capped() && ep.nights<DAYS) {
+#ifdef CUDA_PROFILE
+            profile.checkpoint(ep,r,p,mp,contact,morning);
+#endif // CUDA_PROFILE
             if(ep.pending || ep.pending_fort) {
                 g=salt_next_defense(p,ep);
 #ifdef BROKEN_SEAL
@@ -80,6 +96,9 @@ D Episode play(Agent &agent,Random &r
             if(!ep.capped() && ep.owned(ep.city())) seal_town_services<learn>(p,agent,r,ep);
 #endif
             if(ep.capped()) break;
+#ifdef CUDA_PROFILE
+            profile.merge_travel=!morning && ep.pos!=HOME;
+#endif // CUDA_PROFILE
             manage<learn>(p,agent,r,ep,mp);
             if(ep.capped()) break;
             if(morning || ep.pos==HOME) salt_services<learn>(p,agent,r,ep);
@@ -114,15 +133,25 @@ D Episode play(Agent &agent,Random &r
             }
             contact=salt_route<learn>(p,agent,r,ep,mp);
         }
+#ifdef CUDA_PROFILE
+        // A lane may have yielded a decision in any nested menu.
+        if(g<0) break;
+#else // CUDA_PROFILE
         if(!__any_sync(0xffffffffu,g>=0)) break;
+#endif // CUDA_PROFILE
         if(g>=0) {
             salt_battle<learn>(g,summon,forced,p,agent,r,ep,mp);
             if(!ep.remaining.has(contact)) contact=-1;
         }
+#ifndef CUDA_PROFILE
         __syncwarp();
+#endif // CUDA_PROFILE
     }
     if(learn && !ep.clear && !ep.lost) agent.reward(-512);
     salt_finish(p,ep);
+#ifdef CUDA_PROFILE
+    profile.finish(ep,p);
+#endif // CUDA_PROFILE
     return ep;
 }
 

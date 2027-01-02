@@ -6,22 +6,53 @@ SG_FN int sg_exp_value(const Episode &ep,int g) {
     for(int j=0;j<6;j++) if(lane(ep.health(g),j)) value+=unit_exp[lane(ep.roster(g),j)];
     return value;
 }
-SG_FN void sg_reward_ai(Episode &ep,int g,int earned) {
-    if(!ep.exists(g) || ep.side[g]<2 || !earned) return;
-    int live=0;
-    for(int j=0;j<6;j++) live+=int(lane(ep.health(g),j)!=0);
-    if(!live) return;
-    int share=max(1,earned/live);
-    for(int j=0;j<6;j++) if(lane(ep.health(g),j)) {
-        int k=lane(ep.roster(g),j),s=sg_lane(ep,g,j),next=sg_advance[k];
-        if(!next || (s!=sg_data(g,7) && unit_level[next]>ep.craft[ep.side[g]]+1)) continue;
-        int xp=ep.army_xp[g*6+j]+share;
-        if(xp<unit_threshold[k]) ep.army_xp[g*6+j]=min(xp,65535);
-        else {
-            ep.army_xp[g*6+j]=0;
-            ep.troops[g]=put(ep.troops[g],j,next,10);
-            ep.life[g]=put(ep.life[g],j,unit_hp[next],10);
-            ++ep.m[M_ai_promotions];ep.note(68,g,next);
+D void sg_camp_xp(Episode &ep,int g,int j,int earned,bool escaped) {
+    int k=lane(ep.roster(g),j),s=sg_lane(ep,g,j);
+    if(!k || !lane(ep.health(g),j) || !unit_threshold[k]) return;
+    if((unit_number[k]>=3001 && unit_number[k]<=3004) || unit_number[k]==8040) return;
+    bool guard=ep.side[g]==1 && g>=SG_FIELDS && g<RUIN_FIRST;
+    int next=0;
+    if(guard) {
+        if(!has_next_form(k)) return;
+        next=promotion(ep.heroes[ep.selected],k);
+    } else {
+        if(ep.side[g]<2 || k>=SG_COMPACT || !sg_advance[k]) return;
+        next=sg_advance[k];
+        if(s!=sg_data(g,7) && unit_level[next]>ep.craft[ep.side[g]]+1) next=0;
+    }
+    int threshold=unit_threshold[k],xp=ep.army_xp[6*g+j]+max(1,earned);
+    if(!escaped && xp>=threshold && next && next<1024 && unit_hp[next]<1024) {
+        ep.army_xp[6*g+j]=0;
+        ep.troops[g]=put(ep.troops[g],j,next,10);
+        ep.life[g]=put(ep.life[g],j,unit_hp[next],10);
+        if(!guard) ++ep.m[M_ai_promotions];
+        ep.note(68,g,next);
+    } else ep.army_xp[6*g+j]=min(xp,threshold-1);
+}
+SG_FN void sg_reward_battle(Episode &ep,const Combat &b,const Party &p,int result) {
+    // Left-hand awards use formation slots. The other side uses compact
+    // indices. Commit map HP first, so a promotion's full heal is retained.
+    int g=ep.focus;
+    if((ep.automatic || ep.defending) && g>=0) {
+        sg_pack(ep,g,p);
+        if(!ep.capped() && result>=0) {
+            #pragma unroll 1
+            for(int j=0;j<6;j++) if(lane(ep.health(g),j)) {
+                int s=sg_lane(ep,g,j);
+                bool escaped=b.escaped&bit(s);
+                if(escaped || (b.active&bit(s))) {
+                    int since=b.revived_at.get(s);
+                    sg_camp_xp(ep,g,j,escaped?since:b.share-since,escaped);
+                }
+            }
+        }
+    }
+    if(!ep.capped() && (result==-1 || result==0) && ep.side[b.group]>=2) {
+        #pragma unroll 1
+        for(int j=0;j<6;j++) if(lane(ep.health(b.group),j)) {
+            bool escaped=b.enemy_escaped&bit(j);
+            int since=b.counter_from.get(j);
+            sg_camp_xp(ep,b.group,j,escaped?since:b.counter_share-since,escaped);
         }
     }
 }
@@ -173,7 +204,7 @@ SG_FN int sg_tactics(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summo
     return result;
 }
 template<bool learn>
-SG_FN int sg_engage(Episode &ep,Agent &agent,Random &r,int g,bool forced=false,bool plan=false) {
+SG_FN int sg_engage(Episode &ep,Agent &agent,Random &r,int g,bool forced=false,bool plan=false,bool intercept=false) {
     int i=ep.selected,hero=sg_control[i];
     Party &p=ep.heroes[i];
     if(!ep.hostile(g,1) || !ep.control(hero) || ep.done()) return 0;
@@ -186,7 +217,7 @@ SG_FN int sg_engage(Episode &ep,Agent &agent,Random &r,int g,bool forced=false,b
     ep.defender_armor=forced?ep.defense(hero):0;
     int result=0;
     if(g==SG_OBJECTIVE && SG_MISSION>=6) ep.m[M_quest_seen]=1;
-    if(ep.learned && !forced) {
+    if(ep.learned && !forced && !intercept) {
         u64 prior_hp=SG_MISSION>=6 && g==SG_OBJECTIVE?ep.health(g):0;
         int summon=magic_window<learn>(p,agent,r,ep,plan?PLAN_MAGIC:CONTACT_MAGIC,g,mp);
         if(prior_hp) sg_boss_progress(ep,prior_hp);
@@ -222,9 +253,6 @@ SG_FN int sg_engage(Episode &ep,Agent &agent,Random &r,int g,bool forced=false,b
         mp=max(0,mp+p.moves()-prior);
         sg_look(ep,i);
     } else if(result==-1 && !ep.capped()) {
-        int value=0;
-        for(int s=0;s<6;s++) if(p.id(s)) value+=unit_exp[p.id(s)];
-        sg_reward_ai(ep,g,value);
         sg_killed(ep,hero,g);
     } else if(!plan && !ep.capped()) {
         // At least one member escaped. There is still a playable stack.
@@ -271,7 +299,6 @@ SG_FN int sg_defend(Episode &ep,Agent &agent,Random &r,int attacker,int guard) {
     ep.focus=guard;
     int result=sg_tactics<learn>(attacker,reserve,agent,r,ep,0);
     if(bar) ep.bar_hp=reserve.life(1);
-    else sg_pack(ep,guard,reserve);
     if(result==1) {
         sg_kill_foe(ep,reserve,attacker);
 #ifdef SALT_CLEARING
@@ -300,19 +327,15 @@ SG_FN int sg_crossfire(Episode &ep,Random &r,int attacker,int g) {
     sg_unpack(mobile,ep,attacker);
     int prior=ep.enchantments;
     ep.enchantments=0;ep.automatic=true;ep.focus=attacker;
-    int exp=sg_exp_value(ep,g),loss=sg_exp_value(ep,attacker);
     int turns=ep.init_rounds,enemy=ep.enemy_actions,guards=ep.guards;
     Agent enemy_agent{nullptr,nullptr,0,nullptr,0};
     ++ep.m[M_ai_battles];
     int result=sg_tactics<false>(g,mobile,enemy_agent,r,ep,0);
-    sg_pack(ep,attacker,mobile);
     if(result==1) {
-        sg_reward_ai(ep,attacker,exp);
         sg_killed(ep,g,attacker);
         if(g>=SG_FIELDS && g<RUIN_FIRST) sg_capture(ep,g-SG_FIELDS,ep.side[attacker],attacker);
     } else if(result==-1) {
         ++ep.m[M_ai_losses];
-        sg_reward_ai(ep,g,loss);
         sg_killed(ep,attacker,g);
     }
     ep.note(68,attacker);

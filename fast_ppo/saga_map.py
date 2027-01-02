@@ -230,6 +230,7 @@ class Board:
         sid=self.MISSION
         num=self.cell
         return dict(sg_forest_unlock=skills.minimums(self.FACTION,"warrior")["forestwalk"],
+                SG_WARRIORS=mask(q.get("warriors",(1,2,3,4))),
                 SG_MISSION=sid,SG_PARTIES=len(self.CONTROL),SG_FIRST=self.FIRST,SG_FIELDS=self.FIELDS,
                 SG_XP_UNIT=TOWN_XP_UNIT if getattr(self,"TOWN_FOCUS",False) else DUKE_XP_UNIT,
                 SG_XP_WIN=DUKE_REWARDS["win_xp"],SG_OPENING_UNIT=OPENING_XP_UNIT,

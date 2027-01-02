@@ -169,14 +169,14 @@ struct Worn {
 #endif
         return value;
     }
-    D int damage(int value,bool hero) const {
+    D int damage(int value,bool hero,int limit=300) const {
 #ifdef ART_DAMAGE
         if(hero && a) value=__double2int_rn(value*(gear_damage[a]*gear_damage[b]));
 #endif
 #ifdef FLAG_DAMAGE
         if(banner) value=__double2int_rn(value*gear_damage[banner]);
 #endif
-        return min(300,value);
+        return min(limit,value);
     }
     D int initiative(int value,bool hero) const {
 #ifdef ART_INITIATIVE

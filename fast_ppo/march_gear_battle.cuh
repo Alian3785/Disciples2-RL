@@ -14,9 +14,7 @@ D void artifact_strikes(Combat &b,const Party &p,Random &r,Episode &ep,
         for(int z=targets;z;z&=z-1,++idx) {
             int i=first(z),key=bit(i),k=b.enemy(i);
             if(kind==1 && source==S_MIND && (b.stone&key)) continue;
-#ifdef CAN_TOOL_PARALYSIS
             if(kind==1 && source==S_EARTH && (b.long_paralysis&key)) continue;
-#endif
             if(kind==4 && EMPIRE_ARMOR && b.group==MIZRAEL) continue;
             if(kind==3 && unit_neutral[k]) continue;
             int falloff=unit_role[attacker]==2?10*(checked+idx):0;
@@ -107,7 +105,7 @@ D void use_tool(Combat &b,Party &p,Episode &ep,Random &r,int hand,int tool,
             }
             if(kind==TOOL_DAMAGE || kind==TOOL_DRAIN) {
                 int old=lane(b.foes,i);
-                b.wound(i,amount+r.range(6),ep);
+                b.wound(i,rolled_hit(0,amount,r.range(6)),ep);
                 loss+=old-lane(b.foes,i);
             }
 #ifdef CAN_TOOL_DOT
@@ -201,6 +199,7 @@ D void use_tool(Combat &b,Party &p,Episode &ep,Random &r,int hand,int tool,
                 b.fleeing&=~key;
                 b.feared&=~key;
                 b.paralyzed&=~key;
+                b.ally_long&=~key;
                 b.defending&=~key;
                 b.ally_imp&=~key;
                 b.weak&=~key;

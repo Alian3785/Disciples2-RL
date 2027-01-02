@@ -6,6 +6,7 @@ import numpy as np
 
 from expedition import M_COST, C_COST, OPTIONS, PATHS
 import march_map as board
+from march_roster import hit_limit
 import march_land as land
 import march_magic as magic_rules
 import march_equipment as gear_rules
@@ -237,7 +238,7 @@ def set_patrol_preferences(values):
         board.destination_ranks(board.geography(stage)["distance"],values) for stage in board.stages()])
 
 
-def policy_source(src, *, wild_guide=False):
+def policy_source(src, *, wild_guide=False, cuda_profile=False):
     """Omit unused observation code before hashing and compiling either backend.
 
     This keeps NVRTC and the CPU replay cache independent of work on an
@@ -256,6 +257,11 @@ def policy_source(src, *, wild_guide=False):
         def fallback(match):
             return match.group(1).partition(f"#else // {name}\n")[2]
         return re.sub(rf"(?ms)^#ifdef {name}\n(.*?)^#endif // {name}\n", fallback, source)
+    if not cuda_profile:
+        # Native replays hash the full generated program. Exclude inactive
+        # FFI hooks before compiling and hashing, just like optional views.
+        src = omit(src, "CUDA_PROFILE")
+        src = re.sub(r"(?ms)^#ifndef CUDA_PROFILE\n(.*?)^#endif // CUDA_PROFILE\n", r"\1", src)
     if OBJECTIVE == "default-capital":
         src="#define SIMPLER_CAPITAL 1\n"+src
     else:
@@ -1331,6 +1337,18 @@ def action_mask():
     return (inputs()[1][:,None]&(1<<np.arange(9)))!=0
 
 SOURCES = ("weapon","fire","death","earth","mind","air","water","life")
+
+def long_disables(row):
+    """Bit 0 for the main attack, bit 1 for the secondary (GAttacks)."""
+    data = row.get("game_data") or {}
+    mask = 0
+    for bit, field in enumerate(("primary_attack", "secondary_attack")):
+        attack = data.get(field) or {}
+        if (int(attack.get("CLASS") or 0) in (3, 9)
+                and (attack.get("INFINITE") or "").upper() in ("Y", "T")):
+            mask |= 1 << bit
+    return mask
+
 def element(name):
     return 1<<SOURCES.index(name) if name in SOURCES else 0
 def unit_arrays():
@@ -1342,6 +1360,9 @@ def unit_arrays():
         out[name]=np.asarray(values,np.uint8 if max(values)<256 else np.uint16)
     u=board.UNITS
     meta=[board._data.get(v.key,{}) for v in u]
+    table("unit_subrace",(int((row.get("game_data") or {}).get("SUBRACE") or 5) for row in meta))
+    table("unit_long_disable",map(long_disables,meta))
+    table("unit_damage_limit",(hit_limit(v.number) for v in u))
     # Keep target valuation independent of the action encoding used by PPO.
     out["unit_ai"]=np.asarray([enemy_rules.form(row,v.size,row.get("unit_type")=="Profit" and
                                row.get("name") in ("Аббатиса","Прорицательница","Matriarch","Prophetess"))

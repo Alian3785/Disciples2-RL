@@ -1,0 +1,369 @@
+{
+  "date": "2027-01-01",
+  "branch": "codex/cuda-jax-ppo-profile",
+  "base_commit": "8034237",
+  "training_commit": "3cdb49d",
+  "checks_commit": "fc5bdb3",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "jax": "0.12.2",
+  "seed": 42,
+  "seconds_per_map": 600,
+  "envs": 250,
+  "rollout_length": 100,
+  "training_mode": "fresh FF-PPO",
+  "run_directory": "rl-profile-20270101-2102",
+  "comparison_directory": "rl-six-20270101-1622",
+  "prior_points": "Historical first 600 s of 1200 s schedule. JAX recent = latest 1M point before 600 s.",
+  "counters": "personal excludes summons and garrison. Last 100 enemy squads includes spell and garrison wins.",
+  "caveats": [
+    "March phase order, feature projection and aggregated reward events differ from NumberGrid.",
+    "Runs used REST_HP=97, CAST_HP=25. Post-run checks use March defaults 96, 80.",
+    "Salt day-limit metadata could show 301 after 300 nights. Reporting fixed after runs."
+  ],
+  "results": [
+    {
+      "map": "the_charmed_child",
+      "parameters": {
+        "days": 300,
+        "decision_limit": 5000,
+        "hero": "Королевский страж",
+        "level": 2,
+        "features": 4866,
+        "actions": 351,
+        "jax_features": 5435,
+        "jax_actions": 316
+      },
+      "elapsed_s": 600.0974,
+      "setup_s": 33.197,
+      "steps": 90650000,
+      "sps": 151059,
+      "updates": 3626,
+      "episodes": 32969,
+      "wins": 0,
+      "losses": 17254,
+      "timeouts": 15715,
+      "first_completed": {
+        "towns": {
+          "update": 290,
+          "seconds": 51.727654688525945,
+          "step": 7234828
+        }
+      },
+      "keys": 0,
+      "dragon_groups": 0,
+      "goal_city_peak_sum": 2,
+      "hires": 0,
+      "last_minute": {
+        "episodes": 2112,
+        "wins": 0,
+        "decisions": 9275000,
+        "personal": 24.4304,
+        "garrison": 0.0,
+        "victories": 24.438,
+        "chests": 4.705,
+        "leader_level": 2.8911,
+        "length": 4424.1482,
+        "speed": 153947
+      },
+      "all_mean": {
+        "personal": 18.8098,
+        "victories": 18.8278,
+        "guard": 0.0,
+        "bags": 3.9645,
+        "hires": 0.0,
+        "length": 2731.4431
+      },
+      "last100": {
+        "personal": 24.42,
+        "victories": 24.43,
+        "guard": 0.0,
+        "squads": 24.42,
+        "bags": 4.71,
+        "hires": 0.0,
+        "level": 2.9,
+        "party": 4.0,
+        "spells": 166.0,
+        "length": 4445.17,
+        "lost": 0.13,
+        "return": 166.623
+      },
+      "maxima": {
+        "personal": 37,
+        "victories": 37,
+        "guard": 0,
+        "squads": 37,
+        "bags": 9,
+        "level": 4,
+        "party": 5,
+        "towns": 1
+      },
+      "last100_enemy_squads": 24.43,
+      "weights_sha256": "188901ee1cc62ffc39f55e580a14f176228057680495c40d213d387d989ea0e7",
+      "tracking": "wandb-offline",
+      "chart_points": 91,
+      "sps_over_prior_jax": 1.869,
+      "game_only": {
+        "sps_by_block": {
+          "32": 60760,
+          "4": 112970,
+          "1": 185881
+        },
+        "transitions": 375000,
+        "same_digest": "0bb168b4e4340a28a04feffd0bae2fdfd73d24ef24131ebe9d08a002bb459fb2",
+        "speedup": 3.059
+      },
+      "matched_jax_steps": {
+        "steps": 48000000,
+        "seconds": 321.98,
+        "recent_victories": 23.21
+      },
+      "previous_jax": {
+        "episodes": 25989,
+        "steps": 48475000,
+        "wins": 0,
+        "seconds": 599.7080541294999,
+        "sps": 80831,
+        "recent_enemy_squads": 39.27,
+        "point_steps": 48000000,
+        "point_seconds": 593.919,
+        "point_episodes": 25809,
+        "point_mean": 22.3284,
+        "tracked": 0.0,
+        "keys_at_point": 0
+      },
+      "previous_native_cuda": {
+        "episodes": 3747072,
+        "steps": 7827483966,
+        "wins": 0,
+        "seconds": 599.78221807,
+        "sps": 13050544,
+        "average": {
+          "episodes": 3747072,
+          "victories": 18.611,
+          "personal": 18.2991,
+          "garrison": 0.0
+        },
+        "last_minute": {
+          "episodes": 346368,
+          "victories": 22.3864,
+          "personal": 21.991,
+          "garrison": 0.0
+        },
+        "dragon": 0,
+        "key": 0,
+        "captures": 3226714
+      },
+      "post_training_checks": {
+        "block1_digest": "2da6cbb56ad09e209d247884ee2161741c256d756195e8fa7ca39fa23f350014",
+        "same_as_run": false,
+        "timings": [
+          {
+            "envs": 250,
+            "block": 1,
+            "session_bytes": 38264,
+            "transitions": 125000,
+            "ffi_random_sps": 185616,
+            "batch_ms": {
+              "clear": 0.01793,
+              "advance": 1.26984,
+              "grid": 0.01147
+            },
+            "advance_ms_p50_p95": [
+              1.26822,
+              1.39489
+            ],
+            "direct_sps": 192421,
+            "replay_match": true
+          },
+          {
+            "envs": 1000,
+            "block": 1,
+            "session_bytes": 38264,
+            "transitions": 500000,
+            "ffi_random_sps": 423124,
+            "batch_ms": {
+              "clear": 0.0523,
+              "advance": 2.18564,
+              "grid": 0.01897
+            },
+            "advance_ms_p50_p95": [
+              2.19546,
+              2.35735
+            ],
+            "direct_sps": 443082,
+            "replay_match": true
+          },
+          {
+            "envs": 2000,
+            "block": 1,
+            "session_bytes": 38264,
+            "transitions": 1000000,
+            "ffi_random_sps": 537022,
+            "batch_ms": {
+              "clear": 0.09628,
+              "advance": 3.41079,
+              "grid": 0.02901
+            },
+            "advance_ms_p50_p95": [
+              3.40582,
+              3.56879
+            ],
+            "direct_sps": 565598,
+            "replay_match": true
+          }
+        ]
+      }
+    },
+    {
+      "map": "the_salty_dungeon",
+      "parameters": {
+        "days": 300,
+        "decision_limit": 5000,
+        "hero": "Герцог",
+        "level": 4,
+        "features": 9141,
+        "actions": 380,
+        "jax_features": 9768,
+        "jax_actions": 332
+      },
+      "elapsed_s": 600.1432,
+      "setup_s": 40.08,
+      "steps": 104125000,
+      "sps": 173500,
+      "updates": 4165,
+      "episodes": 133033,
+      "wins": 0,
+      "losses": 131194,
+      "timeouts": 1839,
+      "first_completed": {},
+      "keys": 0,
+      "dragon_groups": 0,
+      "goal_city_peak_sum": 0,
+      "hires": 266285,
+      "last_minute": {
+        "episodes": 11361,
+        "wins": 0,
+        "decisions": 10425000,
+        "personal": 17.1356,
+        "garrison": 3.9996,
+        "victories": 21.1374,
+        "chests": 5.0665,
+        "leader_level": 4.0088,
+        "length": 916.0817,
+        "speed": 173108
+      },
+      "all_mean": {
+        "personal": 11.9758,
+        "victories": 15.9331,
+        "guard": 3.9562,
+        "bags": 4.2017,
+        "hires": 2.0016,
+        "length": 781.402
+      },
+      "last100": {
+        "personal": 18.18,
+        "victories": 22.2,
+        "guard": 4.0,
+        "squads": 22.18,
+        "bags": 5.41,
+        "hires": 2.0,
+        "level": 4.0,
+        "party": 5.0,
+        "spells": 6.31,
+        "length": 999.54,
+        "lost": 0.97,
+        "return": 227.313
+      },
+      "maxima": {
+        "personal": 33,
+        "victories": 37,
+        "guard": 4,
+        "squads": 37,
+        "bags": 14,
+        "level": 5,
+        "party": 5,
+        "towns": 0
+      },
+      "last100_enemy_squads": 22.2,
+      "weights_sha256": "8553db87e58ba520faf789be0570ef8b0bc91f7e07ebe4ad5b9584e0b1914193",
+      "tracking": "wandb-offline",
+      "chart_points": 105,
+      "sps_over_prior_jax": 3.568,
+      "game_only": {
+        "sps_by_block": {
+          "32": 94313,
+          "4": 233725,
+          "1": 384126
+        },
+        "transitions": 375000,
+        "same_digest": "3a943c3c7a19ba9320d71ab8b5e898380664574781e0e7bff86ccb1db78d36c1",
+        "speedup": 4.073
+      },
+      "matched_jax_steps": {
+        "steps": 29000000,
+        "seconds": 166.1,
+        "recent_victories": 13.22
+      },
+      "previous_jax": {
+        "episodes": 34377,
+        "steps": 29175000,
+        "wins": 0,
+        "seconds": 599.9542115791701,
+        "sps": 48629,
+        "recent_enemy_squads": 24.86,
+        "point_steps": 29000000,
+        "point_seconds": 596.582,
+        "point_episodes": 34276,
+        "point_mean": 17.8893,
+        "tracked": 0.0,
+        "keys_at_point": 2
+      },
+      "previous_native_cuda": {
+        "episodes": 123947264,
+        "steps": 73452757395,
+        "wins": 1,
+        "seconds": 599.98076577,
+        "sps": 122425187,
+        "average": {
+          "episodes": 123947264,
+          "victories": 11.8825,
+          "personal": 11.8648,
+          "garrison": 0.0047
+        },
+        "last_minute": {
+          "episodes": 9803264,
+          "victories": 12.8297,
+          "personal": 12.8266,
+          "garrison": 0.0001
+        },
+        "dragon": 7733,
+        "key": 8961720,
+        "captures": 0
+      },
+      "post_training_checks": {
+        "block1_digest": "3a943c3c7a19ba9320d71ab8b5e898380664574781e0e7bff86ccb1db78d36c1",
+        "same_as_run": true,
+        "timings": [
+          {
+            "envs": 250,
+            "block": 1,
+            "session_bytes": 34984,
+            "transitions": 125000,
+            "ffi_random_sps": 362563,
+            "batch_ms": {
+              "clear": 0.02842,
+              "advance": 0.54184,
+              "grid": 0.01914
+            },
+            "advance_ms_p50_p95": [
+              0.53147,
+              0.68209
+            ],
+            "direct_sps": 424154,
+            "replay_match": true
+          }
+        ]
+      }
+    }
+  ]
+}

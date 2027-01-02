@@ -1,6 +1,6 @@
 """Compare scripted CUDA duels against full combat, including RNG and counters.
 
-Run python -B fast_ppo/saga_duel_checks.py 2 3 5 from the project root.
+Run python -B fast_ppo/saga_duel_checks.py 2 3 5 7 from the project root.
 Use --quick to restrict the sweep to troops appearing on the map.
 """
 
@@ -202,7 +202,7 @@ def run(mission,args):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("missions",nargs="+",type=int,choices=[2,3,5])
+    p.add_argument("missions",nargs="+",type=int,choices=[2,3,5,7])
     p.add_argument("--cpu-only",action="store_true")
     p.add_argument("--output",type=Path)
     p.add_argument("--quick",action="store_true")

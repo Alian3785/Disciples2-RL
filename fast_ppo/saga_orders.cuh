@@ -158,6 +158,11 @@ D int sg_contact(const Episode &ep,int tile) {
     int enemy=ep.ahead(tile,1);
     return enemy>=0?enemy:sg_zone(ep,ep.pos,tile,1);
 }
+D int sg_danger(const Episode &ep,int tile) {
+    int enemy=sg_contact(ep,tile);
+    if(enemy>=0 && ep.visible(enemy)) return enemy;
+    return sg_entry_enemy(ep,sg_control[ep.selected],tile,1,true);
+}
 D int sg_direct(const Episode &ep,const Party &p,int mp) {
     int choices=0;
     for(int q=ep.walk(ep.pos);q;q&=q-1) {
@@ -286,7 +291,12 @@ SG_FN void sg_market(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
         }
 #ifdef SIMPLER_TIMES
         int row=sg_product_row[left];
+#ifdef CUDA_PROFILE
+        int choice_id=mask?agent.step->draw(left,r,MARKET,1+2*mask)-1:-1;
+        ep.moves+=mask!=0;
+#else // CUDA_PROFILE
         int choice_id=mask?choice<learn>(agent,r,ep,row+mask,-1)-1:-1;
+#endif // CUDA_PROFILE
         if(choice_id<0) {
             if(end>=sg_offsets[sh+1]) return;
             left=end;end=min(left+8,sg_offsets[sh+1]);
@@ -529,9 +539,18 @@ D bool sg_step(Episode &ep,Party &p,Agent &agent,Random &r,int tile) {
         magic_window<learn>(p,agent,r,ep,TERRAIN_MAGIC,-1,mp,ground);
     int cost=sg_stride(p,ep.enchantments,tile);
     if(cost>mp || ep.done()) {mp=0;return false;}
-    mp-=cost;
     if(ep.field(tile)>=0) return false;
     int oldpos=ep.pos;
+    // A visible target can be prepared for while still on the previous
+    // cell. After committing the step there is no spell or loot window.
+    if(ep.learned) {
+        int seen=sg_entry_enemy(ep,g,tile,1,true);
+        if(seen>=0) {
+            sg_engage<learn>(ep,agent,r,seen,false,true);
+            if(ep.done() || !ep.control(g) || ep.at[g]!=oldpos || mp<cost || !ep.exists(seen)) return false;
+        }
+    }
+    mp-=cost;
     ep.place(g,tile);sg_look(ep,i);
 #ifdef TRADE_TRAIN
     if(trainer_access[tile] && !trainer_access[oldpos]) ++ep.m[M_trainer_visits];
@@ -540,6 +559,12 @@ D bool sg_step(Episode &ep,Party &p,Agent &agent,Random &r,int tile) {
     ep.note(87,oldpos,tile,u32(mp)|(u64(cost)<<32));
     int fort=sg_fort[tile]-1;
     if(fort>=0 && ep.owner(fort)!=1) sg_capture(ep,fort,1,g);
+    int defender=sg_entry_enemy(ep,g,tile,1);
+    if(defender>=0) {
+        sg_engage<learn>(ep,agent,r,defender,false,false,true);
+        if(!ep.done() && ep.control(g) && ep.at[g]==tile) sg_enter(ep,g);
+        return false;
+    }
     sg_collect(p,ep,mp);
     sg_enter(ep,g);
     return true;
@@ -547,6 +572,18 @@ D bool sg_step(Episode &ep,Party &p,Agent &agent,Random &r,int tile) {
 template<bool learn>
 SG_FN void sg_travel(Episode &ep,Party &p,Agent &agent,Random &r) {
     int i=ep.selected,g=sg_control[i],&mp=ep.mp[i];
+#ifdef CUDA_PROFILE
+    int entrance=-1,direction=-1;
+    int mask=agent.step->travel_options(p,direction,entrance);
+    int d=agent.step->planned<0?agent.step->draw(mask,r,TRAVEL_ONE,mask|256):agent.step->planned;
+    ++ep.moves;
+    ++ep.m[M_goals];
+    if(d==8) {++ep.rests;mp=0;ep.note(2,g);return;}
+    ++ep.m[M_manual_moves];
+    if(d==direction) {sg_engage<learn>(ep,agent,r,entrance,false);return;}
+    if(sg_step<learn>(ep,p,agent,r,ep.pos+delta[d]) && !ep.done() && ep.control(g))
+        sg_objective_progress(ep);
+#else // CUDA_PROFILE
     int targets[9],foe[8],sectors=0;
     int row=sg_menu(ep,p,targets,foe,&sectors);
     int action=sg_decision<learn>(agent,r,ep,p,row,-4,targets);
@@ -630,4 +667,5 @@ SG_FN void sg_travel(Episode &ep,Party &p,Agent &agent,Random &r) {
 #else // SALT_EXPLORATION
     if(learn && !ep.done()) agent.reward(min(36,(ep.m[M_explored]-prior)/2));
 #endif // SALT_EXPLORATION
+#endif // CUDA_PROFILE
 }
