@@ -6,9 +6,10 @@ import pytest
 from stoix.envs.number_grid import DEFEND, NumberGrid, REST, WAIT, action_names, load_map
 from stoix.envs.number_grid_battle_items import battle_item_action_names
 from stoix.envs.number_grid_combat import DAMAGE
+from stoix.envs.number_grid_garrisons import garrison_action_names
 from stoix.envs.number_grid_lords import STARTING_PARTIES
 from stoix.envs.number_grid_casting import SPELL_CAST, SPELL_KILL
-from stoix.envs.number_grid_progression import ProgressionRules
+from stoix.envs.number_grid_progression import LOCK_UNIT_TYPE_ACTIONS, ProgressionRules
 from stoix.envs.number_grid_sites import BOUGHT, SPELL_BOUGHT, merchant_items
 from stoix.envs.number_grid_territory import CAPITAL_ARMOR
 from stoix.envs.number_grid_unit_swaps import unit_swap_action_names
@@ -60,7 +61,8 @@ def test_default_map_layout_and_actions(default_game):
     assert names[env.casting.hire_action:env.casting.end] == (
         'hire_scroll_mage', 'cast_mind_ward_scroll', 'cast_staff_of_holiness')  # staff: Кордилия's vault
     assert names[env.casting.end:env.unit_swaps.start] == battle_item_action_names(DEFAULT)  # docs/ITEMS.md
-    assert names[env.unit_swaps.start:] == unit_swap_action_names(env.map_config)  # docs/UNITS.md
+    assert names[env.unit_swaps.start:env.unit_swaps.end] == unit_swap_action_names(env.map_config)
+    assert names[env.unit_swaps.end:] == garrison_action_names(env.map_config) + LOCK_UNIT_TYPE_ACTIONS
     # Alar sells the reference potions, then the requested artifact; Tralar the original potions.
     alar, tralar = DEFAULT['merchants']
     assert names[shop.buy_start:shop.train_start] == tuple(
@@ -177,7 +179,9 @@ def test_enemy_regeneration_uses_own_regen_and_place(default_game):
     nobody = initial.replace(territory_owners=jnp.zeros_like(initial.territory_owners))
     everywhere = initial.replace(territory_owners=jnp.ones_like(initial.territory_owners))
     # (stack, slot, max HP): the Troll (REGEN 50), a Squire in a level 1 city, an Orc guarding a ruin.
-    troll, city, ruin = (5, 1, 350), (21, 0, 100), (69, 0, 200)
+    troll, city, ruin = (5, 1, 350), (21, 1, 100), (69, 1, 200)
+    assert DEFAULT['enemy_rosters'][city[0]][city[1]] == 'squire'
+    assert DEFAULT['enemy_rosters'][ruin[0]][ruin[1]] == 'orc'
 
     def healed(state, stack, slot, hp):
         hurt = state.replace(enemy_wounds=state.enemy_wounds.at[stack, slot].set(hp-1))

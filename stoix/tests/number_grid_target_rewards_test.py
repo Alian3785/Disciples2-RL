@@ -107,6 +107,7 @@ def test_public_step_spell_kill_pays_target_and_group_bonus(current_game, reward
         enemy_wounds=initial.enemy_wounds.at[36].set(jnp.maximum(maximum - 1, 0)),
         alive=initial.alive.at[21].set(False).at[50].set(False),
         target_rewarded=jnp.array([True, False, True]))
+    before = env._reveal_hero(before)
     before = before.replace(target_potential=potential(before))
     after, ts = step(before, jnp.int32(rules.start + 1))
     assert after.last_spell_target == 36 and not after.alive[36]

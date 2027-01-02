@@ -24,7 +24,7 @@ def scalar_battle(env):
     return lambda states,actions,keys,rolls: scalar_attack_cases(env,states,actions,rolls)
 
 
-def test_archer_lowest_hp_nonimmune_wards_and_random_ties():
+def test_archer_kill_priority_ward_discount_and_equal_effective_hp():
     config = copy.deepcopy(MAP)
     config['hero_units'] = 5
     config['hero_roster'] = ['possessed', 'duke', 'possessed', 'cultist', 'cultist', None]
@@ -33,17 +33,17 @@ def test_archer_lowest_hp_nonimmune_wards_and_random_ties():
     env = NumberGrid(map_config={**config,'initial_potions':{},'chests':[]})
     start, _ = compiled_method(env,'reset')(jax.random.PRNGKey(42))
     start = compiled_method(env,'_begin_battle')(start.replace(enemy=jnp.int32(2))).replace(actor=jnp.int32(6))
-    # Lowest HP wins over an unarmoured guaranteed kill. Immunity is skipped;
-    # an unused ward is a valid target. Death and escape both remove a target.
+    # The unarmoured kill beats a lower HP protected by armour. A ward lowers
+    # the score. With equal effective HP (6 + floor(6*.9) == 11), first cell wins.
     health = jnp.array([[10, 12, 1, 20, 30, 0], [0, 0, 1, 20, 30, 0],
-                        [0, 0, 1, 0, 0, 0], [10, 10, 1, 20, 30, 0],
-                        [10, 10, 1, 20, 30, 0], [10, 12, 1, 20, 30, 0]], jnp.int32)
+                        [0, 0, 1, 0, 0, 0], [6, 11, 1, 20, 30, 0],
+                        [6, 11, 1, 20, 30, 0], [6, 12, 1, 20, 30, 0]], jnp.int32)
     states = jax.tree.map(lambda a: jnp.broadcast_to(a, (6,)+a.shape), start)
     states = states.replace(hp=states.hp.at[:, :6].set(health),
                             escaped=states.escaped.at[5, 0].set(True))
     keys = jnp.zeros((6, 6)).at[3, :2].set(jnp.array([.1, .9])).at[4, :2].set(jnp.array([.9, .1]))
     actions = compiled_method(env,'_enemy_action',batched=True)(states, keys)
-    chex.assert_trees_all_equal(actions, jnp.array([SHOOT, SHOOT+3, DEFEND, SHOOT, SHOOT+1, SHOOT+1]))
+    chex.assert_trees_all_equal(actions, jnp.array([SHOOT+1, SHOOT+4, DEFEND, SHOOT, SHOOT, SHOOT+1]))
 
 
 def test_archer_reference_minimum_hp_replacement():
@@ -234,14 +234,16 @@ def test_witch_small_and_large_forms_zero_damage_recovery_and_wait(current_game)
     assert not ended.in_battle and not jnp.any(ended.imp)
 
 
-def test_witch_script_prefers_weapon_immunity_then_highest_hp_and_mind_blocks(elemental_attack_game):
+def test_witch_prefers_targets_above_twenty_percent_and_mind_blocks(elemental_attack_game):
     from stoix.envs.number_grid import CONTINUE, IMMUNE, WARD
     env, initial, _ = elemental_attack_game
     start = hero_roster_state(env,initial,['possessed','duke','possessed','cultist','cultist',None])
     start = start.replace(unit_ids=start.unit_ids.at[0].set(env.progression.enemy_ids[0,0]))
     start = compiled_method(env,'_begin_battle')(start.replace(enemy=jnp.int32(7))).replace(actor=jnp.int32(10))
+    # Keep only the test target above 20% so its Mind protection is exercised.
+    start = start.replace(hp=start.hp.at[1:5].set(1))
     choose, attack = compiled_method(env,'_enemy_action'), compiled_method(env,'_battle_step')
-    assert choose(start, jnp.zeros(6)) == SHOOT  # despite another unit's higher HP
+    assert choose(start, jnp.zeros(6)) == SHOOT
     rolls = jnp.zeros(env.random_size).at[36:].set(.99)
     blocked, _ = attack(start, jnp.int32(CONTINUE), start.battle_key, rolls)
     assert blocked.last_event == IMMUNE and not jnp.any(blocked.imp)
@@ -356,13 +358,14 @@ def test_demon_two_strikes_retarget_and_consume_one_activation(current_game):
     assert guarded.defended[0] and guarded.turn_phase[0] == 2 and not guarded.second_strike
     imp, _ = attack(state.replace(imp=state.imp.at[0].set(True)), jnp.int32(SHOOT), state.battle_key, rolls)
     assert not imp.second_strike and imp.turn_phase[0] == 2
-    # RED chooses a fresh legal lowest-HP target after its first kill.
+    # RED scores the two lethal hits by effective HP, then retargets.
     red = state.replace(actor=jnp.int32(6),
         unit_ids=state.unit_ids.at[6].set(env.progression.ids['blade_master']),
-        unit_levels=state.unit_levels.at[6].set(5), hp=state.hp.at[:3].set(jnp.array([40,30,1])))
+        unit_levels=state.unit_levels.at[6].set(5), hp=state.hp.at[:3].set(jnp.array([30,40,1])))
     red_first, _ = attack(red, jnp.int32(CONTINUE), red.battle_key, rolls)
     red_second, _ = attack(red_first, jnp.int32(CONTINUE), red_first.battle_key, rolls)
     assert red_first.last_target == 1 and red_second.last_target == 0
+    assert red_first.hp[1] == 0 and red_second.hp[0] == 0
     assert red_first.actor == 6 and red_first.second_strike and not red_second.second_strike
     # Public steps stop for the player's second target, but execute both RED hits internally.
     blue, ts = step(state, jnp.int32(SHOOT))
@@ -502,9 +505,13 @@ def test_wight_secondary_roll_devolution_recovery_and_battle_cleanup():
     corpse = limited.replace(hp=limited.hp.at[9].set(0))
     dead,_ = attack(corpse,jnp.int32(CONTINUE),corpse.battle_key,rolls[3])
     assert dead.hp[9] == 0 and not jnp.any(dead.decay_form)
-    # A scripted Wight follows ordinary ranged minimum-HP targeting.
+    # A lethal hit on the Witch outranks the lower-HP Cultist. Without a
+    # lethal hit, Drain Level seeks the highest-level fighter (the Wight).
     enemy = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(13))).replace(actor=jnp.int32(6))
-    assert env._enemy_action(enemy,jnp.zeros(6)) == SHOOT+4
+    choose = compiled_method(env, '_enemy_action')
+    assert choose(enemy, jnp.zeros(6)) == SHOOT
+    healthy = enemy.replace(hp=enemy.hp.at[:5].set(120))
+    assert choose(healthy, jnp.zeros(6)) == SHOOT+3
     assert compiled_method(env,'action_mask')(first.replace(actor=jnp.int32(0)))[WAIT]
     assert compiled_method(env,'action_mask')(enemy)[CONTINUE]
 
@@ -578,7 +585,11 @@ def test_sentry_and_watcher_secondary_source_accuracy_and_refresh(
     assert getattr(second,kind+'_mode')[9] == getattr(second,kind+'_mode')[10] == 2
     red = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(squad))).replace(actor=jnp.int32(6+slot))
     red = red.replace(hp=red.hp.at[:5].set(jnp.array([80,50,60,40,70])))
-    assert compiled_method(env,'_enemy_action')(red,jnp.zeros(6)) == SHOOT+3
+    # Slot 3 has a Water ward. It reduces the score only for the Sentry.
+    choose = compiled_method(env, '_enemy_action')
+    assert choose(red, jnp.zeros(6)) == SHOOT + (1 if kind == 'water' else 3)
+    spent = red.replace(wards_used=red.wards_used.at[3].set(8))
+    assert choose(spent, jnp.zeros(6)) == SHOOT+3
 
 
 def test_poison_then_water_ticks_skip_dead_units_and_wait_and_award_xp(current_game):
@@ -760,7 +771,9 @@ def test_ghost_primary_paralysis_and_gast_long_effect(elemental_attack_game):
     assert out.last_event[3] == PARALYZED and not jnp.any(out.last_damage)
     red = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(20))).replace(actor=jnp.int32(6))
     red = red.replace(hp=red.hp.at[:5].set(jnp.array([100,50,60,40,70])))
-    assert compiled_method(env,'_enemy_action')(red,jnp.zeros(6)) == SHOOT
+    # Paralysis ranks fighters that can attack by XP_KILLED. Watcher 145,
+    # then Wight 200 when it replaces the Possessed.
+    assert compiled_method(env,'_enemy_action')(red,jnp.zeros(6)) == SHOOT+4
     red = red.replace(unit_ids=red.unit_ids.at[2].set(env.progression.ids['wight']))
     assert compiled_method(env,'_enemy_action')(red,jnp.zeros(6)) == SHOOT+2
 
@@ -854,14 +867,17 @@ def test_betrezen_independent_primary_and_secondary_sources(elemental_attack_gam
     assert not jnp.any(out.paralyzed)
 
 
-def test_betrezen_script_prefers_raw_damage_non_paralyzed_with_low_hp_fallback(current_game):
+def test_betrezen_lethal_hit_precedes_secondary_paralysis(current_game):
     env,initial,_,_ = current_game
     initial = hero_roster_state(env,initial,['possessed','duke','possessed','cultist','cultist',None])
     start = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(27))).replace(actor=jnp.int32(6))
-    start = start.replace(hp=start.hp.at[:5].set(jnp.array([100,30,50,40,10])),
-        unit_ids=start.unit_ids.at[4].set(env.progression.ids['lord']),
-        unit_levels=start.unit_levels.at[4].set(5))
+    start = start.replace(hp=start.hp.at[:5].set(jnp.array([100,150,150,150,150])),
+        unit_ids=start.unit_ids.at[4].set(env.progression.ids['wight']),
+        unit_levels=start.unit_levels.at[4].set(4))
     choose = compiled_method(env,'_enemy_action')
+    # Keep a single lethal hit, then make every target survive the 100 damage.
+    assert choose(start,jnp.zeros(6)) == SHOOT
+    start = start.replace(hp=start.hp.at[0].set(150))
     assert choose(start,jnp.zeros(6)) == SHOOT+4
     assert choose(start.replace(paralyzed=start.paralyzed.at[4].set(True)),jnp.zeros(6)) == SHOOT+1
     assert choose(start.replace(long_paralyzed=start.long_paralyzed.at[:5].set(True)),jnp.zeros(6)) == SHOOT+4
@@ -988,13 +1004,13 @@ def test_baroness_enemy_escape_victory_awards_only_actual_damage_no_kill_xp(curr
     assert jnp.all(won.last_xp <= 1) and not jnp.any(won.battle_xp) and not jnp.any(won.feared)
 
 
-def test_baroness_highest_hp_ai_and_fear_delayed_by_paralysis(current_game):
+def test_baroness_values_the_duke_and_fear_is_delayed_by_paralysis(current_game):
     from stoix.envs.number_grid import CONTINUE
     env,initial,_,_ = current_game
     initial = hero_roster_state(env,initial,['possessed','duke','possessed','cultist','cultist',None])
     start = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(30))).replace(actor=jnp.int32(9))
     start = start.replace(hp=start.hp.at[:5].set(jnp.array([100,150,120,500,40])))
-    assert compiled_method(env,'_enemy_action')(start,jnp.zeros(6)) == SHOOT+3
+    assert compiled_method(env,'_enemy_action')(start,jnp.zeros(6)) == SHOOT+1
     fleeing = start.replace(actor=jnp.int32(0),feared=start.feared.at[0].set(True),
         retreating=start.retreating.at[0].set(True),paralyzed=start.paralyzed.at[0].set(True),
         priority=jnp.zeros(12).at[1].set(10000.))
@@ -1062,8 +1078,9 @@ def test_baroness_hero_growth_keeps_zero_damage_and_reference_milestones(current
     states = jax.tree.map(lambda x:jnp.broadcast_to(x,(5,)+x.shape),start)
     states = states.replace(unit_levels=states.unit_levels.at[:,9].set(jnp.array([1,4,13,14,15])))
     stats = compiled_method(env,'unit_stats',batched=True)(states)
+    # Natural Armor at levels 4 and 15, with ordinary HP growth (docs/UNITS.md).
     chex.assert_trees_all_equal(stats[:,9],jnp.array([
-        [100,0,80,0,20],[156,0,83,0,20],[231,0,89,0,30],[236,0,100,0,30],[241,0,100,20,30]],jnp.float32))
+        [100,0,80,0,20],[130,0,83,20,20],[205,0,89,20,30],[210,0,100,20,30],[215,0,100,40,30]],jnp.float32))
     xp = compiled_method(env,'unit_experience',batched=True)(states)
     # GDynUpgr: +300 XP_NEXT per level up to 10 (g000DU0073), then 0 (g002DU0073).
     chex.assert_trees_all_equal(xp[:,9,2],jnp.array([120,1020,2820,2820,2820]))
@@ -1113,7 +1130,8 @@ def test_abyss_devil_finite_secondary_paralysis_and_ordinary_melee_script(elemen
     assert not jnp.any(out.long_paralyzed)
     actual,initial,_,_ = current_game
     red = actual._begin_battle(initial.replace(enemy=jnp.int32(5))).replace(actor=jnp.int32(7))
-    red = red.replace(hp=red.hp.at[:3].set(jnp.array([100,30,80])),
+    # Keep only slot 1 within the Devil's lethal damage range.
+    red = red.replace(hp=red.hp.at[:3].set(jnp.array([180,30,180])),
         unit_ids=red.unit_ids.at[0].set(actual.progression.ids['duke']),unit_levels=red.unit_levels.at[0].set(80))
     assert compiled_method(actual,'_enemy_action')(red,jnp.zeros(6)) == SHOOT+1
     out,_ = compiled_method(actual,'_battle_step')(red,jnp.int32(CONTINUE),red.battle_key,jnp.zeros(actual.random_size))
@@ -1440,10 +1458,11 @@ def test_enemy_single_ward_healer_still_wards_without_wounded_allies(current_gam
     red = enemy_roster_state(env,red,['squire','archer','squire','deva_roshi','archer',None])
     red = red.replace(actor=jnp.int32(9),hp=red.hp.at[7].set(30))
     choose = compiled_method(env,'_enemy_action')
-    # A wounded ally is healed first; otherwise the lowest-HP living ally gets wards.
-    assert choose(red,jnp.zeros(6)) == SHOOT+1
+    # Single-target warding favours the most valuable ally at or above 25% HP,
+    # with or without a wounded Archer.
+    assert choose(red,jnp.zeros(6)) == SHOOT+3
     full = enemy_roster_state(env,red,['squire','archer','squire','deva_roshi','archer',None]).replace(actor=jnp.int32(9))
-    assert choose(full,jnp.zeros(6)) == SHOOT+1  # archer 45 HP < Deva roshi 85 < squire 100
+    assert choose(full,jnp.zeros(6)) == SHOOT+3
 
 
 @pytest.mark.core
@@ -1684,7 +1703,7 @@ def test_shamanka_enemy_uses_regular_area_ai_and_fear_causes_escape(current_game
     state = enemy_roster_state(env,state,['shamanka','squire','squire','archer','archer','archer'])
     state = state.replace(actor=jnp.int32(6),hp=state.hp.at[:5].set(jnp.array([100,150,120,40,45])),
         priority=jnp.zeros(12).at[7].set(10000.))
-    assert compiled_method(env,'_enemy_action')(state,jnp.zeros(6)) == SHOOT+3
+    assert compiled_method(env,'_enemy_action')(state,jnp.zeros(6)) == SHOOT  # First cell represents the area.
     hit,_ = attack(state,jnp.int32(CONTINUE),state.battle_key,jnp.zeros(env.random_size).at[36].set(.99))
     assert jnp.all(hit.feared[:5]) and jnp.all(hit.retreating[:5]) and not jnp.any(hit.escaped[:5])
 

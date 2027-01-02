@@ -16,7 +16,7 @@ from stoix.envs.number_grid_casting import (
 from stoix.envs.number_grid_combat import ATTACK_TYPES, HP, DAMAGE, ACCURACY, ARMOR, INITIATIVE
 from stoix.envs.number_grid_spells import CATALOG, SpellResearchRules
 from stoix.envs.number_grid_terrain import FOREST, WATER
-from stoix.tests.number_grid_fixtures import compiled_method, hero_roster_state
+from stoix.tests.number_grid_fixtures import compiled_method, current_after_casts, hero_roster_state
 
 EAST = 2
 MANA = jnp.full(5, 5000, jnp.int32)
@@ -130,7 +130,8 @@ def test_damage_hits_nearest_field_stack_spends_mana_and_daily_limit(current_gam
     assert float(ts.reward) == pytest.approx(-env.step_cost)
     both, _ = step(burned, jnp.int32(rules.start+2))
     assert both.enemy_wounds[0, 0] == 30
-    tail = compiled_method(env, 'observation')(both)[:-1-env.fog.observation_size][-rules.observation_size-env.unit_swaps.observation_size:-env.unit_swaps.observation_size]
+    offset = current_after_casts(env)
+    tail = compiled_method(env, 'observation')(both)[-rules.observation_size-offset:-offset]
     np.testing.assert_allclose(tail[:rules.count], np.eye(rules.count)[1]+np.eye(rules.count)[2])
     assert float(tail[2*rules.count]) == pytest.approx(.3)  # 30 of the Squire's 100 HP
     np.testing.assert_allclose(tail[-5:], [0, 1, 1, 6/47, 6/47], rtol=1e-6)

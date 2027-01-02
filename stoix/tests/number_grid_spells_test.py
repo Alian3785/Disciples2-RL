@@ -11,7 +11,7 @@ from stoix.envs.number_grid_lords import LORDS, STARTING_PARTIES
 from stoix.envs.number_grid_spells import CATALOG, SPELL_LEARNED, SpellResearchRules, research_action_names
 from stoix.envs.number_grid_casting import cast_action_names
 from stoix.envs.number_grid_territory import TerritoryRules
-from stoix.tests.number_grid_fixtures import compiled_method, replace_base_state
+from stoix.tests.number_grid_fixtures import compiled_method, current_after_casts, replace_base_state
 
 
 @pytest.mark.core
@@ -109,7 +109,7 @@ def test_research_full_step_daily_reset_independent_build_limit_and_observation(
     assert denied.learned_spells == learned.learned_spells
     chex.assert_trees_all_equal(denied.mana,learned.mana)
     assert observe(learned).shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,) and env.num_actions == 250 + env.garrisons.action_count
-    research = observe(learned)[:-1-env.fog.observation_size-env.casting.observation_size-env.unit_swaps.observation_size]  # casts, swaps and day follow research
+    research = observe(learned)[:-current_after_casts(env)-env.casting.observation_size]
     np.testing.assert_array_equal(research[-rules.count-4:-rules.count-1],[1,0,0])
     np.testing.assert_array_equal(research[-rules.count-1:], [1]+[0]*(rules.count-1)+[1])
     rested,_ = step(learned,jnp.int32(REST))
@@ -156,7 +156,8 @@ def test_lords_free_buildings_regeneration_city_prices_and_reset(current_game):
         assert state.day == 1 and ts.observation.shape == (1852 + other.fog.observation_size - 5 + other.garrisons.observation_size,)
         rows = other.progression.rows
         assert [rows[i]['key'] if i else None for i in state.unit_ids[:6].tolist()] == STARTING_PARTIES['legions'][lord]
-        np.testing.assert_array_equal(ts.observation[:-1-other.fog.observation_size-other.casting.observation_size-other.unit_swaps.observation_size][-21:-18],other.construction.lord_observation)
+        research = ts.observation[:-current_after_casts(other)-other.casting.observation_size]
+        np.testing.assert_array_equal(research[-21:-18],other.construction.lord_observation)
         rules = other.spell_research
         funded = state.replace(mana=jnp.full(5,5000,jnp.int32),buildings=state.buildings | rules.tower_bit)
         mask = compiled_method(other,'action_mask')(funded)
@@ -191,7 +192,7 @@ def test_research_autoreset_preserves_final_observation_and_changes_prng(current
     assert jnp.all(ts.truncated()) and jnp.all(state.learned_spells == 0)
     assert not jnp.any(state.spell_researched_today) and not jnp.any(state.mana)
     assert not jnp.array_equal(state.battle_key,before_key)
-    cast = env.casting.observation_size+env.unit_swaps.observation_size+1+env.fog.observation_size  # casts, swaps and day follow research
+    cast = env.casting.observation_size + current_after_casts(env)
     assert jnp.all(ts.extras['next_obs']['observation'][:,-18-cast] == 1)
     assert jnp.all(ts.extras['next_obs']['observation'][:,-1-cast] == 1)
     assert jnp.all(ts.observation['observation'][:,-18-cast:-cast] == 0)

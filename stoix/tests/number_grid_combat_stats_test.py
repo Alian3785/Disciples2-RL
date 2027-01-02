@@ -465,6 +465,8 @@ def test_every_current_squad_is_reachable_for_an_attack(current_game):
         remaining.remove(enemy)
     states = jax.tree.map(lambda x:jnp.broadcast_to(x,(len(enemies),)+x.shape),initial)
     states = states.replace(position=jnp.array(origins,jnp.int32),alive=jnp.array(living,bool))
+    # Moving to the synthetic attack origins also reveals each hero's vicinity.
+    states = jax.vmap(env._reveal_hero)(states)
     commands = compiled_method(env,'map_commands',batched=True)(states)
     selected = commands[jnp.arange(len(enemies)),jnp.array(actions,jnp.int32)]
     np.testing.assert_array_equal(selected[:,0],enemies)

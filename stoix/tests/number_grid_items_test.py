@@ -49,15 +49,18 @@ def test_boot_percentages_scale_with_base_movement(all_items):
 
 def test_complete_catalogue_and_scenario_inventory(current_game):
     env,state,_,_=current_game
-    assert len(ITEMS)==258 and len({p['key'] for p in ITEMS})==258
+    assert len(ITEMS)==260 and len({p['key'] for p in ITEMS})==260
     # Usable: 44 orbs, 41 talismans (number_grid_battle_items); 101 scrolls, 14 staves.
-    assert [sum(p['category']==c for p in ITEMS) for c in range(8)]==[21,11,8,5,13,85,101,14]
+    assert [sum(p['category']==c for p in ITEMS) for c in range(8)]==[21,11,8,5,15,85,101,14]
     assert [sum(c['items'].values()) for c in MAP['chests']]==[3]*5
     assert env.item_rules.capacity==15 and env.item_rules.count==15
     assert env.num_actions==250 + env.garrisons.action_count and compiled_method(env,'observation')(state).shape==(1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,)
     assert not jnp.any(state.item_inventory>=0) and jnp.all(state.equipped==-1)
-    # Three scenario trophies share the category; the quest totem has no sale price at all.
-    trophies=('sanctuera_scroll','agshlisga_totem','illudere_terra_scroll')
+    # Scenario keys and totems are kept. The three trophy scrolls can be sold.
+    trophies = {'runic_key': None, 'shadow_scroll': 80, 'sanctuera_scroll': 120,
+                'agshlisga_totem': None, 'illudere_terra_scroll': 400}
+    assert {p['key']: p.get('sell_price') for p in ITEMS
+            if p['category'] == VALUABLE and p['key'] in trophies} == trophies
     valuables=[p for p in ITEMS if p['category']==VALUABLE and p['key'] not in trophies]
     # Original Tglobal item descriptions give the merchant payout, not GItem.VALUE.
     assert [p['sell_price'] for p in valuables]==[50,100,150,200,250,300,350,400,500,1000]

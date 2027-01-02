@@ -11,6 +11,11 @@ SCENARIO_PARTY = ['possessed', 'duke', 'possessed', 'cultist', None, None]
 SCENARIO_LORD = 'warrior'
 
 
+def current_after_casts(env):
+    """Features after the Current map's casting block, including six type locks and the day."""
+    return env.unit_swaps.observation_size + env.garrisons.observation_size + 6 + 1 + env.fog.observation_size
+
+
 def replace_base_state(state, **changes):
     """Set a test scenario beneath wrappers without altering reset caches."""
     if hasattr(state, 'base_env_state'):
