@@ -270,6 +270,14 @@ def test_artifact_statuses_respect_sources_and_duplicate_names(all_items):
         immune_state=protected.replace(copy_traits=traits.at[6,2].set(jnp.uint32(source)))
         blocked,_,used,immune,ward=attack(immune_state,connected,damage,zeros)
         assert not getattr(blocked,field)[6] and (immune&(1<<6)) and not ward and not used[6]
+        if field == 'poison_mode':
+            # Class immunity takes priority even when a Death ward is available.
+            poison_immune = protected.replace(copy_traits=traits.at[6,2].set(jnp.uint32(16)))
+            blocked,_,used,immune,ward = attack(poison_immune,connected,damage,zeros)
+            assert not blocked.poison_mode[6] and immune == 1 << 6 and not ward and not used[6]
+            fleeing = protected.replace(retreating=protected.retreating.at[6].set(True))
+            blocked,_,used,immune,ward = attack(fleeing,connected,damage,zeros)
+            assert not blocked.poison_mode[6] and not immune and not ward and not used[6]
         # The second identical artifact must not bypass the ward just spent.
         missed=attack(before,jnp.zeros(6,bool),damage,zeros)[0]
         assert not getattr(missed,field)[6]
@@ -295,7 +303,10 @@ def test_artifact_drain_poison_refresh_and_wight(all_items):
     assert result.poison_damage[6]==35 and result.poison_source[6]==1 and result.poison_mode[6]==2
     before=before.replace(poison_damage=before.poison_damage.at[6].set(50))
     result=attack(before,single,damage,rolls)[0]
-    assert result.poison_damage[6]==35 and result.poison_mode[6]==2
+    assert result.poison_damage[6]==50 and result.poison_source[6]==3 and result.poison_mode[6]==2
+    equal=before.replace(poison_damage=before.poison_damage.at[6].set(35))
+    result=attack(equal,single,damage,rolls)[0]
+    assert result.poison_damage[6]==35 and result.poison_source[6]==1
     # Use an existing upgrade with a known predecessor, instead of a level-1 foe.
     upgraded=env.progression.ids['knight']
     before=refresh(inventory(env,start,'wight_blade')).replace(

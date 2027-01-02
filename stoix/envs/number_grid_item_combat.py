@@ -3,8 +3,8 @@ from math import prod
 
 import jax.numpy as jnp
 from stoix.envs.number_grid_limits import MAX_HP
-from stoix.envs.number_grid_combat import HP, INITIATIVE, accuracy_hits
-from stoix.envs.number_grid_effects import POISON, LONG, source_protection, disable_attack_allowed
+from stoix.envs.number_grid_combat import HP, INITIATIVE, POISON_CLASS_BIT, accuracy_hits
+from stoix.envs.number_grid_effects import POISON, LONG, can_apply_dot, source_protection, disable_attack_allowed
 from stoix.envs.number_grid_updates import set_rows
 
 ARTIFACT_ROLL_START = 156  # After the periodic effect removal rolls.
@@ -122,8 +122,13 @@ def equipment_attack(env, state, hp, used, slots, primary_targets, connected, re
         eligible=(kind!=1) | jnp.where(sources[item+1]==7,~state.paralyzed[slots],~state.long_paralyzed[slots])
         eligible &= (kind!=3) | ~env.progression.capital_guards[state.unit_ids[slots]]
         eligible &= (kind!=4) | ~env.progression.neutrals[state.unit_ids[slots]]
+        class_immunity = jnp.uint32(0)
+        if 'poison' in supported:
+            eligible &= (kind!=2) | can_apply_dot(state, 'poison', damages[item+1])[slots]
+            class_immunity = jnp.where(kind==2, jnp.uint32(POISON_CLASS_BIT), class_immunity)
         hit=targets & attacking & eligible & accuracy_hits(accuracy,rolls[i,0],rolls[i,1])
-        selected,used,blocked,protected=source_protection(hit,sources[item+1],env._combat_traits(state),used,slots)
+        selected,used,blocked,protected=source_protection(
+            hit,sources[item+1],env._combat_traits(state),used,slots,class_immunity)
         immune |= blocked
         warded |= protected
         if 'paralysis' in supported:

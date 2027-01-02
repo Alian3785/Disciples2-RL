@@ -2356,7 +2356,7 @@
           200
         ],
         "cast": {
-          "kind": "buff",
+          "kind": "debuff",
           "cast_mana": [
             0,
             0,
@@ -2364,8 +2364,8 @@
             0,
             100
           ],
-          "stat": "armor",
-          "amount": 10
+          "stat": "damage",
+          "multiplier": 0.9
         }
       },
       {

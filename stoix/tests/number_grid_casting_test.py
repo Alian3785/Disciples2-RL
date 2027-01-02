@@ -206,6 +206,12 @@ def test_debuffs_change_the_next_battle_of_that_stack_only(current_game):
     assert stats[6, DAMAGE] == 21 and stats[6, INITIATIVE] == 42
     chex.assert_trees_all_equal(battle.spell_mods[:6], jnp.tile(jnp.array(NEUTRAL), (6, 1)))
     assert float(ts.reward) == pytest.approx(-env.step_cost)
+    # Sending a Hellhound in place of the party keeps both enemy debuffs.
+    summon, _ = step(ready(env, initial, 0, enemy_spell_effects=state.enemy_spell_effects), jnp.int32(rules.start))
+    assert summon.summon_battle and summon.enemy == 0
+    stats = compiled_method(env, 'unit_stats')(summon)
+    assert stats[6, DAMAGE] == 21 and stats[6, INITIATIVE] == 42
+    assert compiled_method(env, '_original_primary')(summon)[6] == 21
 
 
 def test_blue_modifier_layer_order_potions_spell_equipment(current_game):

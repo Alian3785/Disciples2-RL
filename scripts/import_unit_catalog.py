@@ -146,7 +146,7 @@ def main():
                 row['attack_class_immunities'].append(int(immunity['IMMUNITY']))
                 if immunity['IMMUNITY'] == '12':
                     row['immunities'].append('poison')
-        primary_growth = 'HEAL' if primary_class in (6, 24) else 'DAMAGE' if primary_class in (1, 2, 12, 13, 15, 23) and kind != 'Wolf Lord' else None
+        primary_growth = 'HEAL' if primary_class in (6, 24) else 'DAMAGE' if primary_class in (1, 2, 12, 13, 15, 23) else None
         secondary_growth = 'HEAL' if integer(secondary, 'CLASS') in (6, 24) else 'DAMAGE' if integer(secondary, 'CLASS') in (1, 2, 12, 13, 15, 23, 25) else None
         row['growth'] = {'threshold': integer(source, 'DYN_UPG_LV')}
         for phase, field in (('early', 'DYN_UPG1'), ('late', 'DYN_UPG2')):

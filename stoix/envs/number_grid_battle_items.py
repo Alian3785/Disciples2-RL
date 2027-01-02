@@ -5,8 +5,8 @@ and battle_env hero-item actions. Item IDs and prices: installed GItem.dbf.
 """
 import jax.numpy as jnp
 
-from stoix.envs.number_grid_combat import ATTACK_TYPES, HP, DAMAGE, ARMOR, INITIATIVE, UNITS, accuracy_hits, can_revive
-from stoix.envs.number_grid_effects import source_protection, vampiric_heal, disable_attack_allowed
+from stoix.envs.number_grid_combat import POISON_CLASS_BIT, HP, DAMAGE, ARMOR, INITIATIVE, UNITS, accuracy_hits, can_revive
+from stoix.envs.number_grid_effects import can_apply_dot, source_protection, vampiric_heal, disable_attack_allowed
 from stoix.envs.number_grid_updates import set_rows
 
 from stoix.envs.number_grid_item_catalog import (
@@ -19,8 +19,6 @@ from stoix.envs.number_grid_item_catalog import (
 SLOTS, TARGETS = 2, 6
 ACTIONS = 2*SLOTS*TARGETS  # own slots 1..6 for both items, then enemy slots
 BATTLE_ITEM, ITEM_EQUIPPED = 52, 53
-# The unit catalogue stores GimmuC's L_POISON immunity in this separate bit.
-POISON_CLASS_BIT = 1 << ATTACK_TYPES.index('poison')
 GAME_IDS = {value['game_id']: key for key, value in UNITS.items()}
 
 
@@ -92,7 +90,7 @@ class BattleItemRules:
         self.source = table('source', 0, jnp.uint32)
         self.enemy = table('enemy', False, bool)
         self.party = table('party', False, bool)
-        self.percent = table('percent', 0, jnp.float32)
+        self.percent = table('percent', 0, jnp.int32)
         self.dot = table('dot', 0, jnp.int32)
         self.multiplier = table('multiplier', 1., jnp.float32)
         self.share = table('share', False, bool)
@@ -241,6 +239,12 @@ class BattleItemRules:
             battle_item_used=state.battle_item_used & ~fallen)
 
     # ------------------------------ battle: use ------------------------------
+    def _dot_targets(self, state, kind):
+        valid = jnp.zeros(12, bool)
+        for dot in sorted(self.dot_kinds):
+            valid |= (self.dot[kind] == dot) & can_apply_dot(state, DOT_FIELDS[dot], self.amount[kind])
+        return valid
+
     def _valid_targets(self, env, state, kind):
         """[12] targets satisfying the item's team, target state and party rules."""
         code = self.kind[kind]
@@ -257,6 +261,10 @@ class BattleItemRules:
             valid = jnp.where(code == REVIVE, dead, valid)
         if SUMMON in self.kinds:
             valid = jnp.where(code == SUMMON, env._summon_targets(state), valid)
+        if DOT in self.kinds:
+            affected = alive & self._dot_targets(state, kind)
+            party = alive & jnp.any(affected & side)
+            valid = jnp.where(code == DOT, jnp.where(self.party[kind], party, affected), valid)
         if BUFF in self.kinds:
             original = env._original_primary(state)
             current = env._combat_stats(state, cap=False)[:, DAMAGE]
@@ -305,6 +313,9 @@ class BattleItemRules:
         alive = (hp > 0) & ~state.escaped
         side = (slots >= 6) == enemy
         chosen = jnp.where(party, side & alive, slots == target) & using
+        if DOT in self.kinds:
+            chosen &= (code != DOT) | self._dot_targets(state, kind)
+            using &= (code != DOT) | jnp.any(chosen & alive)
         maximum = stats[:, HP].astype(jnp.int32)
         target_slots = jnp.arange(6)+jnp.where(enemy, 6, 0)
         applied = jnp.int32(0)
@@ -325,7 +336,7 @@ class BattleItemRules:
             applied += jnp.sum(healed)
         if REVIVE in self.kinds:
             revived = chosen & (code == REVIVE)
-            restored = jnp.where(self.percent[kind] > 0, jnp.rint(maximum*self.percent[kind]/100.), amount)
+            restored = jnp.where(self.percent[kind] > 0, maximum*self.percent[kind] // 100, amount)
             restored = jnp.minimum(maximum, jnp.maximum(1, restored.astype(jnp.int32)))
             hp = jnp.where(revived, restored, hp)
             # Death erased the personal award; revival never restores it.
@@ -412,9 +423,7 @@ class BattleItemRules:
             applied += jnp.sum(jnp.where(buffed, boosted-original, 0))
         if EXTRA_TURN in self.kinds:
             extra = chosen & alive & (code == EXTRA_TURN)
-            state = state.replace(turn_phase=jnp.where(extra, 0, state.turn_phase),
-                priority=jnp.where(extra, stats[:, INITIATIVE], state.priority),
-                bonus_turns=state.bonus_turns+extra.astype(jnp.int32))
+            state = state.replace(bonus_turns=state.bonus_turns+extra.astype(jnp.int32))
             status |= extra[:6]  # an ally-only effect
         if PARALYSIS in self.kinds:
             allowed = disable_attack_allowed(True, state.round)

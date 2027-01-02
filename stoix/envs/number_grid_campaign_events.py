@@ -340,11 +340,9 @@ class CampaignEventRules:
             active &= ~state.garrison_pending[indices]
         distance = self.distances[jnp.maximum(target, 0)]
         rows = jnp.arange(indices.size)
-        base = jnp.broadcast_to(env.terrain.base_costs, (indices.size, 4))
         heroes = env.terrain.heroes[self.enemy_ids]
         leader = jnp.argmax(heroes, axis=1)
-        flying = jnp.any(heroes, axis=1) & env.terrain.flying[self.enemy_ids[rows, leader]]
-        costs = jnp.where(flying[:, None], 2, base)
+        costs = env.terrain.leader_costs[self.enemy_ids[rows, leader]]
 
         def move(step, carry):
             positions, remaining, contact = carry

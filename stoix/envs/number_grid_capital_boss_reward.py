@@ -181,7 +181,7 @@ class CapitalBossReward:
         stats = self.progression.stats(ids, levels)
         stats = stats + s.potion_bonus[:6, :5] + s.potion_temporary[:6, :5] + s.equipment_bonus[:6, :5]
         if self.env.spell_casting_enabled:
-            spell = self.env.casting.modifiers(s.spell_effects)
+            spell = self.env.casting.modifiers(s.spell_effects, party=True)
             factors = jnp.array([1., spell[DAMAGE], spell[ACCURACY], 1., spell[INITIATIVE]])
             stats = (stats*factors).at[:, HP].add(spell[HP]).at[:, ARMOR].add(spell[ARMOR])
         return stats.at[:, ACCURACY].min(95.)

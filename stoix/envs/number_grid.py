@@ -13,7 +13,7 @@ import jax.numpy as jnp
 from flax import struct
 from stoix.envs.number_grid_combat import (
     HP, DAMAGE, ACCURACY, ARMOR, INITIATIVE, MELEE, AREA, HEALER, build_combat_tables, accuracy_hits, can_revive,
-    armor_with_defend, capped_damage_bonus, damage_after_armor,
+    armor_with_defend, capped_damage_bonus, damage_after_armor, POISON_CLASS_BIT,
 )
 from stoix.envs.number_grid_updates import set_column, set_rows
 from stoix.envs.number_grid_capital import CapitalRules, HEAL_START, REVIVE_START, CAPITAL_ACTIONS
@@ -63,7 +63,10 @@ from stoix.envs.number_grid_target_rewards import TargetRewardRules
 from stoix.envs.number_grid_zones import ZoneRules
 from stoix.envs.number_grid_enemy_ai import EnemyAI
 from stoix.envs import number_grid_reference_rewards as reference_rewards
-from stoix.envs.number_grid_effects import effect_tables, effect_breaks, POISON, FROSTBITE, BLISTER, DISABLE, TRANSFORM, SHORT, LONG, armor_after_shreds, source_protection, advance_poison_queue, advance_periodic_queue, vampiric_heal
+from stoix.envs.number_grid_effects import (
+    effect_tables, effect_breaks, POISON, FROSTBITE, BLISTER, DISABLE, TRANSFORM, SHORT, LONG,
+    armor_after_shreds, can_apply_dot, source_protection, advance_poison_queue, advance_periodic_queue, vampiric_heal,
+)
 from stoix.envs.number_grid_effects import disable_attack_accuracy, disable_attack_allowed
 from stoix.envs.number_grid_buildings import (
     BuildingRules, BUILD_START, BUILD_SLOTS, DAILY_GOLD,
@@ -350,8 +353,9 @@ class BattleState(NumberGridState):
     initiative_override: jax.Array  # native or exact temporary form/slow base
     saved_initiative_override: jax.Array
     slow_original: jax.Array  # -1: no Hermit slow; otherwise pre-slow base
-    waited: jax.Array  # WAIT is still spent after an Alchemist grants another turn
+    waited: jax.Array  # zero or the one-based FIFO position of this round's WAIT
     bonus_turns: jax.Array
+    bonus_activation: jax.Array  # current actor acts ahead of its ordinary queue entry
     battle_revived: jax.Array  # one Patriarch revival per recipient per battle
     battle_earned_xp: jax.Array  # personal XP earned since the last death, retained on escape
     primary_override: jax.Array  # -1 means native/current-form damage
@@ -374,7 +378,7 @@ class BattleState(NumberGridState):
     post_victory: jax.Array  # 0 combat/map; 1 blue healing; 2 red healing
     pending_healers: jax.Array  # one native support action each, in formation order
     fenrir: jax.Array  # temporary Wolf Lord form; permanent identity/XP is retained
-    armor_shreds: jax.Array  # successful 15-point Shatters, capped once armour reaches zero
+    armor_shreds: jax.Array  # accumulated Shatter power in armor points
     imp: jax.Array  # Witch/Succub form overlays Fenrir without changing HP or size
     imp_wards: jax.Array  # spent wards of the suspended natural form
     decay_form: jax.Array  # native catalogue ID of a Wight-lowered temporary form
@@ -691,7 +695,6 @@ class NumberGrid(Summoning, NumericNumberGrid):
             (self.stats_table, self.damage_ids, self.armor_ids,
              self.damage_rolls, self.priority_scale, self.combat_traits, self.combat_info,
              self.has_protections) = build_combat_tables(game_map)
-            self.shatter_armor_ids = jnp.array(self.combat_info.pop('_shatter_armor_ids'), jnp.int32)
             profiles = [self.combat_info['heroes']+squad for squad in self.combat_info['enemies']]
             self.damage_caps = jnp.array([[p['damage_cap'] if p else 300 for p in squad] for squad in profiles], jnp.float32)
             self.size_table = jnp.array([[p['size'] if p else 0 for p in squad] for squad in profiles], jnp.int32)
@@ -751,6 +754,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             self.secondary_values = jnp.array([[[p['secondary_damage'],p['secondary_accuracy']] if p else [0,0] for p in squad] for squad in profiles], jnp.float32)
             self.secondary_sources = jnp.array([[p['secondary_source'] if p else 0 for p in squad] for squad in profiles], jnp.uint32)
             self.capital_guards = jnp.array([[bool(p and p['capital_guard']) for p in squad] for squad in profiles])
+            self.shatter_immune = jnp.array([[bool(p and p['shatter_immune']) for p in squad] for squad in profiles])
             unit_slots = jnp.arange(6)
             near = jnp.abs(unit_slots[None, :] % 3 - unit_slots[:, None] % 3) <= 1
             self.all_melee_tiers = (unit_slots[None, :] // 3) * 2 + (~near).astype(jnp.int32)
@@ -851,11 +855,15 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if battle_items.REVIVE in kinds:
                 self.has_cures = True
             self.has_protections = True
-        if self.has_wolf_lord or self.has_copies or self.has_summons:
+        self.has_extra_turns = self.has_alchemists or (
+            self.battle_items_enabled and battle_items.EXTRA_TURN in self.battle_item_rules.kinds)
+        # Preserve the action layout and random draw positions when a map
+        # cannot produce a Wolf Lord, Witch or Wight.
+        if self.progression_enabled or self.has_wolf_lord or self.has_copies or self.has_summons:
             self.num_actions = POTION_START+(self.potion_rules.action_count if self.potions_enabled else 0)
         if self.has_witches:
             self.random_size = 37
-        if self.has_poisoners or self.has_water or self.has_fire or self.has_wights:
+        if self.progression_enabled or self.has_poisoners or self.has_water or self.has_fire or self.has_wights:
             self.random_size = 67
         if self.has_paralysis:
             self.random_size = 68
@@ -1116,7 +1124,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
         self.campaign_events = CampaignEventRules(game_map, self)
         self.garrisons = GarrisonRules(game_map, self.progression if self.progression_enabled else None,
             self.territory if self.territory_enabled else None,
-            self.recruitment if self.recruitment_enabled else None, self.construction, garrison_start,
+            self.recruitment if self.recruitment_enabled else None,
+            self.construction if self.basic_combat else None, garrison_start,
             self.bot.enemy if self.bot.enabled else None, self.capital if self.capital_enabled else None,
             self.potion_rules if self.has_potion_buffs else None, self._potion_intrinsic)
         if self.garrisons.end != self.num_actions:
@@ -1384,7 +1393,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             activation_done=jnp.zeros(12, jnp.bool_),
             post_victory=jnp.int32(0),pending_healers=jnp.zeros(12,jnp.bool_),
             initiative_override=jnp.full(12,-1,jnp.int32),saved_initiative_override=jnp.full(12,-1,jnp.int32),
-            slow_original=jnp.full(12,-1,jnp.int32),waited=jnp.zeros(12,bool),bonus_turns=jnp.zeros(12,jnp.int32),
+            slow_original=jnp.full(12,-1,jnp.int32),waited=jnp.zeros(12,jnp.int32),bonus_turns=jnp.zeros(12,jnp.int32),
+            bonus_activation=jnp.bool_(False),
             battle_revived=jnp.zeros(12,bool),battle_earned_xp=jnp.zeros(12,jnp.int32),
             primary_override=jnp.full(12,-1,jnp.int32),preweak_damage=jnp.full(12,-1,jnp.int32),
             powerup=jnp.zeros(12,bool),powerup_layered=jnp.zeros(12,bool),
@@ -1543,6 +1553,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
 
     def _equipment_hero(self,state):
         heroes=self.equipment_heroes[state.unit_ids[:6]]
+        if self.has_copies:
+            heroes &= ~state.copied[:6]
+        if self.has_summons or self.has_item_summons:
+            heroes &= state.summon_owner[:6] < 0
         return jnp.where(jnp.any(heroes),jnp.argmax(heroes),-1)
 
     def _refresh_equipment(self, state, guardian_entry=False):
@@ -1725,14 +1739,19 @@ class NumberGrid(Summoning, NumericNumberGrid):
         bonus = state.potion_bonus[:,:5] if slot is None else state.potion_bonus[slot,:5]
         active = state.summon_owner < 0 if slot is None else state.summon_owner[slot] < 0
         if self.spell_casting_enabled:
-            active &= ~state.summon_battle  # the hero party's layers stay with the stashed party
+            # A world summon replaces only the hero party. The opposing stack
+            # still carries its own curses, unlike its in-battle summons.
+            active &= ~state.summon_battle | ((self.slots if slot is None else slot) >= 6)
         # A garrison battle swaps in the garrison's own potion layers and no equipment bonus.
         values = values+jnp.where(active[...,None],bonus,0)
         if temporary:
             delta = state.potion_temporary[:,:5] if slot is None else state.potion_temporary[slot,:5]
             values = values+jnp.where(active[...,None],delta,0)
             if self.has_spell_mods:
-                values = self.casting.stats(state,values,slot)
+                affected = self.casting.stats(state,values,slot)
+                # The slot may now hold a temporary unit. Keep the original
+                # modifiers for its owner when the summon disappears.
+                values = jnp.where(active[...,None], affected, values) if self.has_summons or self.has_item_summons else affected
             if self.items_enabled:
                 delta = state.equipment_bonus[:,:5] if slot is None else state.equipment_bonus[slot,:5]
                 values = values+jnp.where(active[...,None],delta,0)
@@ -1847,12 +1866,12 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if self.has_potion_buffs or self.items_enabled or self.has_spell_mods:
                 enhanced = amount+state.potion_bonus[:,DAMAGE]+state.potion_temporary[:,DAMAGE]
                 if self.has_spell_mods:
-                    enhanced = jnp.rint(enhanced*state.spell_mods[:,DAMAGE])
+                    enhanced = self.casting.scaled(enhanced, state.spell_mods[:,DAMAGE], DAMAGE)
                 if self.items_enabled:
                     enhanced += state.equipment_bonus[:,DAMAGE]
                 natural = (state.summon_owner < 0) & ~state.copied & ((state.decay_form == 0) | saved)
                 if self.spell_casting_enabled:
-                    natural &= ~state.summon_battle
+                    natural &= ~state.summon_battle | (self.slots >= 6)
                 amount = jnp.where(natural,enhanced,amount)
             if self.has_copies:
                 amount=jnp.where(state.copied & ((state.decay_form==0) | saved),state.copy_stats[:,DAMAGE],amount)
@@ -1885,6 +1904,12 @@ class NumberGrid(Summoning, NumericNumberGrid):
 
     def _alchemist_targets(self,state):
         return (state.hp > 0) & ~state.escaped & ~state.retreating & ~self._alchemist_units(state) & (self.slots != state.actor) & ((self.slots < 6) == (state.actor < 6))
+
+    def _can_wait(self, state):
+        ordinary = state.turn_phase[state.actor] == 0
+        if self.has_extra_turns:
+            ordinary |= state.bonus_activation
+        return ordinary & (state.waited[state.actor] == 0)
 
     def _actor_is_patriarch(self,state):
         if not self.has_patriarchs:
@@ -2264,7 +2289,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if self.observation_version >= 25:
                 context = jnp.concatenate((context,state.battle_revived,state.battle_earned_xp/10000.))
             if self.observation_version >= 26:
-                context = jnp.concatenate((context,state.waited,state.bonus_turns/10.))
+                context = jnp.concatenate((context,state.waited != 0,state.bonus_turns/10.))
             if self.observation_version >= 27:
                 context = jnp.concatenate((context,state.initiative_override/100.,state.saved_initiative_override/100.,state.slow_original/100.))
             if self.observation_version >= 28:
@@ -2433,7 +2458,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         elif self.warrior_slot >= 0:
             targets &= (state.actor != self.warrior_slot) | self._melee_targets(state)
         mask = jnp.concatenate((movement, targets, jnp.asarray([
-            controlled & ~state.second_strike, controlled & ~state.second_strike & (state.turn_phase[state.actor] == 0) & ~state.waited[state.actor],
+            controlled & ~state.second_strike, controlled & ~state.second_strike & self._can_wait(state),
             controlled & ~state.second_strike, state.in_battle & ~controlled])))
         if self.basic_combat:
             mask = jnp.concatenate((mask, self.construction.available(state),
@@ -2627,7 +2652,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                               activation_done=jnp.zeros(12, jnp.bool_),
             post_victory=jnp.int32(0),pending_healers=jnp.zeros(12,jnp.bool_),
             initiative_override=jnp.full(12,-1,jnp.int32),saved_initiative_override=jnp.full(12,-1,jnp.int32),
-            slow_original=jnp.full(12,-1,jnp.int32),waited=jnp.zeros(12,bool),bonus_turns=jnp.zeros(12,jnp.int32),
+            slow_original=jnp.full(12,-1,jnp.int32),waited=jnp.zeros(12,jnp.int32),bonus_turns=jnp.zeros(12,jnp.int32),
+            bonus_activation=jnp.bool_(False),
             battle_revived=jnp.zeros(12,bool),battle_earned_xp=jnp.zeros(12,jnp.int32),
             feared=jnp.zeros(12,jnp.bool_),enemy_initial_hp=jnp.zeros(6,jnp.int32),
             enemy_damage_credit=jnp.zeros(6,jnp.int32),enemy_killed_credit=jnp.zeros(6,jnp.bool_),
@@ -2698,6 +2724,13 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.spell_casting_enabled:
             state, spell_hp = self.casting.begin_battle(state, state.hp)
             state = state.replace(hp=spell_hp)
+            if self.items_enabled and self.casting.party_multipliers & self.item_rules.multipliers:
+                # The world cache predates the buffs fixed for this battle.
+                # Recompute the numeric layer only, keeping the equipped items.
+                intrinsic = self._potion_intrinsic(state.unit_ids, state.unit_levels)
+                bonus = self.item_rules.numeric_bonus(state, intrinsic, self._equipment_hero(state), casting=self.casting)
+                party = ~state.summon_battle & ~state.garrison_battle & ~state.bot_autobattle
+                state = state.replace(equipment_bonus=jnp.where(party, bonus, state.equipment_bonus))
         priority = self._round_priority(random_values, state.enemy, state)
         enemy_hp = jnp.where(jnp.arange(6) < self.enemy_counts[state.enemy],
                              self.enemy_health[state.enemy], 0)
@@ -3220,7 +3253,6 @@ class NumberGrid(Summoning, NumericNumberGrid):
         slowed = jnp.zeros(6,bool)
         if self.basic_combat:
             effective_ids = self._effective_ids(state) if self.progression_enabled else None
-            effective_levels = self._effective_levels(state) if self.progression_enabled else None
             stats = self._combat_stats(state)
             target_slots = jnp.arange(6) + jnp.where(actor < 6, 6, 0)
             traits = self._combat_traits(state)
@@ -3239,10 +3271,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             bonuses = jnp.minimum((random_values[24:30] * 6).astype(jnp.int32), 5)
             if self.progression_enabled:
                 damage = self.progression.damage(
-                    state.replace(unit_ids=effective_ids, unit_levels=effective_levels), actor, target_slots, state.defended[target_slots], bonuses,
-                                                 stats[actor, DAMAGE], self._effective_shreds(state) if self.has_shatterers else None,
-                                                 state.imp if self.has_witches else None,
-                                                 stats[target_slots,ARMOR] if self.has_potion_buffs or self.items_enabled or self.has_spell_mods else None)
+                    state.replace(unit_ids=effective_ids), actor, state.defended[target_slots],
+                    bonuses, stats[actor, DAMAGE], stats[target_slots, ARMOR])
             else:
                 cap = jnp.where(state.imp[actor] | state.fenrir[actor], 300., self.damage_caps[state.enemy, actor])
                 bonuses = capped_damage_bonus(stats[actor, DAMAGE], bonuses, cap)
@@ -3253,13 +3283,12 @@ class NumberGrid(Summoning, NumericNumberGrid):
                     imp_damage = jnp.where(self.size_table[state.enemy, actor] == 2,
                                           self.combat_info['imp_damage_ids'][1], self.combat_info['imp_damage_ids'][0])
                     damage_id = jnp.where(state.imp[actor], imp_damage, damage_id)
-                armor_id = (self.shatter_armor_ids[state.enemy, target_slots, jnp.minimum(state.armor_shreds[target_slots], 6)]
-                            if self.has_shatterers else self.armor_ids[state.enemy, target_slots])
+                armor_id = self.armor_ids[state.enemy, target_slots]
                 if self.has_witches:
                     armor_id = jnp.where(state.imp[target_slots], 0, armor_id)
                 damage = self.damage_rolls[damage_id, armor_id,
                                            state.defended[target_slots].astype(jnp.int32), bonuses]
-            if (self.has_weakening or self.has_powerups) and not self.progression_enabled:
+            if (self.has_weakening or self.has_powerups or self.has_shatterers) and not self.progression_enabled:
                 armor = armor_with_defend(stats[target_slots,ARMOR], state.defended[target_slots])
                 damage = jnp.where(stats[actor,DAMAGE] > 0,
                                    damage_after_armor(stats[actor,DAMAGE]+bonuses, armor), 0)
@@ -3273,7 +3302,9 @@ class NumberGrid(Summoning, NumericNumberGrid):
             already = jnp.where(ghost_mode == 2,state.long_paralyzed[target_slots],state.paralyzed[target_slots])
             connected &= ~(area_attack & (ghost_mode > 0) & already)
             effective = connected
-            check_primary = connected & ~(area_attack & self._actor_is_witch(state))
+            # A witch has only the transformation. Reject ineligible targets
+            # before testing its source protection in the effect path below.
+            check_primary = connected & ~self._actor_is_witch(state)
             if self.has_protections:
                 source_bit = jnp.left_shift(jnp.uint32(1), jnp.maximum(traits[actor, 1], 1)-1)
                 immune = check_primary & ((traits[target_slots, 2] & source_bit) != 0)
@@ -3337,12 +3368,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 hp += healed
                 if self.has_alchemists:
                     extra_turn = self._alchemist_targets(state) & (self.slots == target) & attack & self._alchemist_units(state)[actor]
-                    state = state.replace(turn_phase=jnp.where(extra_turn,0,state.turn_phase),
-                        priority=jnp.where(extra_turn,stats[:,INITIATIVE],state.priority),
-                        bonus_turns=state.bonus_turns+extra_turn.astype(jnp.int32))
+                    state = state.replace(bonus_turns=state.bonus_turns+extra_turn.astype(jnp.int32))
                 if self.has_patriarchs:
                     revived = self._patriarch_targets(state) & (state.hp <= 0) & (self.slots == target) & attack & self._actor_is_patriarch(state)
-                    restored = jnp.maximum(1,jnp.rint(stats[:,HP]*.5)).astype(jnp.int32)
+                    restored = jnp.maximum(1, stats[:,HP].astype(jnp.int32) // 2)
                     hp = jnp.where(revived,restored,hp)
                     state = state.replace(battle_revived=state.battle_revived | revived,
                         battle_earned_xp=jnp.where(revived,0,state.battle_earned_xp),
@@ -3393,12 +3422,24 @@ class NumberGrid(Summoning, NumericNumberGrid):
                                  else self.shatterers[state.enemy, actor]) & ~state.imp[actor]
                 witch = self._actor_is_witch(state)
                 fear_caster = self._actor_is_fear_caster(state)
-                eligible = ((shatterer & (removed > 0) & (hp[target_slots] > 0))
-                            | (witch & effective)) & ~guards[target_slots]
+                eligible = witch & effective & ~guards[target_slots]
+                if self.has_shatterers:
+                    protected = (self.progression.shatter_immune[effective_ids] if self.progression_enabled
+                                 else self.shatter_immune[state.enemy])
+                    fort = jnp.where(target_slots < 6, state.battle_hero_fort_armor, state.battle_fort_armor)
+                    eligible |= (shatterer & (removed > 0) & (hp[target_slots] > 0)
+                                 & ~guards[target_slots] & ~protected[target_slots] & ~state.retreating[target_slots]
+                                 & (stats[target_slots, ARMOR] > fort))
                 eligible |= fear_caster & effective & ~state.retreating[target_slots]
-                if self.has_poisoners or self.has_water or self.has_fire or self.has_wights or self.has_secondary_paralysis or self.has_weakening or self.has_hermits or self.has_secondary_fear:
+                # Shatter reads power but has no accuracy roll. A basic map
+                # with only Shatter has no secondary draws in its random vector.
+                rolled_secondary = (self.has_poisoners or self.has_water or self.has_fire or self.has_wights
+                                    or self.has_secondary_paralysis or self.has_weakening
+                                    or self.has_hermits or self.has_secondary_fear)
+                if self.has_shatterers or rolled_secondary:
                     secondary_stats = (self._secondary_stats(state,actor)
                                        if self.progression_enabled else self.secondary_values[state.enemy, actor])
+                if rolled_secondary:
                     if not self.progression_enabled and self.has_secondary_paralysis:
                         secondary_stats = secondary_stats.at[1].set(disable_attack_accuracy(
                             secondary_stats[1], paralysis_mode > 0, state.round))
@@ -3418,15 +3459,16 @@ class NumberGrid(Summoning, NumericNumberGrid):
                     if self.has_poisoners:
                         poisoner = (self.progression.poisoners[effective_ids[actor]] if self.progression_enabled
                                     else self.poisoners[state.enemy, actor]) & ~state.imp[actor]
-                        eligible |= poisoner & connected_status & ((leech_mode != 1) | (removed > 0))
+                        eligible |= (poisoner & connected_status & ((leech_mode != 1) | (removed > 0))
+                                     & can_apply_dot(state, 'poison', secondary_stats[0])[target_slots])
                     if self.has_water:
                         water_caster = (self.progression.water_casters[effective_ids[actor]] if self.progression_enabled
                                         else self.water_casters[state.enemy,actor]) & ~state.imp[actor]
-                        eligible |= water_caster & connected_status
+                        eligible |= water_caster & connected_status & can_apply_dot(state, 'water', secondary_stats[0])[target_slots]
                     if self.has_fire:
                         fire_caster = (self.progression.fire_casters[effective_ids[actor]] if self.progression_enabled
                                        else self.fire_casters[state.enemy,actor]) & ~state.imp[actor]
-                        eligible |= fire_caster & connected_status
+                        eligible |= fire_caster & connected_status & can_apply_dot(state, 'burn', secondary_stats[0])[target_slots]
                 if self.has_hermits:
                     hermit = (self.progression.hermits[effective_ids[actor]] if self.progression_enabled else self.hermits[state.enemy,actor]) & ~state.imp[actor]
                     eligible |= hermit & connected_status
@@ -3434,7 +3476,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                 # pipeline; only Teurg preserves an explicitly absent source.
                 effect_source = jnp.where(shatterer | weakener | hermit | (paralysis_mode > 0) | (secondary > 0), secondary, traits[actor, 1])
                 affected, wards_used, blocked, warded = source_protection(
-                    eligible, effect_source, traits, wards_used, target_slots)
+                    eligible, effect_source, traits, wards_used, target_slots,
+                    jnp.where(poisoner, jnp.uint32(POISON_CLASS_BIT), jnp.uint32(0)))
                 immune_slots |= blocked
                 ward_slots |= warded
                 if self.has_hermits:
@@ -3467,8 +3510,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
                         paralyzed=set_rows(state.paralyzed, target_slots, state.paralyzed[target_slots] | (secondary_paralyzed & (paralysis_mode == 1))),
                         long_paralyzed=set_rows(state.long_paralyzed, target_slots, state.long_paralyzed[target_slots] | (secondary_paralyzed & (paralysis_mode == 2))))
                 if self.has_shatterers:
-                    shreds = jnp.minimum(6, self._effective_shreds(state)[target_slots] +
-                        (affected & shatterer & (stats[target_slots, ARMOR] > 0)).astype(jnp.int32))
+                    power = jnp.where(affected & shatterer, secondary_stats[0].astype(jnp.int32), 0)
+                    shreds = jnp.minimum(100, self._effective_shreds(state)[target_slots] + power)
                     lowered = state.decay_form[target_slots] > 0
                     state = state.replace(
                         armor_shreds=set_rows(state.armor_shreds, target_slots, jnp.where(lowered, state.armor_shreds[target_slots], shreds)),
@@ -3538,8 +3581,8 @@ class NumberGrid(Summoning, NumericNumberGrid):
             damage_credit = damage_credit+item['credit']
         transformed = (action == FENRIR) & self._actor_is_wolf_lord(state)
         if self.has_wolf_lord:
-            new_hp = jnp.rint(state.hp[actor] * 275. / jnp.maximum(self._combat_stats(state)[actor, HP], 1)).astype(jnp.int32)
-            hp = set_rows(hp, actor, jnp.where(transformed, new_hp, hp[actor]))
+            new_hp = jnp.rint(state.hp[actor] * 275. / jnp.maximum(stats[actor, HP], 1)).astype(jnp.int32)
+            hp = set_rows(hp, actor, jnp.where(transformed, jnp.maximum(1, new_hp), hp[actor]))
             if self.has_hermits:
                 state = state.replace(initiative_override=set_rows(state.initiative_override, actor, jnp.where(transformed,65,state.initiative_override[actor])))
             if self.has_powerups:
@@ -3549,21 +3592,23 @@ class NumberGrid(Summoning, NumericNumberGrid):
             state = state.replace(fenrir=set_rows(state.fenrir, actor, state.fenrir[actor] | transformed),
                 weakened=set_rows(state.weakened, actor, state.weakened[actor] & ~transformed),
                 item_weakened=set_rows(state.item_weakened, actor, state.item_weakened[actor] & ~transformed))
-        # Wait inserts one attack into the original turnsOrder. A separate
-        # Alchemist activation restores phase 0 even if WAIT was already spent.
+        # A granted activation is inserted at the head of turnsOrder. The
+        # recipient's ordinary or deferred entry stays in its original place.
+        bonus = state.bonus_activation if self.has_extra_turns else jnp.bool_(False)
+        phase = state.turn_phase[actor]
         another_strike = (attack & self._actor_double_strike(state) & ~state.second_strike & ~escaping
-                          & (state.turn_phase[actor] == 0))
+                          & (bonus | (phase == 0)))
         if self.has_linked_summons:
             hp = self._linked_summon_hp(state,hp)
-        # Append behind existing waiters, independent of initiative or slot ties.
-        # Normal priorities are nonnegative; -1, -2, ... retain actual wait order.
-        wait_priority = jnp.min(jnp.where(state.turn_phase == 1, state.priority, 0.)) - 1.
-        state = state.replace(waited=set_rows(state.waited, actor, state.waited[actor] | (action == WAIT)),
-            priority=set_rows(state.priority, actor, jnp.where(action == WAIT, wait_priority, state.priority[actor])))
+        # WAIT during a bonus can leave both a regular turn and a FIFO entry.
+        # Publish that entry only after the regular turn's last strike.
+        rank = jnp.where(action == WAIT, jnp.max(state.waited) + 1, state.waited[actor])
+        keep = another_strike | (bonus & ((action != WAIT) | (phase < 2)))
+        defer = ~keep & ((action == WAIT) | ((phase == 0) & (rank > 0)))
+        state = state.replace(waited=set_rows(state.waited, actor, rank),
+            priority=set_rows(state.priority, actor, jnp.where(defer, -rank, state.priority[actor])))
         state = self._expire_powerups(state,(self.slots == actor) & ~another_strike & (action != WAIT))
-        phases = set_rows(state.turn_phase, actor, jnp.where(another_strike, state.turn_phase[actor], jnp.where(action == WAIT, 1, 2)))
-        # Orb of Rage on the hero: the bonus activation follows the spent one.
-        phases = jnp.where(item_extra, 0, phases)
+        phases = set_rows(state.turn_phase, actor, jnp.where(keep, phase, jnp.where(defer, 1, 2)))
         defended = set_rows(state.defended, actor, (action == DEFEND) & (special_event < 0))
         retreating = set_rows(state.retreating, actor,
             jnp.where(skipping,state.retreating[actor],action == RETREAT) & can_retreat)
@@ -3580,10 +3625,17 @@ class NumberGrid(Summoning, NumericNumberGrid):
         before_periodic_hp = hp
         death_order = jnp.full(12,24,jnp.int32)
         active = (hp > 0) & ~escaped
-        normal, waiting = active & (phases == 0), active & (phases == 1)
-        new_round = ~jnp.any(normal | waiting)
+        priority = state.priority
+        if self.has_extra_turns:
+            # Temporary head priority makes all three DOT queues process the
+            # granted turn first, including a recipient killed on activation.
+            granted = (extra_turn | item_extra) & active
+            queued_phases, queued_priority = phases, priority
+            phases = jnp.where(granted, 0, phases)
+            priority = jnp.where(granted, jnp.inf, priority)
+        new_round = ~jnp.any(active & (phases < 2)) & ~another_strike
         phases = jnp.where(new_round, jnp.zeros(12, jnp.int32), phases)
-        priority = jnp.where(new_round, self._round_priority(random_values, state.enemy, state), state.priority)
+        priority = jnp.where(new_round, self._round_priority(random_values, state.enemy, state), priority)
         round_number = state.round + new_round.astype(jnp.int32)
         scores = jnp.where(active & (phases < 2), priority, -1e9 if self.basic_combat else -100)
         next_actor = jnp.where(another_strike, actor, jnp.argmax(scores)).astype(jnp.int32)
@@ -3637,7 +3689,13 @@ class NumberGrid(Summoning, NumericNumberGrid):
             active = (hp > 0) & ~escaped
             next_actor = jnp.where(active[next_actor],next_actor,jnp.argmax(jnp.where(
                 active & (phases < 2),priority,-1e9))).astype(jnp.int32)
-        state = state.replace(waited=jnp.where(round_number != state.round,False,state.waited))
+        bonus_activation = jnp.bool_(False)
+        if self.has_extra_turns:
+            resume = granted & active & (round_number == state.round)
+            phases = jnp.where(resume, queued_phases, phases)
+            priority = jnp.where(granted & (round_number == state.round), queued_priority, priority)
+            bonus_activation = resume[next_actor] | (bonus & another_strike)
+        state = state.replace(waited=jnp.where(round_number != state.round,0,state.waited))
         if self.progression_enabled and (self.has_poisoners or self.has_water or self.has_fire or self.has_summons):
             state = self.progression.accumulate(state, before_periodic_hp, hp, escaped, kill_xp, death_order)
         party_defeated = ~jnp.any((hp[:6] > 0) | (state.summon_saved_hp[:6] > 0))
@@ -3680,10 +3738,10 @@ class NumberGrid(Summoning, NumericNumberGrid):
             lost &= ~healing
             withdrawal &= ~healing
             next_actor = jnp.where(healing,jnp.argmax(pending),next_actor).astype(jnp.int32)
-        alive = set_rows(state.alive, state.enemy, ~victory)
-        won = ~self._goals_left(alive, state.scenario_spawned) & ~lost
-        if self.territory_enabled:
-            won &= self.territory.goals_captured(state)
+        # A defeated stack stays gone even if the last survivor dies when a
+        # temporary health bonus expires after healing and promotions.
+        enemy_defeated = victory
+        alive = set_rows(state.alive, state.enemy, ~enemy_defeated)
         back = victory | withdrawal
         event = jnp.where(attack, jnp.where(hit, HIT, MISS),
                             jnp.where(action == DEFEND, GUARD,
@@ -3709,9 +3767,6 @@ class NumberGrid(Summoning, NumericNumberGrid):
         event = jnp.where(item_using & (item_applied == 0) & (immune_slots != 0), IMMUNE,
             jnp.where(item_using & (item_applied == 0) & (ward_slots != 0), WARD,
             jnp.where(item_using, BATTLE_ITEM, event)))
-        event = jnp.where(victory, VICTORY, jnp.where(lost, DEFEAT,
-                            jnp.where(withdrawal, WITHDRAW, event)))
-        event = jnp.where(round_limit_reached, ROUND_LIMIT_RETREAT, event)
         progress = {}
         ended_status = victory | withdrawal | lost
         state = self._restore_initiative_form(state,raw_ended & (state.imp | (state.decay_form > 0)))
@@ -3808,6 +3863,16 @@ class NumberGrid(Summoning, NumericNumberGrid):
             if self.spell_casting_enabled:
                 # The summon's growth is discarded with it; slot layers belong to the party.
                 promoted = jnp.where(summon_battle, promoted & jnp.uint32(0xFC0), promoted)
+                if self.casting.has_health:
+                    # Check the restored roster before granting victory credit.
+                    # finish_battle performs the actual deduction exactly once.
+                    returned = self.casting.returned_hp(state, hp, promoted, back)
+                    wiped = (back & ~summon_battle & ~state.garrison_battle & ~state.bot_autobattle
+                             & ~jnp.any(returned[:6] > 0))
+                    party_defeated |= wiped
+                    lost |= wiped
+                    victory &= ~wiped
+                    withdrawal &= ~wiped
             rewardable_promotions = self.progression.rewardable_promotions(state, promoted)
             if not self.reference_rewards:
                 # Raid promotions keep their XP but earn no +2 (the wasted-XP charge stays).
@@ -3850,6 +3915,12 @@ class NumberGrid(Summoning, NumericNumberGrid):
             progress["recovery_balance"] = state.recovery_balance+jnp.where(party_victory,credit,0)
             progress["enemy_damage_credit"] = paid_damage
             progress["enemy_killed_credit"] = paid_kills
+        won = ~self._goals_left(alive, state.scenario_spawned) & ~lost
+        if self.territory_enabled:
+            won &= self.territory.goals_captured(state)
+        event = jnp.where(victory, VICTORY, jnp.where(lost, DEFEAT,
+                            jnp.where(withdrawal, WITHDRAW, event)))
+        event = jnp.where(round_limit_reached, ROUND_LIMIT_RETREAT, event)
         recovered_hp = self.restored_hp
         if self.basic_combat:
             # Both survivors and fallen units retain their HP; revival is paid.
@@ -3863,6 +3934,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             battle_fort_defender=jnp.where(back | lost, FORT_NONE, state.battle_fort_defender),
             post_victory=post_team,pending_healers=pending,
             second_strike=another_strike & ~(victory | withdrawal | lost),
+            bonus_activation=bonus_activation & ~raw_ended,
             wards_used=jnp.where(back, jnp.uint32(0), wards_used),
             last_immune=immune_slots, last_ward=ward_slots,
             in_battle=~back, position=jnp.where(withdrawal, state.origin, state.position),
@@ -3893,7 +3965,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
             next_state = self.garrisons.finish(state, next_state, victory | withdrawal | lost, lost)
         if self.spell_casting_enabled:
             # A surviving attacker keeps its wounds after destroying the party or taking a city.
-            next_state = self.casting.finish_battle(state, next_state, hp, victory, back | wiped | city_fall)
+            next_state = self.casting.finish_battle(state, next_state, hp, enemy_defeated, back | wiped | city_fall)
         if self.leader_hire.enabled:
             next_state = self.leader_hire.destroy(self, next_state, wiped)
         if self.bot.enabled:
@@ -4074,7 +4146,7 @@ class NumberGrid(Summoning, NumericNumberGrid):
         if self.has_alchemists:
             attack_valid = jnp.where(self._alchemist_units(state)[state.actor],(action >= SHOOT) & (action < DEFEND) & self._alchemist_targets(state)[target],attack_valid)
         attack_valid &= (self._actor_power_factor(state) == 0) | (target != state.actor) | self._actor_power_cures(state)
-        unit_valid = attack_valid | (~state.second_strike & ((action == DEFEND) | (action == RETREAT) | ((action == WAIT) & (state.turn_phase[state.actor] == 0) & ~state.waited[state.actor])))
+        unit_valid = attack_valid | (~state.second_strike & ((action == DEFEND) | (action == RETREAT) | ((action == WAIT) & self._can_wait(state))))
         unit_valid |= (action == FENRIR) & ~state.second_strike & self._actor_is_wolf_lord(state)
         if item_rules is not None:
             index = jnp.clip(action-item_rules.use_start, 0, battle_items.ACTIONS-1)

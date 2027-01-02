@@ -613,6 +613,29 @@ def test_poison_items_check_hits_and_both_immunities(effects, key):
     assert int(after.battle_item_charges[0]) == int(state.battle_item_charges[0]) - 1
 
 
+@pytest.mark.parametrize('key', ['orb_of_bane', 'talisman_of_bane'])
+def test_dot_item_skips_stronger_effect_and_fleeing_target_before_wards(effects, key):
+    env, base, *_ = effects
+    rules = env.battle_item_rules
+    s = slots(env, owned(env, base, key), key, None)
+    s = enemy_roster_state(env, s, ['squire', 'squire', 'squire', None, None, None])
+    s = s.replace(poison_mode=s.poison_mode.at[6].set(2), poison_damage=s.poison_damage.at[6].set(20),
+                  poison_source=s.poison_source.at[6].set(3), retreating=s.retreating.at[7].set(True))
+    traits = env._combat_traits(s).at[6:8, 3].set(jnp.uint32(32))
+    action = jnp.int32(rules.use_start + 12)
+    assert rules.use_available(env, s)[12]
+    after, _, used, info = rules.use(env, s, s.hp, s.wards_used, action, jnp.zeros(env.random_size),
+                                     env._combat_stats(s), traits)
+    assert after.poison_damage[6:9].tolist() == [20, 0, 10] and after.poison_source[6] == 3
+    assert not jnp.any(used) and not info['ward']
+    unavailable = s.replace(retreating=s.retreating.at[8].set(True))
+    assert not jnp.any(rules.use_available(env, unavailable))
+    after, _, _, info = rules.use(env, unavailable, s.hp, s.wards_used, action, jnp.zeros(env.random_size),
+                                  env._combat_stats(s), traits)
+    assert not info['using']
+    np.testing.assert_array_equal(after.battle_item_charges, s.battle_item_charges)
+
+
 def test_reference_item_effects(effects):
     """Check catalogued item effects against their expected combat-state changes."""
     env, base, keys, valid, after, hp, info, _ = effects
@@ -643,7 +666,9 @@ def test_reference_item_effects(effects):
     assert after.primary_override[row['orb_of_vigor'], 0] == jnp.rint(original[0]*1.25)
     assert after.powerup_long[row['orb_of_vigor'], 0]
     rage = row['orb_of_rage']
-    assert after.turn_phase[rage, 0] == 0 and after.bonus_turns[rage, 0] == 1 and info['extra'][rage, 0]
+    np.testing.assert_array_equal(after.turn_phase[rage], base.turn_phase)
+    np.testing.assert_array_equal(after.priority[rage], base.priority)
+    assert after.bonus_turns[rage, 0] == 1 and info['extra'][rage, 0]
     assert hp[row['orb_of_healing'], 0] == 110 and hp[row['orb_of_restoration'], 0] == 40  # +100 / +30
     assert after.long_paralyzed[row['orb_of_fear'], 7] and after.retreating[row['talisman_of_nightmare'], 7]
     assert after.imp[row['orb_of_witches'], 8]

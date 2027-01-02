@@ -157,6 +157,8 @@ def test_green_dragon_defeat_reward_is_once_and_specific(dungeon):
     assert float(reward) == pytest.approx(env.map_config['item_pickup_rewards']['runic_key'])
     assert float(finish(paid, paid)[1]) == 0.
     assert float(finish(initial, other_defeated)[1]) == 0.
+    lost, penalty = finish(initial, defeated.replace(lost=jnp.bool_(True), done=jnp.bool_(True)))
+    assert not lost.tracked_enemy_rewarded and float(penalty) == pytest.approx(-6.)
     respawned = paid.replace(alive=initial.alive)
     assert float(finish(respawned, respawned.replace(alive=defeated.alive))[1]) == 0.
 

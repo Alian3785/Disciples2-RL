@@ -233,3 +233,162 @@ def test_enemy_damage_support_can_cure_but_cannot_buff_a_healer(current_game):
 
     armed = enemy_roster_state(env, state, ['travnitsa', 'medium', 'archer', None, None, None])
     assert choose(armed, rolls) == SHOOT+2
+
+
+def _formation(current_game, allies, enemies, actor=0):
+    """Native formations with deterministic initiative and one completed activation."""
+    env, initial, _, fight = current_game
+    state = compiled_method(env, '_begin_battle')(initial.replace(enemy=jnp.int32(0)))
+    state = hero_roster_state(env, state, allies + [None]*(6-len(allies)))
+    state = enemy_roster_state(env, state, enemies + [None]*(6-len(enemies)))
+    state = state.replace(native_ids=state.unit_ids, native_levels=state.unit_levels, native_xp=state.unit_xp,
+                          actor=jnp.int32(actor), activation_done=env.slots == actor, enemy_initial_hp=state.hp[6:],
+                          priority=100.-env.slots, preparation=jnp.zeros(12, bool))
+
+    def play(s, action=SHOOT):
+        return fight(s, jnp.int32(action), s.battle_key, jnp.zeros(env.random_size))[0]
+
+    return env, state, play
+
+
+@pytest.mark.parametrize('phase', [0, 1, 2])
+def test_alchemist_inserts_before_normal_waited_or_spent_entry(current_game, phase):
+    env, s, play = _formation(current_game, ['squire', None, None, 'alchemist'], ['squire'], actor=3)
+    # A faster opponent is still queued. A gift must preempt it for exactly one turn.
+    s = s.replace(turn_phase=s.turn_phase.at[0].set(phase), waited=s.waited.at[0].set(int(phase == 1)),
+                  priority=s.priority.at[0].set(-1. if phase == 1 else 10.).at[6].set(200.))
+    given = play(s)
+    assert given.actor == 0 and given.bonus_activation and given.bonus_turns[0] == 1
+    assert given.turn_phase[0] == phase and given.priority[0] == s.priority[0]
+    assert bool(compiled_method(env, 'action_mask')(given)[WAIT]) == (phase != 1)
+    after = play(given)
+    assert after.actor == 6 and not after.bonus_activation
+    assert after.hp[6] == 75 and after.turn_phase[0] == phase
+
+
+def test_alchemist_keeps_wait_and_double_strike(current_game):
+    _, s, play = _formation(current_game, ['blade_master', None, None, 'alchemist'], ['drulliaan'])
+    s = s.replace(turn_phase=s.turn_phase.at[6].set(2))
+    waiting = play(s, WAIT)
+    assert waiting.actor == 3 and waiting.turn_phase[0] == 1
+    given = play(waiting)
+    first = play(given)
+    assert first.bonus_activation and first.second_strike and first.actor == 0
+    second = play(first)
+    assert not second.bonus_activation and not second.second_strike and second.actor == 0
+    assert second.round == 1 and second.turn_phase[0] == 1
+    final = play(second)
+    assert final.round == 2 and not final.second_strike
+    assert s.hp[6]-final.hp[6] == 3*first.last_damage
+
+
+def test_wait_during_grant_keeps_regular_turn_and_fifo(current_game):
+    _, s, play = _formation(current_game, ['squire', 'squire', None, 'alchemist'], ['squire'], actor=3)
+    s = s.replace(turn_phase=s.turn_phase.at[6].set(2))
+    granted = play(s)
+    normal = play(granted, WAIT)
+    assert normal.actor == 0 and normal.turn_phase[0] == 0 and not normal.bonus_activation
+    ally = play(normal)
+    assert ally.actor == 1 and ally.turn_phase[0] == 1
+    first = play(ally, WAIT)
+    assert first.actor == 0 and first.priority[0] > first.priority[1]
+    second = play(first)
+    assert second.actor == 1 and second.round == 1 and second.hp[6] == 50
+
+
+def test_granted_activation_obeys_lethal_dot(current_game):
+    _, s, play = _formation(current_game, ['squire', None, None, 'alchemist'], ['squire'], actor=3)
+    s = s.replace(hp=s.hp.at[0].set(1), priority=s.priority.at[6].set(1000.),
+                  poison_mode=s.poison_mode.at[0].set(LONG), poison_damage=s.poison_damage.at[0].set(20))
+    after = play(s)
+    assert after.hp[0] == 0 and after.last_poison_damage[0] == 1
+    assert not after.bonus_activation and after.actor == 6 and after.round == 1
+    assert jnp.all(jnp.isfinite(after.priority))
+
+
+def test_poison_class_immunity_precedes_death_ward_and_survives_transform(current_game):
+    _, s, play = _formation(current_game, ['imperial_assassin', 'witch'], ['g000uu0025'])
+    s = s.replace(turn_phase=s.turn_phase.at[6].set(2), potion_wards=s.potion_wards.at[6].set(32))
+    hit = play(s)
+    assert hit.actor == 1 and hit.hp[6] == 120 and not hit.poison_mode[6]
+    assert hit.last_immune == 1 << 6 and not hit.wards_used[6]
+    transformed = play(hit)
+    assert transformed.imp[6] and transformed.hp[6] == hit.hp[6]
+    assert not transformed.last_poison_damage[6]
+
+
+@pytest.mark.parametrize('name,pair,power,column', [
+    ('poison', ['thug', 'stinger'], 20, 0), ('water', ['ismir_son', 'sentry'], 30, 1),
+    ('burn', ['lord', 'watcher'], 30, 2)])
+def test_weaker_dot_preserves_power_age_source_and_tick(current_game, name, pair, power, column):
+    _, s, play = _formation(current_game, pair+['duke'], ['g000uu5012' if name == 'burn' else 'titan'])
+    first = play(s.replace(hp=s.hp.at[6].set(1000)))
+    assert first.actor == 1 and getattr(first, name+'_damage')[6] == power
+    second = play(first.replace(round=jnp.int32(2)))
+    assert second.actor == 2 and second.effect_rounds[6, column] == 1
+    assert getattr(second, name+'_source')[6] == 0 and getattr(second, name+'_damage')[6] == power
+    tick = play(second, DEFEND)
+    assert getattr(tick, 'last_'+name+'_damage')[6] == power
+
+
+def test_retreating_target_takes_hit_without_new_poison(current_game):
+    _, s, play = _formation(current_game, ['imperial_assassin', 'duke'], ['titan'])
+    hit = play(s.replace(retreating=s.retreating.at[6].set(True), potion_wards=s.potion_wards.at[6].set(32)))
+    assert hit.hp[6] < s.hp[6] and not hit.poison_mode[6] and not hit.wards_used[6]
+
+
+def test_guard_uses_identity_before_spending_mind_ward(current_game):
+    from stoix.envs.number_grid_effects import is_capital_guard
+    assert is_capital_guard(dict(game_id='g000uu3001', name='Mizrael'))
+    assert not is_capital_guard(dict(game_id='g000uu0025', name='Мизраэль'))
+    _, s, play = _formation(current_game, ['witch', 'duke'], ['g000uu3001'])
+    hit = play(s.replace(potion_wards=s.potion_wards.at[6].set(64)))
+    assert not hit.imp[6] and not hit.wards_used[6]
+
+
+@pytest.mark.parametrize('unit,level,power', [('teurg', 4, 19), ('teurg', 5, 23), ('aleman', 2, 45)])
+def test_shatter_uses_level_power_and_requires_personal_armor(current_game, unit, level, power):
+    from stoix.envs.number_grid_combat import ARMOR
+    env, s, play = _formation(current_game, [unit], ['drulliaan'])
+    hit = play(s.replace(unit_levels=s.unit_levels.at[0].set(level)))
+    assert hit.armor_shreds[6] == power and compiled_method(env, 'unit_stats')(hit)[6, ARMOR] == 50-power
+    city = enemy_roster_state(env, s, ['squire']+[None]*5)
+    hit = play(city.replace(battle_fort_armor=jnp.int32(10), hp=city.hp.at[6].set(1000)))
+    assert hit.hp[6] < 1000 and not hit.armor_shreds[6]
+    assert compiled_method(env, 'unit_stats')(hit)[6, ARMOR] == 10
+    # Fortification gates the hit, but does not reduce its power once allowed.
+    partial = s.replace(battle_fort_armor=jnp.int32(10), armor_shreds=s.armor_shreds.at[6].set(45),
+                        unit_levels=s.unit_levels.at[0].set(level))
+    assert compiled_method(env, 'unit_stats')(partial)[6, ARMOR] == 15
+    assert play(partial).armor_shreds[6] == 45 + power
+
+
+def test_wolf_lord_alternate_attack_growth_and_low_health_form(current_game):
+    from stoix.envs.number_grid import FENRIR
+    _, s, play = _formation(current_game, ['wolf_lord'], ['squire'])
+    for level, damage in ((4, 40), (5, 44), (10, 64), (11, 66)):
+        hit = play(s.replace(unit_levels=s.unit_levels.at[0].set(level)))
+        assert s.hp[6]-hit.hp[6] == damage
+    changed = play(s.replace(unit_levels=s.unit_levels.at[0].set(28), hp=s.hp.at[0].set(1)), FENRIR)
+    assert changed.fenrir[0] and changed.hp[0] == 1 and not changed.done
+
+
+def test_patriarch_truncates_half_health(current_game):
+    _, s, play = _formation(current_game, ['imperial_assassin', 'duke', None, 'patriarch'], ['squire'], 3)
+    assert s.hp[0] == 135
+    revived = play(s.replace(hp=s.hp.at[0].set(0)))
+    assert revived.hp[0] == 67 and revived.battle_revived[0]
+
+
+def test_summon_in_dead_slot_does_not_inherit_curse(current_game):
+    from stoix.envs.number_grid import CONTINUE
+    from stoix.envs.number_grid_combat import DAMAGE
+    env, s, play = _formation(current_game, ['duke'], ['elementalist', 'archer'], 6)
+    i = next(i for i, row in enumerate(env.casting.rows) if row['id'] == 'g000ss0049')
+    s, hp = env.casting.begin_battle(s.replace(enemy_spell_effects=s.enemy_spell_effects.at[0].set(
+        env.casting.bits[i])), s.hp)
+    assert s.spell_mods[7, DAMAGE] < 1
+    summoned = play(s.replace(hp=hp.at[7].set(0)), CONTINUE)
+    assert summoned.summon_owner[7] == 6
+    stats = compiled_method(env, 'unit_stats')(summoned)
+    assert stats[7, DAMAGE] == env.progression.base_stats[summoned.unit_ids[7], DAMAGE] == 30

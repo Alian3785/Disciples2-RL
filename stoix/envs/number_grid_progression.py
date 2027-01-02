@@ -15,7 +15,7 @@ from stoix.envs.number_grid_combat import (
     capped_damage_bonus, support_reaches_all, healer_ward_bits,
 )
 from stoix.envs.number_grid_buildings import CATALOG
-from stoix.envs.number_grid_effects import CAPITAL_GUARDS
+from stoix.envs.number_grid_effects import is_capital_guard
 from stoix.envs.number_grid_updates import set_rows, take_rows
 from stoix.envs.number_grid_casting import cast_summon_keys
 from stoix.envs.number_grid_battle_items import battle_item_unit_keys
@@ -144,30 +144,23 @@ class ProgressionRules:
         post_names = {'Служка','Жрец','Священник','Архангел','Медиум','Оракул','Дева рощи','Патриарх','Клирик','Аббатиса','Прорицательница','Нейтральный эльфийский оракул','Солнечная танцовщица','Сильфида'}
         self.post_healers = jnp.array([r['name'] in post_names and r['role'] == 'healer' for r in rows])
         self.wights = jnp.array([r.get('unit_type') == 'Wight' for r in rows])
-        self.has_wights = any(r.get('unit_type') == 'Wight' for r in rows)
         self.lower_forms = jnp.array([self.ids.get(r.get('lower_form', ''), 0) for r in rows], jnp.int32)
         self.neutrals = jnp.array([r.get('neutral', r['faction'] == 'neutral') for r in rows])
         self.aoe_accuracy_falloff = jnp.array([uses_aoe_accuracy_falloff(r) for r in rows])
-        self.has_aoe_accuracy_falloff = any(uses_aoe_accuracy_falloff(r) for r in rows)
         self.wolf_lord = jnp.array([r.get('unit_type') == 'Wolf Lord' for r in rows])
-        self.has_wolf_lord = any(r.get('unit_type') == 'Wolf Lord' for r in rows)
         self.shatterers = jnp.array([r.get('unit_type') in ('Teurg','Aleman') for r in rows])
-        self.has_shatterers = any(r.get('unit_type') in ('Teurg','Aleman') for r in rows)
         self.witches = jnp.array([r.get('unit_type') in ('Witch','Succub') for r in rows])
-        self.has_witches = any(r.get('unit_type') in ('Witch','Succub') for r in rows)
         self.centaurs = jnp.array([r.get('unit_type') == 'Centaur Savage' for r in rows])
-        self.has_centaurs = any(r.get('unit_type') == 'Centaur Savage' for r in rows)
         self.double_strike = jnp.array([r.get('unit_type') in ('Demon', 'Elfarcher') for r in rows])
-        self.has_double_strike = any(r.get('unit_type') in ('Demon', 'Elfarcher') for r in rows)
         self.cached_poisoners = jnp.array([(r['name'] == 'Ниддог' or r.get('unit_type') in ('Dregazul','Spider')) for r in rows])
         self.poisoners = jnp.array([(r['name'] == 'Ниддог' or r.get('unit_type') in ('Dregazul','Spider')) or r.get('unit_type') in ('Death','Dead dragon') for r in rows])
         used_ids = set(hero) | {i for squad in enemies for i in squad}
         if self.capital_defender_id is not None:
             used_ids.add(self.capital_defender_id)
-        used_ids.update(self.ids[r['unit']] for r in game_map.get('initial_capital_reserves', []))
+        reserves = {self.ids[r['unit']] for r in game_map.get('initial_capital_reserves', [])}
         # Feature pruning must include every recruit and its later promotions.
         # This host-only closure runs at construction, never in the JAX step.
-        reached = set(hero)
+        reached = set(hero) | reserves
         self.bot_enabled = bool(game_map.get('scripted_bot'))
         if self.bot_enabled:
             reached.update(enemies[game_map['scripted_bot']['enemy']])
@@ -188,16 +181,28 @@ class ProgressionRules:
         used_ids |= {self.ids[key] for key in cast_summon_keys(game_map)}
         # Hero orbs and talismans summon or polymorph into catalogue units.
         used_ids |= {self.ids[key] for key in battle_item_unit_keys(game_map)}
-        # Enemy forms never promote, but their summons can introduce additional
-        # combat behavior. Follow those pools without enabling enemy upgrades.
+        # Include temporary forms and their summons without enabling enemy
+        # promotions. The catalogue contains many units absent from this map.
         pending = list(used_ids)
         while pending:
-            for target in rows[pending.pop()].get('summon_pool',[]):
+            row = rows[pending.pop()]
+            targets = list(row.get('summon_pool', ()))
+            if row.get('lower_form') in self.ids:
+                targets.append(row['lower_form'])
+            for target in targets:
                 target_id = self.ids[target]
                 if target_id not in used_ids:
                     used_ids.add(target_id)
                     pending.append(target_id)
         self.used_ids = used_ids
+        types = {rows[i].get('unit_type') for i in used_ids}
+        self.has_wights = 'Wight' in types
+        self.has_aoe_accuracy_falloff = any(uses_aoe_accuracy_falloff(rows[i]) for i in used_ids)
+        self.has_wolf_lord = 'Wolf Lord' in types
+        self.has_shatterers = bool(types & {'Teurg', 'Aleman'})
+        self.has_witches = bool(types & {'Witch', 'Succub'})
+        self.has_centaurs = 'Centaur Savage' in types
+        self.has_double_strike = bool(types & {'Demon', 'Elfarcher'})
         self.has_healers = any(rows[i]['role'] == 'healer' for i in used_ids)
         self.has_copies = any(rows[i].get('unit_type') == 'Doppelganger' for i in used_ids)
         self.has_summons = any(rows[i].get('unit_type') in summon_types for i in used_ids)
@@ -229,7 +234,8 @@ class ProgressionRules:
         self.secondary_base = jnp.array([[r.get('secondary_damage', 0), r.get('secondary_accuracy', 0)] for r in rows], jnp.float32)
         self.secondary_early = jnp.array([r['growth'].get('secondary_early', [0, 0]) for r in rows], jnp.float32)
         self.secondary_late = jnp.array([r['growth'].get('secondary_late', [0, 0]) for r in rows], jnp.float32)
-        self.capital_guards = jnp.array([r['name'] in CAPITAL_GUARDS for r in rows])
+        self.capital_guards = jnp.array([is_capital_guard(r) for r in rows])
+        self.shatter_immune = jnp.array([25 in r.get('attack_class_immunities', ()) for r in rows])
         type_locks_enabled = game_map.get('unit_type_locks', False)
         if type(type_locks_enabled) is not bool:
             raise ValueError('unit_type_locks must be true or false')
@@ -346,18 +352,8 @@ class ProgressionRules:
             and r['faction'] == construction.faction and not r.get('hero')
             and all(building_levels.get(UNITS[k]['name'], 0) > tier_limit for k in r['upgrades'])
             for r in rows])
-        # Precompute integer absorbed damage for all supported primary powers.
-        # Integer armour growth reaches its cap within this lookup. The first
-        # ten levels use the early increment, all later levels the late one.
-        armor_rows = []
-        self.armor_max_level = self.level_anchor+100
-        for level in range(self.armor_max_level+1):
-            armor_rows.append([min(90, grown_stats(row, level)[ARMOR]) for row in rows])
-        armors = list(range(91))
-        self.armor_ids = jnp.array([[armors.index(a) for a in row] for row in armor_rows], jnp.int32)
-        self.shatter_armor_ids = jnp.array([[[armors.index(a if k == 0 else max(0, int(a)-15*k))
-                                            for k in range(7)] for a in row] for row in armor_rows], jnp.int32)
-        self.damage_rolls = _damage_rolls(tuple(armors))
+        # Armor comes from the same fully modified stats the agent observes.
+        self.damage_rolls = _damage_rolls(tuple(range(MAX_ARMOR+1)))
         self.has_protections = any(r['immunities'] or r['protections'] for r in rows)
         self.metadata = []
         for i, row in enumerate(rows):
@@ -465,20 +461,12 @@ class ProgressionRules:
         killed = take_rows(self.kill_levels, levels, ids)
         return jnp.stack((levels, killed, self.required_xp(ids, levels), current), axis=-1)
 
-    def damage(self, state, actor, targets, guarded, bonuses, damage_value=None, armor_shreds=None, imps=None, armor_values=None):
-        if damage_value is None:
-            damage_value = self.stats(state.unit_ids, state.unit_levels)[actor, DAMAGE]
+    def damage(self, state, actor, guarded, bonuses, damage_value, armor_values):
         cap = self.stat_caps[:, DAMAGE][state.unit_ids[actor]]
         cap = jnp.where(state.imp[actor] | state.fenrir[actor], 300., cap)
         damage_value = jnp.minimum(damage_value, cap)
         bonuses = capped_damage_bonus(damage_value, bonuses, cap)
-        levels, ids = jnp.minimum(state.unit_levels[targets], min(MAX_LEVEL, self.armor_max_level)), state.unit_ids[targets]
-        armor_ids = (take_rows(self.armor_ids, levels, ids) if armor_shreds is None
-                     else take_rows(self.shatter_armor_ids, levels, ids, jnp.minimum(armor_shreds[targets], 6)))
-        if imps is not None:
-            armor_ids = jnp.where(imps[targets], 0, armor_ids)
-        if armor_values is not None:
-            armor_ids = jnp.clip(armor_values,0,90).astype(jnp.int32)
+        armor_ids = jnp.clip(armor_values, 0, MAX_ARMOR).astype(jnp.int32)
         return take_rows(self.damage_rolls, damage_value.astype(jnp.int32), armor_ids,
                          guarded.astype(jnp.int32), bonuses)
 

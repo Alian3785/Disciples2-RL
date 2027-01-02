@@ -145,7 +145,7 @@ def test_wolf_lord_fenrir_form_damage_mask_and_reversion_before_xp(current_game)
     won, _ = attack(winning, jnp.int32(SHOOT), winning.battle_key, jnp.zeros(env.random_size))
     assert not won.in_battle and not jnp.any(won.fenrir) and not jnp.any(won.imp)
     assert won.unit_levels[0] == 5 and won.hp[0] == 250 and won.unit_xp[0] == 0
-    assert compiled_method(env,'unit_stats')(won)[0, DAMAGE] == 40
+    assert compiled_method(env,'unit_stats')(won)[0, DAMAGE] == 44  # Level 5 gains 4 on the natural attack.
     # Escaped units and corpses also lose the temporary form.
     fleeing = transformed.replace(actor=jnp.int32(0),
         retreating=transformed.retreating.at[0].set(True),
@@ -413,19 +413,22 @@ def test_death_poison_uses_own_accuracy_source_and_multiple_targets(elemental_at
     rolls = rolls.at[4,12:24].set(.99).at[5,37:49].set(.76)
     result, _ = scalar_attack_cases(env,states,actions,rolls)
     chex.assert_trees_all_equal(result.last_damage,jnp.array([60,60,0,60,0,60,60]))
-    chex.assert_trees_all_equal(jnp.sum(result.poison_mode,axis=1),jnp.array([0,0,0,2,0,0,2]))
+    chex.assert_trees_all_equal(jnp.sum(result.poison_mode,axis=1),jnp.array([0,0,0,0,0,0,2]))
     assert result.wards_used[0,6] == 1 << 5
     assert result.last_immune[1] == 1 << 7 and result.last_immune[2] == 1 << 8
-    assert result.poison_source[3,9] == 3  # source is tracked without a target lock
+    assert result.last_immune[3] == 1 << 9 and result.poison_source[3,9] == -1
+    assert result.poison_source[6,10] == 3  # source is tracked without a target lock
     cast = compiled_method(env,'_battle_step')
     first = jax.tree.map(lambda a:a[6],result).replace(actor=jnp.int32(3))
     more, _ = cast(first,jnp.int32(SHOOT+5),first.battle_key,rolls[6])
     assert more.poison_mode[10] == 2 and more.poison_mode[11] == 2
     refreshed, _ = cast(first,jnp.int32(SHOOT+4),first.battle_key,rolls[6].at[49:55].set(0.))
     assert refreshed.poison_mode[10] == 2  # reapplication refreshes a long effect without stacking
-    # Poison immunity is checked when the unit's activation begins, even though
-    # the initial status source was death. No HP tick is applied in that case.
+    # Also handle immunity acquired after poisoning. Seed an existing status
+    # since an immune recipient now rejects a new one immediately.
     poisoned = jax.tree.map(lambda a:a[3],result).replace(actor=jnp.int32(0),
+        poison_mode=start.poison_mode.at[9].set(2), poison_damage=start.poison_damage.at[9].set(20),
+        poison_source=start.poison_source.at[9].set(3),
         priority=jnp.zeros(12).at[9].set(10000.),
         activation_done=result.activation_done[3].at[9].set(False))
     cleared, _ = cast(poisoned,jnp.int32(DEFEND),poisoned.battle_key,rolls[0])
@@ -1532,12 +1535,13 @@ def test_alchemist_extra_turn_preserves_wait_and_round_effects(current_game):
     start = compiled_method(env,'_begin_battle')(initial.replace(enemy=jnp.int32(11)))
     start = hero_roster_state(env,start,['knight','duke','possessed','alchemist','cultist',None])
     start = start.replace(actor=jnp.int32(3),turn_phase=jnp.full(12,2,jnp.int32).at[6].set(0).at[3].set(0),
-        waited=start.waited.at[0].set(True),activation_done=jnp.ones(12,bool),
+        waited=start.waited.at[0].set(1),activation_done=jnp.ones(12,bool),
         poison_mode=start.poison_mode.at[0].set(2),poison_damage=start.poison_damage.at[0].set(20),
         priority=jnp.zeros(12).at[6].set(5.))
     rolls = jnp.zeros(env.random_size).at[36].set(.99)
     extra,_ = attack(start,jnp.int32(SHOOT),start.battle_key,rolls)
-    assert extra.actor == 0 and extra.turn_phase[0] == 0 and extra.priority[0] == 50
+    assert extra.actor == 0 and extra.bonus_activation
+    assert extra.turn_phase[0] == 2 and extra.priority[0] == start.priority[0]
     assert extra.hp[0] == 150 and extra.poison_mode[0] == 2 and extra.bonus_turns[0] == 1
     assert extra.waited[0] and not compiled_method(env,'action_mask')(extra)[WAIT]
     invalid,_ = advance(extra,jnp.int32(WAIT))
@@ -1698,6 +1702,6 @@ def test_aleman_melee_shatter_ignores_secondary_power_roll_requires_positive_hit
     state = state.replace(actor=jnp.int32(1),priority=jnp.zeros(12).at[0].set(10000.))
     rolls = jnp.zeros(env.random_size).at[36:49].set(.99)
     result,_ = attack(state,jnp.int32(SHOOT),state.battle_key,rolls)
-    assert result.hp[6] == 1850 and result.armor_shreds[6] == 1 and compiled_method(env,'unit_stats')(result)[6,ARMOR] == 35
+    assert result.hp[6] == 1850 and result.armor_shreds[6] == 15 and compiled_method(env,'unit_stats')(result)[6,ARMOR] == 35
     missed,_ = attack(state,jnp.int32(SHOOT),state.battle_key,rolls.at[12:24].set(.99))
     assert missed.hp[6] == 2000 and missed.armor_shreds[6] == 0

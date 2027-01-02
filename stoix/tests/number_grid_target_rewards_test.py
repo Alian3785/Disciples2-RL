@@ -73,6 +73,10 @@ def test_target_payment_once_for_every_method_and_completion(current_game, rewar
     assert float(gain) == pytest.approx(20. + 30. + .99 * 15. - 10.)
     _, repeat = finish(final, final)
     assert float(repeat) == pytest.approx(-.15, abs=1e-6)
+    # Losing the last permanent unit at cleanup cancels both victory bonuses.
+    lost, correction = finish(before, all_dead.replace(done=jnp.bool_(True), lost=jnp.bool_(True)))
+    assert lost.target_rewarded.tolist() == [True, False, True]
+    assert float(correction) == pytest.approx(-10.)
 
 
 @pytest.mark.core
