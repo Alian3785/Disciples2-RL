@@ -201,7 +201,7 @@ def test_defend_armor_cap_in_static_and_progression_tables(current_game):
 
 
 @pytest.mark.core
-@pytest.mark.parametrize('fort,shreds,expected', [(40, 0, 10), (40, 1, 13), (0, 1, 33)])
+@pytest.mark.parametrize('fort,shreds,expected', [(40, 0, 10), (40, 15, 13), (0, 15, 33)])
 def test_defend_uses_armor_after_fortification_and_shatter(current_game, fort, shreds, expected):
     env, initial, _, fight = current_game
     state = compiled_method(env, '_begin_battle')(initial.replace(enemy=jnp.int32(0)))
@@ -212,6 +212,15 @@ def test_defend_uses_armor_after_fortification_and_shatter(current_game, fort, s
         defended=state.defended.at[6].set(True))
     result, _ = fight(state, jnp.int32(SHOOT), state.battle_key, jnp.zeros(env.random_size))
     assert result.last_damage == expected and result.hp[6] == 1000-expected
+
+
+def test_basic_shatter_uses_configured_power_without_secondary_rolls():
+    env, state = battle(hero=[dict(secondary_damage=19)]+[{}]*5,
+                        hero_roster=['teurg']+['squire']*5, hero_mage_slot=-1, hero_warrior_slot=-1,
+                        enemy=[dict(max_hp=1000, armor=50)]+[{}]*5)
+    assert env.has_shatterers and not env.progression_enabled
+    result = attack(env, state, rolls())
+    assert result.armor_shreds[6] == 19 and env.unit_stats(result)[6, ARMOR] == 31
 
 
 def test_nonprogression_defend_with_weakening():
@@ -456,6 +465,8 @@ def test_every_current_squad_is_reachable_for_an_attack(current_game):
         remaining.remove(enemy)
     states = jax.tree.map(lambda x:jnp.broadcast_to(x,(len(enemies),)+x.shape),initial)
     states = states.replace(position=jnp.array(origins,jnp.int32),alive=jnp.array(living,bool))
+    # Moving to the synthetic attack origins also reveals each hero's vicinity.
+    states = jax.vmap(env._reveal_hero)(states)
     commands = compiled_method(env,'map_commands',batched=True)(states)
     selected = commands[jnp.arange(len(enemies)),jnp.array(actions,jnp.int32)]
     np.testing.assert_array_equal(selected[:,0],enemies)

@@ -7,10 +7,11 @@ immediately start a separate battle of the summoned unit alone. Support spells
 affect the hero stack until the next REST. Every check is shared by mask/step.
 Scrolls and staves cast the same rows: docs/MAGIC.md.
 """
+import jax
 import jax.numpy as jnp
 import numpy as np
 
-from stoix.envs.number_grid_combat import ATTACK_TYPES, HP
+from stoix.envs.number_grid_combat import ATTACK_TYPES, HP, DAMAGE as DAMAGE_STAT, INITIATIVE
 from stoix.envs.number_grid_fog import revealed_at, visible_enemies
 from stoix.envs.number_grid_updates import set_rows
 from stoix.envs.number_grid_spell_items import (LORE_LEVEL, SCROLL_MAGE_COST, SCROLL_MAGE_HIRED,
@@ -132,6 +133,21 @@ class SpellCastRules:
             elif k == WARD:
                 wards[i] = 1 << ATTACK_TYPES.index(c['element'])
         self.mods = jnp.array(mods)
+        # The Elven capital scenario reserves a separate, automatic +10 armor
+        # preparation. Its bookkeeping shares Swarm's cost, research and bit.
+        # Ordinary casts (including scrolls) always use the enemy debuff.
+        self.party_mods = self.mods
+        if self.guardian_spell is not None and kinds[self.guardian_spell] == DEBUFF:
+            party_mods = mods.copy()
+            party_mods[self.guardian_spell] = (0., 1., 1., 10., 1.)
+            self.party_mods = jnp.array(party_mods)
+        self.party_multipliers = {c['stat'] for c, k in zip(casts, kinds) if k == BUFF and 'multiplier' in c}
+        # Float32 loses which side of a half-integer the Python product
+        # falls on (e.g. 50 * 1.15). Keep the original literals for ties.
+        self.precise_factors = {
+            column: tuple(sorted({c['multiplier'] for c in casts if c.get('stat') == MOD_STATS[column]
+                                  and c.get('multiplier') in (1.1, 1.15)}))
+            for column in (DAMAGE_STAT, INITIATIVE)}
         self.ward_bits = jnp.array(wards, jnp.uint32)
         self.forest_bits, self.water_bits = jnp.array(words(forest), jnp.uint32), jnp.array(words(water), jnp.uint32)
         # A support effect cannot be renewed; terrain spells also exclude the same terrain.
@@ -374,7 +390,7 @@ class SpellCastRules:
 
     # World transitions ---------------------------------------------------
     def prepare_guardian(self, state, research):
-        """Research and cast the faction's armor spell as one guardian preparation."""
+        """Pay for the scenario's automatic armor preparation at guardian entry."""
         index = self.guardian_spell
         if index is None:
             return state
@@ -527,10 +543,11 @@ class SpellCastRules:
                              enemy_curse_carried=jnp.where(resting, attacking & cursed, state.enemy_curse_carried))
 
     # Battles -------------------------------------------------------------
-    def modifiers(self, bits):
+    def modifiers(self, bits, *, party=False):
         active = self.effect_active(bits, self.bits)
-        additive = jnp.sum(jnp.where(active[:, None], self.mods, 0.), axis=0)
-        product = jnp.prod(jnp.where(active[:, None], self.mods, 1.), axis=0)
+        mods = self.party_mods if party else self.mods
+        additive = jnp.sum(jnp.where(active[:, None], mods, 0.), axis=0)
+        product = jnp.prod(jnp.where(active[:, None], mods, 1.), axis=0)
         return jnp.array([additive[0], product[1], product[2], additive[3], product[4]])
 
     def begin_battle(self, state, hp):
@@ -539,13 +556,20 @@ class SpellCastRules:
         # Map spells stay with the hero's party, not with a summon or the home garrison.
         buffed = jnp.concatenate(((hp[:6] > 0) & ~state.summon_battle & ~state.garrison_battle, jnp.zeros(6, bool)))
         debuffed = (jnp.arange(12) >= 6) & (state.unit_ids != 0)
-        blue = self.modifiers(state.spell_effects)
+        blue = self.modifiers(state.spell_effects, party=True)
         red = self.modifiers(state.enemy_spell_effects[jnp.maximum(state.enemy, 0)])
         mods = jnp.where(buffed[:, None], blue, jnp.where(debuffed[:, None], red, neutral))
         wards = jnp.bitwise_or.reduce(jnp.where(self.effect_active(state.spell_effects, self.bits), self.ward_bits, jnp.uint32(0)))
         if self.has_health:
             hp = hp + jnp.where(buffed, mods[:, 0], 0).astype(jnp.int32)
         return state.replace(spell_mods=mods, spell_wards=jnp.where(buffed, wards, jnp.uint32(0))), hp
+
+    @staticmethod
+    def returned_hp(before, hp, promoted_bits, back):
+        """A promotion replaces the old HP pool, including its temporary bonus."""
+        promoted = ((promoted_bits >> jnp.arange(12, dtype=jnp.uint32)) & 1) != 0
+        bonus = jnp.where(back & ~promoted, before.spell_mods[:, 0], 0.).astype(jnp.int32)
+        return jnp.maximum(hp - bonus, 0)
 
     def finish_battle(self, before, after, hp, victory, back):
         """Persist enemy wounds; return the stashed roster after a summon battle.
@@ -562,9 +586,7 @@ class SpellCastRules:
         def restored(values, row):
             return jnp.concatenate((jnp.where(restore, row, values[:6]).astype(values.dtype), values[6:]))
         if self.has_health:
-            promoted = ((after.last_promoted >> jnp.arange(12, dtype=jnp.uint32)) & 1) != 0
-            bonus = jnp.where(back & ~promoted, before.spell_mods[:, 0], 0.).astype(jnp.int32)
-            after = after.replace(hp=jnp.maximum(after.hp - bonus, 0))
+            after = after.replace(hp=self.returned_hp(before, after.hp, after.last_promoted, back))
         # A curse carried into the enemy turn ends with the battle it was kept for.
         carried = back & after.enemy_curse_carried[t]
         return after.replace(
@@ -581,6 +603,14 @@ class SpellCastRules:
             spell_mods=jnp.where(back, jnp.array(NEUTRAL, jnp.float32), after.spell_mods),
             spell_wards=jnp.where(back, jnp.uint32(0), after.spell_wards))
 
+    def scaled(self, values, factors, column):
+        result = jnp.rint(values * factors)
+        for factor in self.precise_factors[column]:
+            with jax.enable_x64(True):
+                rounded = jnp.rint(values.astype(jnp.float64) * factor).astype(values.dtype)
+            result = jnp.where(factors == np.float32(factor), rounded, result)
+        return result
+
     def stats(self, state, values, slot=None):
         """Reference layer order: potions, then map spells, then equipment.
 
@@ -588,10 +618,10 @@ class SpellCastRules:
         never change secondary damage/accuracy (user request 2026-10-19).
         """
         mods = state.spell_mods if slot is None else state.spell_mods[slot]
-        return jnp.stack((values[..., 0] + mods[..., 0], jnp.rint(values[..., 1] * mods[..., 1]),
+        return jnp.stack((values[..., 0] + mods[..., 0], self.scaled(values[..., 1], mods[..., 1], DAMAGE_STAT),
                           jnp.minimum(100., jnp.rint(values[..., 2] * mods[..., 2])),
                           jnp.maximum(0., values[..., 3] + mods[..., 3]),
-                          jnp.rint(values[..., 4] * mods[..., 4])), axis=-1)
+                          self.scaled(values[..., 4], mods[..., 4], INITIATIVE)), axis=-1)
 
     # Terrain/observation -------------------------------------------------
     def terrain(self, state):

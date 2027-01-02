@@ -73,6 +73,10 @@ def test_target_payment_once_for_every_method_and_completion(current_game, rewar
     assert float(gain) == pytest.approx(20. + 30. + .99 * 15. - 10.)
     _, repeat = finish(final, final)
     assert float(repeat) == pytest.approx(-.15, abs=1e-6)
+    # Losing the last permanent unit at cleanup cancels both victory bonuses.
+    lost, correction = finish(before, all_dead.replace(done=jnp.bool_(True), lost=jnp.bool_(True)))
+    assert lost.target_rewarded.tolist() == [True, False, True]
+    assert float(correction) == pytest.approx(-10.)
 
 
 @pytest.mark.core
@@ -103,6 +107,7 @@ def test_public_step_spell_kill_pays_target_and_group_bonus(current_game, reward
         enemy_wounds=initial.enemy_wounds.at[36].set(jnp.maximum(maximum - 1, 0)),
         alive=initial.alive.at[21].set(False).at[50].set(False),
         target_rewarded=jnp.array([True, False, True]))
+    before = env._reveal_hero(before)
     before = before.replace(target_potential=potential(before))
     after, ts = step(before, jnp.int32(rules.start + 1))
     assert after.last_spell_target == 36 and not after.alive[36]

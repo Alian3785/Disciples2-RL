@@ -79,7 +79,7 @@ class TargetRewardRules:
     def finish(self, env, before, after):
         """Pay each destruction once, then telescope shaping over agent decisions."""
         fresh = (before.alive[self.indices] & ~after.alive[self.indices]
-                 & ~before.target_rewarded)
+                 & ~before.target_rewarded & ~after.lost)
         paid = before.target_rewarded | fresh
         complete = jnp.all(paid) & ~jnp.all(before.target_rewarded)
         potential = self.potential(env, after)

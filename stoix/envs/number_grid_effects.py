@@ -3,12 +3,26 @@ import jax.numpy as jnp
 from stoix.envs.number_grid_updates import set_rows
 
 CAPITAL_GUARDS = {'Ашган', 'Ашкаэль', 'Видар', 'Мизраэль', 'Иллюмиэлль'}
+GUARDIANS = dict(empire='g000uu3001', mountain_clans='g000uu3002', legions='g000uu3003',
+                 undead_hordes='g000uu3004', elves='g000uu8040')
 
 # Installed GVars.dbf; original Steam EXE 0x626CB3. See docs/COMBAT.md.
 BAT_BREAK, BAT_BMODIF = 90, 10
 POISON, FROSTBITE, BLISTER, DISABLE, TRANSFORM = range(5)
 ABSENT, SHORT, LONG = range(3)
 DISABLE_ALLOWED_ROUND_MAX = 40
+
+
+def is_capital_guard(profile):
+    """Names are localizable. Only legacy profiles without a game ID need one."""
+    gid = profile.get('game_id')
+    return gid in GUARDIANS.values() if gid else profile.get('name') in CAPITAL_GUARDS
+
+
+def can_apply_dot(state, name, incoming):
+    """Check eligibility before consuming a ward or resetting the effect's age."""
+    mode, power = getattr(state, name+'_mode'), getattr(state, name+'_damage')
+    return ~state.retreating & ((mode == ABSENT) | (incoming >= power))
 
 
 def disable_attack_allowed(disabling, round_number):
@@ -80,9 +94,9 @@ def source_protection(eligible, source, traits, used, slots, class_immunity_bit=
             jnp.sum(jnp.where(warded, bits, jnp.uint32(0))))
 
 
-def armor_after_shreds(base, count):
+def armor_after_shreds(base, points):
     # Reference casts armour to int when the first Shatter lands.
-    return jnp.where(count > 0, jnp.maximum(0., jnp.trunc(base)-15*count), base)
+    return jnp.where(points > 0, jnp.maximum(0., jnp.trunc(base)-points), base)
 
 
 def advance_poison_queue(hp, escaped, phases, priority, round_number, activated,

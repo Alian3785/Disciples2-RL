@@ -1,6 +1,7 @@
 """Strategic terrain costs; Python reference campaign_env_map.py:134-200.
 
 Road/plain/forest/water: 1/2/4/6. Living flying leader: always 2.
+Forest Lord and Ranger Elf have L_PLAIN and L_FOREST but no L_WATER.
 A dead leader pays 4/4/8/12: it gets no road discount (Discipl2.exe 0x603337)
 and no flight or terrain boots.
 """
@@ -11,6 +12,8 @@ import jax.numpy as jnp
 
 from stoix.envs.number_grid_fog import revealed_at
 from stoix.envs.number_grid_sites import site_entries
+
+FOREST_HERO_IDS = frozenset(('g000uu8009', 'g000uu8011'))
 
 
 class TerrainRules:
@@ -51,16 +54,21 @@ class TerrainRules:
         self.named = progression is not None
         if self.named:
             self.heroes = jnp.array([bool(r.get('hero')) for r in progression.rows])
-            self.flying = jnp.array([bool(r.get('hero')) and r.get('game_id') in FLYING_HERO_IDS
-                                     for r in progression.rows])
+            # L_PLAIN also removes the road discount (Discipl2.exe 0x603337).
+            # Row zero supplies ordinary walking prices for a missing/dead hero.
+            ids = [r.get('game_id') if r.get('hero') else None for r in progression.rows]
+            self.flying = jnp.array([gid in FLYING_HERO_IDS for gid in ids])
+            self.leader_costs = jnp.array([
+                (2, 2, 2, 2) if gid in FLYING_HERO_IDS else (2, 2, 2, 6) if gid in FOREST_HERO_IDS else COSTS
+                for gid in ids], jnp.int32)
 
     def kinds(self, positions):
         positions = jnp.clip(positions, 0, self.size-1)
         return self.grid[positions[...,0]*self.size+positions[...,1]]
 
-    def travel_flags(self, state):
+    def _leader(self, state):
         if not self.named:
-            return jnp.bool_(False), jnp.bool_(False)
+            return jnp.int32(0), jnp.bool_(False)
         # Native identity survives temporary combat forms. Summoned/copied heroes
         # cannot supply a travel ability or suppress the dead-leader penalty.
         ids = jnp.where(state.in_battle, state.native_ids, state.unit_ids)[:6]
@@ -69,23 +77,25 @@ class TerrainRules:
         hero = jnp.argmax(heroes)
         present = jnp.any(heroes)
         dead = present & (state.hp[hero]<=0)
-        flying = present & ~dead & self.flying[ids[hero]]
-        return flying, dead
+        return jnp.where(present & ~dead, ids[hero], 0), dead
+
+    def travel_flags(self, state):
+        leader, dead = self._leader(state)
+        return (self.flying[leader] if self.named else jnp.bool_(False)), dead
 
     def costs(self, state, item_rules=None, spells=None):
-        flying, dead = self.travel_flags(state)
-        costs = self.base_costs
+        leader, dead = self._leader(state)
+        costs = self.leader_costs[leader] if self.named else self.base_costs
         if item_rules is not None:
-            costs = costs.at[FOREST].set(jnp.where(~dead & item_rules.value(state,'forest',4),2,4))
-            costs = costs.at[WATER].set(jnp.where(~dead & item_rules.value(state,'water',4),2,6))
+            costs = costs.at[FOREST].set(jnp.where(~dead & item_rules.value(state,'forest',4),2,costs[FOREST]))
+            costs = costs.at[WATER].set(jnp.where(~dead & item_rules.value(state,'water',4),2,costs[WATER]))
         if spells is not None:
             # Reference _campaign_tile_move_cost: a terrain spell caps the tile at
             # the plain cost before the dead-leader doubling, unlike boots.
             forest, water = spells
             costs = costs.at[FOREST].set(jnp.where(forest, jnp.minimum(costs[FOREST], 2), costs[FOREST]))
             costs = costs.at[WATER].set(jnp.where(water, jnp.minimum(costs[WATER], 2), costs[WATER]))
-        costs = jnp.where(dead, costs.at[ROAD].set(costs[PLAIN])*2, costs)
-        return jnp.where(flying, 2, costs)
+        return jnp.where(dead, costs.at[ROAD].set(costs[PLAIN])*2, costs)
 
     def move_cost(self, state, positions, item_rules=None, spells=None):
         return self.costs(state, item_rules, spells)[self.kinds(positions)]

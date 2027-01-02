@@ -286,10 +286,8 @@ class ScriptEventRules:
             leader = jnp.argmax(heroes, axis=1)
             maximum = self.progression.stats(self.enemy_ids, state.enemy_progress[indices, :, 0])[..., HP]
             dead = jnp.any(heroes, axis=1) & (state.enemy_wounds[indices][rows, leader] >= maximum[rows, leader])
-            flying = jnp.any(heroes, axis=1) & ~dead & self.terrain.flying[self.enemy_ids[rows, leader]]
-            base = jnp.broadcast_to(self.terrain.base_costs, (indices.size, 4))
-            walking = jnp.where(dead[:, None], base.at[:, 1].set(base[:, 0])*2, base)
-            travel_costs = jnp.where(flying[:, None], 2, walking)
+            base = self.terrain.leader_costs[jnp.where(dead, 0, self.enemy_ids[rows, leader])]
+            travel_costs = jnp.where(dead[:, None], base.at[:, 1].set(base[:, 0])*2, base)
 
         def move(step, carry):
             positions, remaining, contact = carry

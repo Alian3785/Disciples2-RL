@@ -30,15 +30,18 @@ def near_enemy(env, state, enemy):
     blocked = env.territory.blocked_grid.reshape(env.size, env.size)
     direction, offset = next((i, d) for i, d in enumerate(env.directions.tolist())
         if not bool(blocked[position[0]-d[0], position[1]-d[1]]))
-    return state.replace(position=position-jnp.array(offset, jnp.int32),
+    near = state.replace(position=position-jnp.array(offset, jnp.int32),
         movement_points=jnp.int32(100), alive=state.alive.at[enemy].set(True),
-        scenario_spawned=state.scenario_spawned.at[enemy].set(True)), jnp.int32(direction)
+        scenario_spawned=state.scenario_spawned.at[enemy].set(True))
+    return env._reveal_hero(near), jnp.int32(direction)
 
 
 def enter(env, before, action):
     """Execute a deterministic world transition to capture the battle-entry reward snapshot."""
-    return compiled_method(env, '_world_step')(before, action,
+    battle, bonus, departure_penalty = compiled_method(env, '_world_step')(before, action,
         jax.random.PRNGKey(19), jnp.full(env.random_size, .5))
+    assert departure_penalty == 0
+    return battle, bonus
 
 
 def finish(env, battle, outcome='victory'):

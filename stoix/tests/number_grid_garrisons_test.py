@@ -15,12 +15,16 @@ def cuda_only():
     assert jax.default_backend() == 'gpu', 'Run only on request through scripts/run_gpu.sh'
 
 
-@pytest.fixture(scope='module')
-def defence():
-    env = NumberGrid(map_config=load_map('city_defence_train'))
+def visible_city(game_map):
+    env = NumberGrid(map_config=game_map)
     state, _ = compiled_method(env, 'reset')(jax.random.PRNGKey(0))
     row, col = env.garrisons.positions[0]
     return env, state.replace(revealed=state.revealed.at[row, col].set(True))
+
+
+@pytest.fixture(scope='module')
+def defence():
+    return visible_city(load_map('city_defence_train'))
 
 
 def step(env, state, action):
@@ -222,23 +226,28 @@ def test_garrison_battle_adds_the_fort_armour(defence):
     assert bool(jnp.any((s.garrison_ids[0] != 0) & (s.garrison_hp[0] > 0)))
 
 
-def test_waiting_garrison_battle_forces_continue_and_lost_city_goes_on(defence):
+def test_waiting_garrison_battle_forces_continue_and_lost_city_goes_on():
     # Without the defended flag a fallen city only changes hands.
     game_map = load_map('city_defence_train')
     game_map['cities'][0]['defended'] = False
-    open_env = NumberGrid(map_config=game_map)
-    s, _ = compiled_method(open_env, 'reset')(jax.random.PRNGKey(0))
+    open_env, s = visible_city(game_map)
     s = hire(open_env, s, 0, 3)  # one acolyte
-    s = step(open_env, step(open_env, s, REST), REST)
-    if not bool(s.in_battle):
-        legal = compiled_method(open_env, 'action_mask')(s)
-        assert bool(legal[CONTINUE]) and int(jnp.sum(legal)) == 1
-        s = step(open_env, s, CONTINUE)
-    assert bool(s.garrison_battle)
-    s = fight(open_env, s)
-    assert not bool(s.city_owned[0]) and not bool(s.lost | s.done | s.in_battle)
-    assert int(jnp.sum(s.garrison_ids[0] != 0)) == 0
-    assert bool(s.alive[0]) and s.enemy_positions[0].tolist() == open_env.map_config['cities'][0]['position']
+    assert jnp.count_nonzero(s.garrison_ids[0]) == 1
+    first = step(open_env, s, REST)
+    city = open_env.garrisons.positions[0]
+    # Inspect the queue before engagement. The public REST can already resolve
+    # the whole battle if the enemy kills the acolyte before its first turn.
+    arrived = first.replace(enemy_positions=first.enemy_positions.at[0].set(city))
+    queued = open_env.garrisons.advance(arrived)
+    legal = compiled_method(open_env, 'action_mask')(queued)
+    assert queued.garrison_pending[0] and legal[CONTINUE] and jnp.sum(legal) == 1
+    for before, action in ((queued, CONTINUE), (first, REST)):
+        end = fight(open_env, step(open_env, before, action))
+        assert end.battle_steps > before.battle_steps and end.last_event == CITY_LOST
+        assert not bool(end.city_owned[0]) and not bool(end.lost | end.done | end.in_battle)
+        assert not jnp.any(end.garrison_ids[0]) and not end.garrison_pending[0]
+        assert end.alive[0] and jnp.array_equal(end.enemy_positions[0], city)
+        assert jnp.array_equal(end.unit_ids[:6], before.unit_ids[:6])
 
 
 def test_regeneration_heals_owned_garrisons_only(defence):

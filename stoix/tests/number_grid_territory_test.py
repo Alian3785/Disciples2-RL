@@ -134,7 +134,7 @@ def test_last_defender_takes_the_city_and_moves_the_party_in(current_game):
         assert not after.alive[enemy] and not after.in_battle
         return after.replace(movement_points=jnp.int32(20))
 
-    first = beat(s.replace(position=outside),41)
+    first = beat(env._reveal_hero(s.replace(position=outside)),41)
     assert first.alive[42] and not first.city_owned[0] and first.position.tolist() == outside.tolist()
     points = first.movement_points
     taken = beat(first,42)
@@ -218,6 +218,7 @@ def capture_land_case(env,initial,contested=False,island=False):
     rules = TerritoryRules(config,env.progression,193)
     state = initial.replace(position=jnp.array(city),alive=jnp.ones(1,bool),
         city_owned=jnp.zeros(1,bool),city_levels=rules.initial_levels,
+        mine_rods=jnp.zeros(len(rules.mines),bool),
         territory_claims=rules.initial_claims,last_captured_cities=jnp.zeros(1,bool),
         territory_owners=rules.initial_owners,
         opponent_claims=rules.initial_opponent_claims,
@@ -279,6 +280,7 @@ def land_rules(env,**extra):
 
 def land_state(rules,initial):
     return initial.replace(territory_owners=rules.initial_owners,territory_claims=rules.initial_claims,
+                           mine_rods=jnp.zeros(len(rules.mines),bool),
                            opponent_claims=rules.initial_opponent_claims,city_owned=jnp.zeros(rules.count,bool),
                            city_levels=rules.initial_levels,last_captured_cities=jnp.zeros(rules.count,bool))
 
@@ -472,7 +474,11 @@ def test_city_upgrade_once_per_turn_for_each_city(current_game):
     env,start,step,_ = current_game
     mask = compiled_method(env,'action_mask')
     observe = compiled_method(env,'observation')
-    s = start.replace(city_owned=jnp.array([True,True]),gold=jnp.int32(3000))
+    # A captured city is explored and its former defenders are gone. Otherwise
+    # they recapture the empty city when REST advances enemy armies.
+    s = cleared_city(env, cleared_city(env, start, 0), 1)
+    s = s.replace(city_owned=jnp.array([True,True]), gold=jnp.int32(3000),
+                  revealed=s.revealed.at[tuple(env.territory.positions.T)].set(True))
     assert s.city_levels.tolist() == [1,3] and not jnp.any(s.city_upgraded_today)
     assert mask(s)[193] and mask(s)[194]
     first,_ = step(s,jnp.int32(193))

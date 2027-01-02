@@ -4,13 +4,15 @@ import math
 from pathlib import Path
 
 import jax.numpy as jnp
-from stoix.envs.number_grid_effects import CAPITAL_GUARDS
+from stoix.envs.number_grid_effects import is_capital_guard
 from stoix.envs.number_grid_limits import MAX_HP, MAX_INITIATIVE, MAX_ARMOR
 from stoix.envs.number_grid_wards import WARD_MASK
 
 HP, DAMAGE, ACCURACY, ARMOR, INITIATIVE = range(5)
 STAT_NAMES = ('max_hp', 'damage', 'accuracy', 'armor', 'initiative')
 ATTACK_TYPES = ('weapon', 'earth', 'fire', 'water', 'poison', 'death', 'mind', 'life', 'air')
+# GimmuC L_POISON is a class immunity independent of the attack source.
+POISON_CLASS_BIT = 1 << ATTACK_TYPES.index('poison')
 ATTACK_LABELS = ('Оружие', 'Земля', 'Огонь', 'Вода', 'Яд', 'Смерть', 'Разум', 'Жизнь', 'Воздух')
 EMPTY, MELEE, RANGED, AREA, HEALER = range(5)
 ROLES = {'melee': MELEE, 'ranged': RANGED, 'area': AREA, 'healer': HEALER}
@@ -245,7 +247,8 @@ def build_combat_tables(game_map):
                                  secondary_source=secondary_source,
                                  secondary_accuracy=values.get('secondary_accuracy', 0),
                                  secondary_damage=values.get('secondary_damage', 0),
-                                 capital_guard=values['name'] in CAPITAL_GUARDS,
+                                 capital_guard=is_capital_guard(values),
+                                 shatter_immune=25 in values.get('attack_class_immunities', ()),
                                  attack_type=ATTACK_TYPES[source], immunities=immune, protections=wards,
                                  aoe_accuracy_falloff=uses_aoe_accuracy_falloff(values)))
             rows.append(stats)
@@ -264,15 +267,12 @@ def build_combat_tables(game_map):
         traits.append(hero_traits+properties)
         enemies.append(names)
     damages = sorted({s[DAMAGE] for squad in squads for s in squad} | {20, 30, 90})
-    original_armors = {s[ARMOR] for squad in squads for s in squad}
-    armors = sorted(original_armors | {max(0, int(a)-15*k) for a in original_armors for k in range(1,7)})
+    armors = sorted({s[ARMOR] for squad in squads for s in squad} | {0})
     damage_ids = [[damages.index(s[DAMAGE]) for s in squad] for squad in squads]
     armor_ids = [[armors.index(s[ARMOR]) for s in squad] for squad in squads]
     rolls = build_damage_rolls(damages, armors)
     metadata = dict(heroes=hero_names, enemies=enemies, fenrir_damage_id=damages.index(90),
                     imp_damage_ids=[damages.index(20), damages.index(30)],
-                    _shatter_armor_ids=[[[armors.index(s[ARMOR] if k == 0 else max(0, int(s[ARMOR])-15*k))
-                                         for k in range(7)] for s in squad] for squad in squads],
                     attack_types=[dict(key=key, name=label, bit=1 << i)
                                   for i, (key, label) in enumerate(zip(ATTACK_TYPES, ATTACK_LABELS))])
     return (jnp.asarray(squads, jnp.float32), jnp.asarray(damage_ids, jnp.int32),

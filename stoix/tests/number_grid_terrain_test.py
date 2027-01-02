@@ -6,7 +6,7 @@ import pytest
 from stoix.envs.number_grid import MAP, REST
 from stoix.envs.number_grid_items import ItemRules
 from stoix.envs.number_grid_terrain import TerrainRules
-from stoix.tests.number_grid_fixtures import compiled_method, full_land, hero_roster_state
+from stoix.tests.number_grid_fixtures import compiled_method, current_after_casts, full_land, hero_roster_state
 
 
 def test_lake_connected_empty_and_terrain_validated(current_game):
@@ -71,6 +71,7 @@ def test_actual_step_mask_quotes_and_last_partial_move(current_game, leader_key,
         for dead in (False,True):
             for points in (20,1,0):
                 s = initial.replace(position=jnp.array(position),movement_points=jnp.int32(points))
+                s = env._reveal_hero(s)
                 if dead:
                     s = s.replace(hp=s.hp.at[1].set(0))
                 cases.append(s)
@@ -162,7 +163,7 @@ def test_observation_reset_and_human_quotes(current_game,human_service):
     env, initial, _, _ = current_game
     observe = compiled_method(env,'observation')
     assert observe(initial).shape == (1852 + env.fog.observation_size - 5 + env.garrisons.observation_size,) and env.num_actions == 250 + env.garrisons.action_count
-    research_context = env.fog.observation_size+4+env.spell_research.observation_size+env.casting.observation_size+env.unit_swaps.observation_size  # lord, research, casts, swaps, day
+    research_context = 3 + env.spell_research.observation_size + env.casting.observation_size + current_after_casts(env)
     terrain_columns = slice(-35-research_context,-research_context)
     view = observe(initial)[terrain_columns]
     assert view[-2:].tolist() == [1.,0.]
@@ -170,9 +171,11 @@ def test_observation_reset_and_human_quotes(current_game,human_service):
     walking = hero_roster_state(env,initial,['possessed','g000uu0044',None,'cultist',None,None])
     walking_view = observe(walking)[terrain_columns]
     assert walking_view[-2:].tolist() == [0.,0.]
+    assert jnp.allclose(walking_view[25:33], jnp.array([2, 2, 1, 1, 2, 2, 2, 2])/12)
     dead = observe(initial.replace(hp=initial.hp.at[1].set(0)))[terrain_columns]
     assert dead[-2:].tolist() == [0.,1.]
-    assert jnp.allclose(dead[25:33],walking_view[25:33]*2)
+    # The road discount is lost before doubling for a dead leader.
+    assert jnp.allclose(dead[25:33], jnp.full(8, 4/12))
     flying = hero_roster_state(env,initial,['possessed','g000uu0019',None,'cultist',None,None])
     assert observe(flying)[terrain_columns][-2:].tolist() == [1.,0.]
     reset,_ = compiled_method(env,'reset')(jax.random.PRNGKey(42))

@@ -66,6 +66,9 @@ class ItemRules:
         stock += [item_counts(game_map.get('event_items', {}), 'Event items')]
         used = {key for contents in inventories+stock for key,count in contents.items() if count}
         self.items = tuple(p for p in ITEMS if p['key'] in used)
+        self.multipliers = {stat for stat, key in (('damage', 'damage'), ('initiative', 'initiative'),
+                                                  ('accuracy', 'accuracy_percent'))
+                            if any(key in p for p in self.items)}
         self.keys = tuple(p['key'] for p in self.items)
         self.count = len(self.items)
         self.capacity = sum(sum(c.values()) for c in inventories+stock)
@@ -179,9 +182,12 @@ class ItemRules:
             allowed &= hero_level>=jnp.array(self.skill_levels)
         return jnp.where(allowed,jnp.stack(selected),-1)
 
-    def numeric_bonus(self, state, intrinsic, hero):
-        """Permanent/temporary potions -> artifacts -> banner; round each layer."""
-        values = intrinsic+state.potion_bonus+state.potion_temporary
+    def numeric_bonus(self, state, intrinsic, hero, *, casting=None):
+        """Potions, battle-entry spells, artifacts, then banner. Round each layer."""
+        base = intrinsic+state.potion_bonus+state.potion_temporary
+        if casting is not None:
+            base = jnp.concatenate((casting.stats(state, base[:, :5]), base[:, 5:]), axis=1)
+        values = base
         slots=jnp.arange(12)
         with jax.enable_x64(True):
             # Products must reproduce Python float/round at e.g. 50*1.1*1.15.
@@ -200,7 +206,7 @@ class ItemRules:
         banner=set_column(banner,2,jnp.minimum(100,accuracy))
         banner=set_column(banner,3,banner[:,3]+jnp.asarray(self.value(state,'armor',2)).astype(banner.dtype))
         values=jnp.where(((slots<6)&(state.unit_ids!=0))[:,None],banner,values)
-        return values-intrinsic-state.potion_bonus-state.potion_temporary
+        return values-base
 
     def counts(self,state):
         return jnp.sum(state.item_inventory[:,None]==jnp.arange(self.count)[None,:],axis=0)

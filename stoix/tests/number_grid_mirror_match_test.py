@@ -503,10 +503,13 @@ def test_spell_target_follows_bot_position_and_reference_id(mirror):
     """Use the bot's current position, source ID, and home protection when selecting spell targets."""
     env, initial = mirror
     state = only_bot(env, initial, position=(12, 13), hero=(12, 12))
+    state = env._reveal_hero(state)
     targets = compiled_method(env.casting, 'targets')
     assert targets(state)[1] == env.bot.enemy
     tied = state.replace(alive=state.alive.at[0].set(True),
         enemy_positions=state.enemy_positions.at[0].set(jnp.array([13, 12])))
     assert targets(tied)[0] == env.bot.enemy
-    at_home = state.replace(enemy_positions=state.enemy_positions.at[env.bot.enemy].set(env.bot.home))
+    # Keep home visible so the rejection tests the fort's protection.
+    at_home = state.replace(enemy_positions=state.enemy_positions.at[env.bot.enemy].set(env.bot.home),
+                            revealed=state.revealed.at[tuple(env.bot.home)].set(True))
     assert targets(at_home)[1] == -1

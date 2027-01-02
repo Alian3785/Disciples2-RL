@@ -46,9 +46,8 @@ import numpy as np
 from stoix.envs.number_grid_combat import HP
 from stoix.envs.number_grid_limits import MAX_HP, MAX_LEVEL
 from stoix.envs.number_grid_territory import CAPITAL_ARMOR, CAPITAL_REGENERATION
+from stoix.envs.number_grid_effects import GUARDIANS
 
-GUARDIANS = dict(empire='g000uu3001', mountain_clans='g000uu3002', legions='g000uu3003',
-                 undead_hordes='g000uu3004', elves='g000uu8040')
 GUARDIAN_SLOT = 4  # rear middle cell, user rule 2026-11-08
 OFFERS = 5
 GARRISON_HIRED, CITY_LOST, GARRISON_REVIVED, UNIT_STORED, UNIT_TAKEN = 58, 59, 60, 61, 62

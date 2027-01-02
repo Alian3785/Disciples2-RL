@@ -16,7 +16,7 @@ from stoix.envs.number_grid_casting import (
 from stoix.envs.number_grid_combat import ATTACK_TYPES, HP, DAMAGE, ACCURACY, ARMOR, INITIATIVE
 from stoix.envs.number_grid_spells import CATALOG, SpellResearchRules
 from stoix.envs.number_grid_terrain import FOREST, WATER
-from stoix.tests.number_grid_fixtures import compiled_method, hero_roster_state
+from stoix.tests.number_grid_fixtures import compiled_method, current_after_casts, hero_roster_state
 
 EAST = 2
 MANA = jnp.full(5, 5000, jnp.int32)
@@ -130,7 +130,8 @@ def test_damage_hits_nearest_field_stack_spends_mana_and_daily_limit(current_gam
     assert float(ts.reward) == pytest.approx(-env.step_cost)
     both, _ = step(burned, jnp.int32(rules.start+2))
     assert both.enemy_wounds[0, 0] == 30
-    tail = compiled_method(env, 'observation')(both)[:-1-env.fog.observation_size][-rules.observation_size-env.unit_swaps.observation_size:-env.unit_swaps.observation_size]
+    offset = current_after_casts(env)
+    tail = compiled_method(env, 'observation')(both)[-rules.observation_size-offset:-offset]
     np.testing.assert_allclose(tail[:rules.count], np.eye(rules.count)[1]+np.eye(rules.count)[2])
     assert float(tail[2*rules.count]) == pytest.approx(.3)  # 30 of the Squire's 100 HP
     np.testing.assert_allclose(tail[-5:], [0, 1, 1, 6/47, 6/47], rtol=1e-6)
@@ -206,6 +207,12 @@ def test_debuffs_change_the_next_battle_of_that_stack_only(current_game):
     assert stats[6, DAMAGE] == 21 and stats[6, INITIATIVE] == 42
     chex.assert_trees_all_equal(battle.spell_mods[:6], jnp.tile(jnp.array(NEUTRAL), (6, 1)))
     assert float(ts.reward) == pytest.approx(-env.step_cost)
+    # Sending a Hellhound in place of the party keeps both enemy debuffs.
+    summon, _ = step(ready(env, initial, 0, enemy_spell_effects=state.enemy_spell_effects), jnp.int32(rules.start))
+    assert summon.summon_battle and summon.enemy == 0
+    stats = compiled_method(env, 'unit_stats')(summon)
+    assert stats[6, DAMAGE] == 21 and stats[6, INITIATIVE] == 42
+    assert compiled_method(env, '_original_primary')(summon)[6] == 21
 
 
 def test_blue_modifier_layer_order_potions_spell_equipment(current_game):

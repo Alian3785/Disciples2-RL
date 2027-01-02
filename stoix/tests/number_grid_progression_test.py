@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import pytest
 
 from stoix.envs.number_grid import NumberGrid, MAP, SHOOT, CONTINUE, DEFEND, REST, VICTORY, load_map
-from stoix.envs.number_grid_combat import ARMOR, HP, UNITS
+from stoix.envs.number_grid_combat import ARMOR, DAMAGE, HP, UNITS
 
 
 @pytest.fixture(scope='module')
@@ -302,10 +302,11 @@ def test_dynamic_armor_damage_uses_integer_defend_bonus(env):
     ids = s.unit_ids.at[0].set(env.progression.ids['infernal_knight']).at[6].set(env.progression.ids['defender_of_faith'])
     levels = s.unit_levels.at[0].set(11).at[6].set(11)
     s = s.replace(unit_ids=ids,unit_levels=levels)
-    damage = jax.jit(env.progression.damage)(s,jnp.int32(0),jnp.full(12,6),
-        jnp.repeat(jnp.array([False,True]),6),jnp.tile(jnp.arange(6),2))
     stats = compiled_method(env,'unit_stats')(s)
-    assert stats[0,1] == 165 and stats[6,3] == 35
+    assert stats[0,DAMAGE] == 165 and stats[6,ARMOR] == 35
+    damage = jax.jit(env.progression.damage)(s,jnp.int32(0),
+        jnp.repeat(jnp.array([False,True]),6),jnp.tile(jnp.arange(6),2),
+        stats[0,DAMAGE],stats[6,ARMOR])
     # Defend: 35 + trunc((100-35)*50/100) = 67 armor, not 67.5.
     expected = [108, 108, 109, 110, 110, 111, 55, 55, 56, 56, 56, 57]
     chex.assert_trees_all_equal(damage,jnp.array(expected))
@@ -420,7 +421,9 @@ def test_duke_damage_cap_and_passive_armor_affect_real_attacks(env):
     actors = jnp.repeat(jnp.array([0,1]),12)
     guards = jnp.tile(jnp.repeat(jnp.array([False,True]),6),2)
     bonuses = jnp.tile(jnp.arange(6),4)
-    actual = jax.jit(env.progression.damage)(s,actors,jnp.full(24,6),guards,bonuses)
+    stats = compiled_method(env,'unit_stats')(s)
+    actual = jax.jit(env.progression.damage)(s,actors,guards,bonuses,
+                                             stats[actors,DAMAGE],stats[6,ARMOR])
     expected = [180]*6 + [90]*6 + [240]*6 + [120]*6
     chex.assert_trees_all_equal(actual,jnp.array(expected))
     before = s.replace(unit_levels=s.unit_levels.at[1].set(12))
