@@ -4,7 +4,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from stoix.envs.number_grid import DEFEAT, DEFEND, SHOOT, NumberGrid, load_map
+from stoix.envs.number_grid import CONTINUE, DEFEAT, DEFEND, SHOOT, WITHDRAW, NumberGrid, load_map
 from stoix.envs.number_grid_combat import ARMOR, DAMAGE, INITIATIVE
 from stoix.envs.number_grid_summoning import COPY_ALLY
 from stoix.tests.number_grid_fixtures import compiled_method
@@ -91,6 +91,19 @@ def test_galean_expiry_resolves_defeat_after_promotions(elves):
             assert after.hp[1] == (env.max_hp(after)[1] if promoted else expected)
 
 
+def test_galean_expiry_on_withdrawal_keeps_the_enemy_alive(elves):
+    env, s = elves
+    blessed = cast(env, s.replace(hp=s.hp.at[0].set(0).at[2].set(0)), 'g000ss0116')
+    battle = compiled_method(env, '_begin_battle')(blessed.replace(enemy=jnp.int32(0)))
+    for hp, event in ((50, DEFEAT), (51, WITHDRAW)):
+        fleeing = battle.replace(retreating=battle.retreating.at[1].set(True),
+                                 hp=battle.hp.at[1].set(hp))
+        after, _ = compiled_method(env, 'step')(fleeing, jnp.int32(CONTINUE))
+        assert after.alive[0] and not after.in_battle and not after.won
+        assert after.hp[1] == hp-50 and after.last_event == event
+        assert bool(after.lost) == bool(after.done) == (hp == 50)
+
+
 def test_elf_terrain_and_special_guardian_preparation():
     env, s = game('default-capital-2-elves')
     leader = int(env._equipment_hero(s))
@@ -133,6 +146,19 @@ def test_scroll_needs_an_enemy_and_hymn_follows_python_rounding():
     casted, _ = step(s, jnp.int32(hymn))
     battle = compiled_method(env, '_begin_battle')(casted.replace(enemy=jnp.int32(0)))
     assert compiled_method(env, '_combat_stats')(battle)[0, INITIATIVE] == round(50 * 1.15) == 57
+
+
+def test_single_spell_rounding_across_integer_stats():
+    rules = NumberGrid(map_config=load_map('scroll_train')).casting
+    scale = jax.jit(rules.scaled, static_argnums=2)
+    for name, column, cap in (('damage', DAMAGE, 400), ('initiative', INITIATIVE, 100)):
+        factors = sorted({row['cast']['multiplier'] for row in rules.rows
+                          if row['cast'].get('stat') == name and 'multiplier' in row['cast']})
+        assert 1.1 in factors
+        values = jnp.arange(cap+1, dtype=jnp.float32)[:, None]
+        actual = scale(values, jnp.array(factors, jnp.float32), column)
+        expected = [[round(n*f) for f in factors] for n in range(cap+1)]
+        np.testing.assert_array_equal(actual, expected)
 
 
 def test_percentage_equipment_scales_spell_adjusted_stats(small):
