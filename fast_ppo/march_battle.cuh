@@ -661,6 +661,12 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int rou
         if(item && potion_count(p,item)>0 && (item==4?dead:injured)) choices|=bit(j);
     }
     if(!choices) return false;
+#ifdef CUDA_PROFILE
+    int code=agent.step->item(r,p,choices,dead,injured);
+    ++ep.tactics;
+    if(!code || ep.capped()) return false;
+    int a=code>>6;
+#else
     int flags=bool(severe)+2*bool(severe&bit(p.leader))+4*bool(dead)+8*(b.group==MIZRAEL)
               +16*bool(injured&bit(p.leader));
     int s=USE_ID+choices+4*p.hand(0)+20*p.hand(1)+100*flags;
@@ -673,6 +679,7 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int rou
 #endif
     int a=choice<learn>(agent,r,ep,s,-1,true);
     if(a==0 || ep.capped()) return false;
+#endif
     int hand=a-1,item=p.hand(hand),targets=item==4?dead:injured;
 #ifdef BATTLE_TOOLS
     if(item>4) {
@@ -680,7 +687,11 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int rou
         targets=tool_targets(b,p,tool,dead,injured);
         if(!tool_party[tool] && (targets&(targets-1))) {
             ++ep.m[M_gear_actions];
+#ifdef CUDA_PROFILE
+            int id=code&63;
+#else
             int id=choice<learn>(agent,r,ep,TOOL_TARGET+targets+64*tool_class[tool],-2,true);
+#endif
             targets=bit(id);
         }
         use_tool(b,p,ep,r,hand,tool,targets,round,order);
@@ -700,7 +711,11 @@ D bool battle_item(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep,int rou
         }
     }
 #endif // PROGRESS_VIEW
+#ifdef CUDA_PROFILE
+    int i=code&63;
+#else
     int i=(targets&(targets-1))?choice<learn>(agent,r,ep,SLOT_ID+targets+64*(hint+1+7*(item==4?10:9)),-2,true):first(targets);
+#endif
     if(!(targets&bit(i)) || !potion_count(p,item)) return false;
     int delta=item==4?1:min(b.capacity(i)-p.life(i),50<<(item-1));
     if(item==4) {
@@ -1294,6 +1309,13 @@ D void leave(Combat &b,Party &p,int who,Episode &ep) {
 template<bool learn>
 D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
             Party &p,Agent &agent,Random &r,Episode &ep) {
+#ifdef CUDA_PROFILE
+    if(agent.step) {
+        agent.step->actor=who;
+        agent.step->round=round;
+        agent.step->order=&order;
+    }
+#endif
 #ifdef WILD_GUIDE
     agent.combat=&b;
     agent.team=&p;
@@ -1352,7 +1374,12 @@ D void turn(int who,bool delayed,int round,Turns &order,Combat &b,
 #endif
         {
             int s=tactical_id(who,b,p,targets,unit_role[k]==2,delayed||repeat||bool(b.allied_bonus&self));
+#ifdef CUDA_PROFILE
+            a=agent.step->draw(s,r,TACTIC,legal[s]);
+            ++ep.tactics;
+#else
             a=choice<learn>(agent,r,ep,s,-2,true);
+#endif
         }
 #ifdef ATTRITION_XP_VIEW
         if(b.group==MIZRAEL && persistent_damage(k)) {
@@ -1594,6 +1621,9 @@ D int fight(Combat &b,Party &p,Agent &agent,Random &r,Episode &ep) {
             }
         }
     }
+#ifdef CUDA_PROFILE
+    if(agent.step) agent.step->order=nullptr;
+#endif
     if(b.foes && (!b.active || timed_out)) enemy_victory_aid(b,p,r,ep);
     if(timed_out) return b.is_summon()?0:-1;
     if(b.is_summon()) return !b.foes?1:(!p.hp.any()?-1:0);
@@ -1712,7 +1742,21 @@ D int battle(int g,Party &p,Agent &agent,Random &r,Episode &ep,int summoned_unit
         else b.hex.speed*=1.15f;
     }
 #endif
+#ifdef CUDA_PROFILE
+    if(agent.step) {
+        auto &q=*agent.step;
+        q.combat=&b;q.fighters=&p;q.actor=-1;q.round=0;
+        q.encounter(b);
+    }
+#endif
     int result=fight<learn>(b,p,agent,r,ep);
+#ifdef CUDA_PROFILE
+    if(agent.step) {
+        auto &q=*agent.step;
+        q.resolve(result,b,p);
+        q.combat=nullptr;q.fighters=nullptr;q.order=nullptr;q.actor=-1;q.round=0;
+    }
+#endif
 #ifdef WORLD_MAGIC
     if(result!=1) {
         ep.set_health(g,b.persistent_hp());
