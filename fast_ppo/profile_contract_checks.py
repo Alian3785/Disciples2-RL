@@ -23,6 +23,8 @@ class ProfileContract(unittest.TestCase):
         for name in MAPS:
             with self.subTest(name=name):
                 spec = build(name, 42)
+                self.assertIn("#define CUDA_PROFILE 1", spec.source)
+                self.assertIn("agent.step->draw", spec.source)
                 start = march.board.start_metadata()
                 json.dumps([start, march.board.target_metadata(), spec.constants], allow_nan=False)
                 self.assertEqual(list(action_names(spec.game_map)), spec.actions[:spec.reference_actions])
@@ -54,6 +56,16 @@ class ProfileContract(unittest.TestCase):
                 self.assertEqual((cfg.system.epochs, cfg.system.num_minibatches), (4, 10))
                 self.assertTrue(cfg.system.standardize_advantages)
                 self.assertFalse(cfg.system.normalize_observations)
+
+    def test_prince_uses_native_source(self):
+        # A dormant profile hook would invalidate signatures on native replays.
+        from prince_cuda import config, program
+
+        self.assertEqual(config().MISSION, 7)
+        source = program()
+        self.assertNotIn("CUDA_PROFILE", source)
+        self.assertNotIn("agent.step->", source)
+        self.assertIn("EXPORT void prince_games(", source)
 
     def test_progress(self):
         log = []
@@ -94,6 +106,8 @@ class ProfileContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output, contextlib.redirect_stderr(io.StringIO()):
             args = ["--map", march.CHARMED, "--output", output]
             self.assertEqual(parse_args(args).seconds, 600.)
+            with self.assertRaises(SystemExit):
+                parse_args(["--map", "the_prince_of_hell", "--output", output])
             for value in ("0", "-1", "nan", "inf"):
                 with self.assertRaises(SystemExit):
                     parse_args([*args, "--seconds", value])

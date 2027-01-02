@@ -31,8 +31,7 @@ SG_FN void sg_unpack(Party &p,const Episode &ep,int g) {
         int k=lane(ep.roster(g),j);
         if(k) {
             int s=sg_lane(ep,g,j);
-            bool post=g>=SG_FIELDS && g<RUIN_FIRST;
-            p.place(s,k,lane(ep.health(g),j),post?int(ep.army_xp[g*6+j]):int(sg_xp[g*6+j]));
+            p.place(s,k,lane(ep.health(g),j),ep.army_xp[g*6+j]);
             if(s!=p.leader) p.load+=unit_size[k];
         }
     }
@@ -140,8 +139,7 @@ SG_FN void sg_start_game(Episode &ep) {
         ep.life[g]=sg_hp[g];
         ep.troops[g]=sg_data(g,14)?enemy_id[g]:0;
         ep.formation_bits[g]=enemy_slot[g];
-        if(g>=SG_FIELDS && g<RUIN_FIRST)
-            for(int j=0;j<6;j++) ep.army_xp[g*6+j]=sg_xp[g*6+j];
+        for(int j=0;j<6;j++) ep.army_xp[g*6+j]=sg_xp[g*6+j];
         int tile=(g<SG_FIRST && ep.life[g])?sg_data(g,0):-1;
 #ifdef NO_AI_PLANTERS
         // Keep scenario IDs and their event targets intact. A missing
@@ -232,7 +230,7 @@ SG_FN void sg_restore(Episode &ep) {
             if(!ep.exists(g) || ep.control(g)) continue;
             int f=ep.fort(g);
             int pct=f<0?10*(ep.land.owner(ep.at[g])==ep.side[g]):f<SG_CAPS?35:ep.armor(f);
-            if(ep.side[g]) pct+=WARRIOR_REGEN;
+            if(SG_WARRIORS&bit(ep.side[g])) pct+=WARRIOR_REGEN;
             u64 h=ep.health(g),before=h;
             bool full=true;
             #pragma unroll 1
@@ -288,6 +286,50 @@ D int sg_next_step(const Episode &ep,int target,int tile,bool foot) {
     int pair=sg_walk_next[(ep.stage*(NCELLS+SG_ROUTES)+target)*NCELLS+tile];
     return (pair>>(foot?4:0))&15;
 }
+D bool sg_leader_alive(const Episode &ep,int g) {
+    if(ep.control(g)) return ep.heroes[sg_slot(g)].alive();
+    int slot=sg_data(g,7);
+    if(slot<0) return true; // No appointed leader, e.g. a roaming monster.
+    #pragma unroll
+    for(int j=0;j<6;j++) if(sg_lane(ep,g,j)==slot && lane(ep.health(g),j)) return true;
+    return false;
+}
+D int sg_chief_race(const Episode &ep,int g) {
+    if(g<0) return 5;
+    if(ep.control(g)) {
+        const Party &p=ep.heroes[sg_slot(g)];
+        return unit_subrace[p.id(p.leader)];
+    }
+    #pragma unroll
+    for(int j=0;j<6;j++) if(sg_lane(ep,g,j)==sg_data(g,7) && lane(ep.roster(g),j))
+        return unit_subrace[lane(ep.roster(g),j)];
+    return 5;
+}
+D bool sg_projects(const Episode &ep,int mover,int g) {
+    // The exception is for a homogeneous non-neutral group, not just its leader.
+    int race=sg_chief_race(ep,mover);
+    if(race==5) return true;
+    if(ep.control(g)) {
+        const Party &p=ep.heroes[sg_slot(g)];
+        #pragma unroll 1
+        for(int i=0;i<6;i++) if(p.life(i) && unit_subrace[p.id(i)]!=race) return true;
+    } else {
+        #pragma unroll 1
+        for(int j=0;j<6;j++) if(lane(ep.health(g),j) && unit_subrace[lane(ep.roster(g),j)]!=race) return true;
+    }
+    return false;
+}
+D int sg_entry_enemy(const Episode &ep,int mover,int dest,int faction,bool visible_only=false) {
+    if(sg_fort[dest]) return -1;
+    // One-cell map border. delta[] is ordered NW, N, NE, W, E, SW, S, SE.
+    #pragma unroll 1
+    for(int d=0;d<8;d++) {
+        int spot=dest+delta[d],g=ep.field(spot);
+        if(g>=0 && g!=mover && !sg_fort[spot] && ep.hostile(g,faction) &&
+           (!visible_only || ep.visible(g)) && sg_projects(ep,mover,g)) return g;
+    }
+    return -1;
+}
 D int sg_zone(const Episode &ep,int from,int dest,int faction) {
     // Row-major MOVES skips the centre tile. Non-walk transitions use
     // the geometric check below instead of the precomputed intersection.
@@ -297,7 +339,7 @@ D int sg_zone(const Episode &ep,int from,int dest,int faction) {
         int q=sg_crossing[(ep.stage*NCELLS+from)*8+dir];
         for(;q;q&=q-1) {
             int g=ep.field(dest+delta[first(q)]);
-            if(ep.hostile(g,faction)) return g;
+            if(ep.hostile(g,faction) && sg_projects(ep,ep.field(from),g)) return g;
         }
         return -1;
     }
@@ -307,7 +349,8 @@ D int sg_zone(const Episode &ep,int from,int dest,int faction) {
     for(;mask;mask&=mask-1) {
         int tile=dest+delta[first(mask)];
         int g=ep.field(tile);
-        if(ep.hostile(g,faction) && sg_gap(from,tile)<=1 && tile!=from && !sg_fort[tile]) return g;
+        if(ep.hostile(g,faction) && sg_gap(from,tile)<=1 && tile!=from && !sg_fort[tile]
+           && sg_projects(ep,ep.field(from),g)) return g;
     }
     return -1;
 }

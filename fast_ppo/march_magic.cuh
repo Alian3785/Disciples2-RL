@@ -41,7 +41,7 @@ D void research(const Party &p,Agent &agent,Random &r,Episode &ep) {
     if(id==31) return;
     int lv=0;
     while(lv<4 && !(study_group[lv]&bit(id))) ++lv;
-#else
+#else // CUDA_PROFILE
     int levels=0;
     #pragma unroll
     for(int i=0;i<5;i++) if(legal_spells&study_group[i]) levels|=bit(i);
@@ -62,7 +62,7 @@ D void research(const Party &p,Agent &agent,Random &r,Episode &ep) {
         if(!which) return;
         id=nth_bit(group,which-1);
     }
-#endif
+#endif // CUDA_PROFILE
     pay(ep,id,true);
     ep.learned|=bit(id);
     ep.declined=0;
@@ -166,7 +166,7 @@ D int draw_cast(int avail,const SpellContext &ctx,int ground,Agent &agent,Random
     ++ep.moves;
     if(id==31) {++ep.m[M_spell_skips];return -1;}
     return id;
-#else
+#else // CUDA_PROFILE
     int groups=0;
     #pragma unroll
     for(int c=0;c<CLASS_COUNT;c++) if(avail&cast_group[c]) groups|=bit(c);
@@ -184,7 +184,7 @@ D int draw_cast(int avail,const SpellContext &ctx,int ground,Agent &agent,Random
     if(ep.trace && ep.written>0 && ep.written<MARCH_TRACE_LIMIT) ep.trace[(ep.written-1)*TRACE_WORDS+6]=t*9+a;
 #endif
     return cast_index[8*c+a];
-#endif
+#endif // CUDA_PROFILE
 }
 
 // Return the unit ID of a requested summon, or zero to resume travel/attack.

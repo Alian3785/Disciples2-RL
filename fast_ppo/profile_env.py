@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sysconfig
 
 import jax
 import jax.numpy as jnp
@@ -20,21 +21,35 @@ import train
 from profile_spec import ROOT, METRICS, Profile
 
 
+def _cuda_include():
+    if os.environ.get("CUDA_HOME"):
+        return Path(os.environ["CUDA_HOME"]) / "include"
+    nvcc = shutil.which("nvcc")
+    if nvcc:
+        return Path(nvcc).resolve().parents[1] / "include"
+    # scripts/install_runtime.sh supplies CUDA headers via pip on WSL.
+    nvidia = Path(sysconfig.get_path("purelib")) / "nvidia"
+    for candidate in (nvidia / "cu13", nvidia / "cuda_runtime", Path("/usr/local/cuda")):
+        if (candidate / "include/cuda.h").is_file():
+            return candidate / "include"
+    raise FileNotFoundError("Cannot find cuda.h. Set CUDA_HOME to the CUDA toolkit directory.")
+
+
 @lru_cache(maxsize=1)
 def _load_launcher():
     source = ROOT / "profile_ffi.cc"
     include = Path(jax.ffi.include_dir())
-    nvcc = shutil.which("nvcc")
-    toolkit = Path(os.environ.get("CUDA_HOME", Path(nvcc).resolve().parents[1] if nvcc else "/usr/local/cuda"))
+    cuda = _cuda_include()
     version = (include/"xla/ffi/api/ffi.h").read_bytes()
-    signature = hashlib.sha256(source.read_bytes()+version+str(toolkit).encode()).hexdigest()[:16]
+    signature = hashlib.sha256(source.read_bytes()+version+(cuda/"cuda.h").read_bytes()).hexdigest()[:16]
     dest = ROOT / ".cache" / f"profile-{signature}.so"
     if not dest.is_file():
         dest.parent.mkdir(exist_ok=True)
         tmp = dest.with_suffix(f".{os.getpid()}.tmp")
+        driver = ["-L/usr/lib/wsl/lib"] if Path("/usr/lib/wsl/lib/libcuda.so.1").exists() else []
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O3", "-fPIC", "-shared",
-                        f"-I{include}", f"-I{toolkit/'include'}", str(source),
-                        "-o", str(tmp), "-l:libcuda.so.1"], check=True)
+                        f"-I{include}", f"-I{cuda}", str(source),
+                        "-o", str(tmp), *driver, "-l:libcuda.so.1"], check=True)
         tmp.replace(dest)
     lib = C.CDLL(str(dest))
     jax.ffi.register_ffi_target("march_profile", jax.ffi.pycapsule(lib.march_profile), platform="CUDA")

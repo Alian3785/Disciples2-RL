@@ -735,9 +735,9 @@ D bool civic_build(Party &p,Agent &agent,Random &r,Episode &ep) {
             16*int(ep.settlement())+32*int(p.load>0);
 #ifdef CUDA_PROFILE
     int which=agent.step->building<=2?agent.step->building:0;
-#else
+#else // CUDA_PROFILE
     int which=choice<learn>(agent,r,ep,CIVIC_ID+available+4*ctx,-1);
-#endif
+#endif // CUDA_PROFILE
     if(!which) return false;
     int cost=TEMPLE_PRICE;
     if(which==1) {
@@ -777,9 +777,9 @@ D void improve_towns(Party &p,Agent &agent,Random &r,Episode &ep) {
 #ifdef CUDA_PROFILE
         int action=agent.step->draw(i,r,CITY_UPGRADE,3);
         ++ep.moves;
-#else
+#else // CUDA_PROFILE
         int action=choice<learn>(agent,r,ep,TOWN_ID+(i&1)+2*(level-1)+8*ctx,-1);
-#endif
+#endif // CUDA_PROFILE
         if(!action) continue;
         p.gold-=price;
         ep.levels+=bit(3*i);
@@ -905,7 +905,7 @@ D void construct_native(Party &p,Agent &agent,Random &r,Episode &ep) {
 #ifdef CUDA_PROFILE
     int line=(agent.step->building-3)/2,path=(agent.step->building-3)%2;
     int parent=parent_house(p,line),a=line+1;
-#else
+#else // CUDA_PROFILE
     int mask=0;
     #pragma unroll
     for(int j=0;j<5;j++) if(branch_mask(p,parent_house(p,j))) mask|=bit(j);
@@ -938,7 +938,7 @@ D void construct_native(Party &p,Agent &agent,Random &r,Episode &ep) {
 #endif // LINEAGE_VIEW
         if(unsigned(path)>1) return;
     }
-#endif
+#endif // CUDA_PROFILE
     int n=branch_links[2*parent+path]-1;
     if(!can_build(p,n)) return;
     p.lines=(p.lines&~(31<<(5*line))) | ((n+1)<<(5*line));
@@ -969,12 +969,12 @@ D void construct(Party &p,Agent &agent,Random &r,Episode &ep) {
 #ifdef CUDA_PROFILE
     agent.step->building=agent.step->construction(r,p);
     if(!agent.step->building) return;
-#endif
+#endif // CUDA_PROFILE
     if(civic_build<learn>(p,agent,r,ep) || ep.capped()) return;
     if(faction()!=F_LEGIONS) {construct_native<learn>(p,agent,r,ep);return;}
 #ifdef CUDA_PROFILE
     int a=agent.step->building-2;
-#else
+#else // CUDA_PROFILE
     int legal_build=building_mask(p);
     if(!legal_build) return;
 #ifdef BINARY_VIEW
@@ -1010,7 +1010,7 @@ D void construct(Party &p,Agent &agent,Random &r,Episode &ep) {
         } else if(choices==2) ++a;
     }
 #endif // BINARY_VIEW
-#endif
+#endif // CUDA_PROFILE
     int n=house(p,a);
     if(!can_build(p,n)) return;
     if(a==1) ++p.melee;
@@ -1201,9 +1201,9 @@ D void equip(Party &p,Agent &agent,Random &r,Episode &ep) {
 #endif
     int kind=agent.step->draw(row,r,EQUIPMENT,options);
     ++ep.moves;
-#else
+#else // CUDA_PROFILE
     int kind=choice<learn>(agent,r,ep,row,-1);
-#endif
+#endif // CUDA_PROFILE
 #ifdef BATTLE_TOOLS
     if(kind>4) {
         int key=kind-5;
@@ -1211,7 +1211,7 @@ D void equip(Party &p,Agent &agent,Random &r,Episode &ep) {
 #ifndef CUDA_PROFILE
         key=choose_tool_key<learn>(agent,r,ep,key?talismans:orbs,key,flags>>3);
         if(key<0) return;
-#endif
+#endif // CUDA_PROFILE
 #endif
         // The policy has chosen the exact item. Only interchangeable
         // physical copies of that key are resolved in inventory order.
@@ -1579,7 +1579,7 @@ D void manage(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
         if(menu.mask==1) return;
 #ifdef CUDA_PROFILE
         if(!agent.step->services(r,p,menu)) return;
-#else
+#else // CUDA_PROFILE
         int s=FIELD_ID+(menu.mask>>1)+256*menu.flags;
         int a=choice<learn>(agent,r,ep,s,-1);
         ++ep.m[M_field_orders];
@@ -1849,6 +1849,6 @@ D void manage(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
             }
 #endif
         }
-#endif
+#endif // CUDA_PROFILE
     }
 }

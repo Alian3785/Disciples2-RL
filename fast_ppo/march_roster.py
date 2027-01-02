@@ -125,6 +125,12 @@ class Unit(NamedTuple):
     price: int
 
 PRICETABLE=json.loads((DATA/"training_prices.json").read_text(encoding="utf-8-sig"))
+# Heavy Strike belongs to specific leaders, not to all two-slot heroes.
+HEAVY_STRIKE = frozenset((19, 20, 44, 45, 47, 70, 71, 96, 8009, 8011))
+
+def hit_limit(num):
+    return 400 if num in HEAVY_STRIKE else 300
+
 def stat(num,level,base,*,mercenary=False):
     v=source(num)
     growth=v["growth"]
@@ -141,7 +147,7 @@ def stat(num,level,base,*,mercenary=False):
         first,last=amounts(bound)
         price=initial+first*a+last*b
     return Unit(GAME[num], "Людоед" if num==5015 else ("Дух Фенрира" if num==190 else v["name"]),level,
-        min(9999,value("max_hp",0)),min(300,value("damage",1)),
+        min(9999,value("max_hp",0)),min(hit_limit(num),value("damage",1)),
         min(100,value("accuracy",2)),min(90,value("armor",3)),
         min(150,value("initiative",4)),{"melee":0,"ranged":1,"area":2,"healer":3}[v["role"]],v["size"],
         v["exp_kill"]+early*growth["kill_early"]+late*growth["kill_late"],

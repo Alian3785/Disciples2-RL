@@ -84,7 +84,7 @@ struct Agent {
     u32 last=0;
 #ifdef CUDA_PROFILE
     ProfileStep *step=nullptr;
-#endif
+#endif // CUDA_PROFILE
 #ifdef JOINT_POLICY
     int factors=0;
     // At most one conditional draw per actual decision. Do not advance
@@ -102,7 +102,7 @@ struct Agent {
     D int act(int s,int mask,Random &r) const {
 #ifdef CUDA_PROFILE
         if(step) return step->draw(s,r);
-#endif
+#endif // CUDA_PROFILE
         u32 x=r.draw();
         if(evaluation==1) return greedy[s];
         if(evaluation==2) {

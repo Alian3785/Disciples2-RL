@@ -49,7 +49,7 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
         prior=agent.step->prior;
         agent.step->resuming_day=false;
     } else {
-#endif
+#endif // CUDA_PROFILE
     sg_dawn(ep);
     if(ep.done()) return;
 #ifdef SALT_EXPLORATION
@@ -77,14 +77,14 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
 #endif // NO_AGENT_PLANTERS
 #ifdef CUDA_PROFILE
     }
-#else
+#else // CUDA_PROFILE
     int prior=-1;
-#endif
+#endif // CUDA_PROFILE
     #pragma unroll 1
     while(!ep.done()) {
 #ifdef CUDA_PROFILE
         agent.step->checkpoint(ep,r,ep.heroes[ep.selected],ep.mp[ep.selected],prior);
-#endif
+#endif // CUDA_PROFILE
         int available=sg_available(ep);
         if(!available) break;
         int i=first(available);
@@ -103,7 +103,7 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
 #ifdef CUDA_PROFILE
         agent.step->party=&p;
         agent.step->mp=&mp;
-#endif
+#endif // CUDA_PROFILE
         ++ep.m[M_slot_orders_0+i];
         ep.record(p,56,i,mp);
         prior=i;
@@ -119,7 +119,7 @@ SG_FN void sg_day(Episode &ep,Agent &agent,Random &r) {
         // Only combine adjacent decisions. Preserve all intervening native
         // spell windows and forced interruptions.
         agent.step->merge_travel=!(ep.learned&(BOOK_BUFF|BOOK_HEALTH|BOOK_WARD|BOOK_MOVES|BOOK_HEAL));
-#endif
+#endif // CUDA_PROFILE
         if(!ep.done()) manage<learn>(p,agent,r,ep,mp);
         if(ep.done()) break;
         sg_look(ep,i);
@@ -209,7 +209,7 @@ SG_FN void sg_play(Episode &ep,Agent &agent,Random &r,u64 *trace=nullptr) {
     profile.world=&ep;profile.party=&ep.heroes[0];profile.mp=&ep.mp[0];
     if(profile.resume()) profile.restore(ep,r);
     else {
-#endif
+#endif // CUDA_PROFILE
     ep.trace=trace;
     sg_start_game(ep);
     // Let the new policy resolve promotions from the previous victory
@@ -217,16 +217,20 @@ SG_FN void sg_play(Episode &ep,Agent &agent,Random &r,u64 *trace=nullptr) {
     sg_opening_skills<learn>(ep,agent,r);
 #ifdef CUDA_PROFILE
     }
-#endif
+#endif // CUDA_PROFILE
     #pragma unroll 1
+#ifdef CUDA_PROFILE
     for(int d=ep.nights;d<DAYS && !ep.done();d++) {
+#else // CUDA_PROFILE
+    for(int d=0;d<DAYS && !ep.done();d++) {
+#endif // CUDA_PROFILE
         ep.nights=d;
         sg_day<learn>(ep,agent,r);
     }
     sg_finish(ep);
 #ifdef CUDA_PROFILE
     profile.finish(ep,ep.heroes[0]);
-#endif
+#endif // CUDA_PROFILE
 }
 D void collect(u64 *out,const Episode &ep) {
     collect_common(out,ep);

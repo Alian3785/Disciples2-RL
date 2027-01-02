@@ -61,7 +61,7 @@ __device__ void choose_skills(Party &p,Agent &agent,Random &r,Episode &ep,int &m
 #ifdef CUDA_PROFILE
         int index=agent.step->draw(SKILL_ROOT,r,ABILITY,offers);
         ++ep.moves;
-#else
+#else // CUDA_PROFILE
         int groups=0,waiting=0;
         #pragma unroll
         for(int g=0;g<4;g++) if(offers&(63<<(6*g))) groups|=bit(g);
@@ -84,7 +84,7 @@ __device__ void choose_skills(Party &p,Agent &agent,Random &r,Episode &ep,int &m
         if(ep.trace && ep.written>0 && ep.written<MARCH_TRACE_LIMIT) ep.trace[(ep.written-1)*TRACE_WORDS+6]=t*9+a;
 #endif
         int index=6*group+a;
-#endif
+#endif // CUDA_PROFILE
         take_skill(p,ep,index,mp);
         EVENT(55,level,index,offers|(u64(mp)<<32));
     }

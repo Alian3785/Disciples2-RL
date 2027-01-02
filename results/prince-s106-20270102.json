@@ -1,0 +1,106 @@
+{
+  "date": "2027-01-02",
+  "scenario": "S106",
+  "mission": 7,
+  "map": "the_prince_of_hell",
+  "backend": "CUDA Saga",
+  "device": "NVIDIA GeForce GTX 1660 Ti",
+  "algorithm": "PPO over episode strategies",
+  "start": {
+    "mission": 0,
+    "level": 1,
+    "skill_mask": 1,
+    "items": []
+  },
+  "capital": [
+    12,
+    16
+  ],
+  "limits": {
+    "days": 190,
+    "decisions": 8192
+  },
+  "training": {
+    "population": 19,
+    "batch": 4096,
+    "updates": 32,
+    "top": 12,
+    "validation_size": 16384,
+    "lr": 0.15,
+    "clip": 0.2,
+    "epochs": 5,
+    "entropy_coef": 0.01,
+    "seeds": {
+      "actor": 742596173,
+      "training": 2573886464,
+      "validation": 1151337449,
+      "holdout": 924179108
+    }
+  },
+  "signature": "6a228befdac562d544a1f7d9d421c1ba2861bd330a28f03c591a124d79ac93f8",
+  "genome_sha256": "f7eb5a39c87f1106db910f969157ea901998badfc5ad9fae3c7b1773735c6f39",
+  "holdout": {
+    "seed": 924179108,
+    "n": 65536,
+    "wins": 52750,
+    "rate": 0.804901123046875,
+    "wilson95": [
+      0.8018493497591848,
+      0.8079171542551675
+    ],
+    "boss_kills": 52697,
+    "boss_wilson95": [
+      0.8010359279624092,
+      0.8071132392131501
+    ],
+    "decision_limits": 47,
+    "losses": {
+      "потеря отряда Герцога": 3073,
+      "потеря отряда Бетрезена": 0,
+      "падение столицы": 0,
+      "прорыв в разлом": 9666,
+      "лимит дней": 0,
+      "лимит решений": 47
+    },
+    "won_day_median": 80
+  },
+  "independent": {
+    "seed": 3626673905,
+    "n": 131072,
+    "wins": 105301,
+    "rate": 0.8033828735351562,
+    "wilson95": [
+      0.8012223778231526,
+      0.805525586674832
+    ],
+    "boss_kills": 105183,
+    "boss_wilson95": [
+      0.8003184242143913,
+      0.8046290559428224
+    ],
+    "decision_limits": 126,
+    "losses": {
+      "потеря отряда Герцога": 6148,
+      "потеря отряда Бетрезена": 0,
+      "падение столицы": 0,
+      "прорыв в разлом": 19497,
+      "лимит дней": 0,
+      "лимит решений": 126
+    },
+    "won_day_median": 80
+  },
+  "replay": {
+    "seed": 924179108,
+    "index": 0,
+    "day": 80,
+    "frames": 10660,
+    "rows_sha256": "e8c231b5e30e7bc07490fb23c0017b16f3b94fc188952139499a2fa6fad5aa90"
+  },
+  "tests": {
+    "mechanics": 28,
+    "saga": 27,
+    "duels": 1743336,
+    "mismatches": 0
+  },
+  "notes": "Оценки одной зафиксированной стратегии из серии 2 января. После объединения с профилем March повторены проверки механики, дуэлей и сохранённой победы. Обучение и оценочные серии повторно не запускались."
+}

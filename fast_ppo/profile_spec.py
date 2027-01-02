@@ -242,7 +242,8 @@ def build(name: str, seed: int) -> Profile:
     data.extend(f"constexpr int {key}={value};" for key, value in const.items())
     data.extend(f"constexpr float {key}={value!r}f;" for key, value in rewards.items())
     files = ("agent.cuh", *(f for f in march.HEADERS if not f.endswith("_checks.cuh")), march.SOURCE)
-    body = march.policy_source("\n".join((ROOT/f).read_text(encoding="utf-8") for f in files))
+    body = march.policy_source("\n".join((ROOT/f).read_text(encoding="utf-8") for f in files),
+                               cuda_profile=True)
     main = ("profile_session.cuh", "profile_actions.cuh", "profile_rewards.cuh",
             "profile_observation.cuh", "profile_step.cu")
     src = "\n".join([march.tables(), *data, (ROOT/"profile_step.cuh").read_text(),

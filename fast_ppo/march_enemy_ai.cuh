@@ -93,7 +93,7 @@ D int enemy_attack_targets(const Combat &b,const Party &p,int i,int damage,Rando
     for(int z=targets;z;z&=z-1) {
         int j=first(z),key=bit(j),rank=ai_cell[j];
         int k=b.forms.get(j),id=party_type(b,p,j),xp=unit_exp[id];
-        bool leaving=b.fleeing&key,disabled=b.paralyzed&key,temporary=summoned&key;
+        bool leaving=b.fleeing&key,disabled=(b.paralyzed|b.ally_long)&key,temporary=summoned&key;
         int hp=p.life(j),ar=b.armor(j,p);
         int armor=(b.defending&key)?min(90,ar+(100-ar)/2):ar;
         int effective=hp+hp*armor/100;
@@ -140,11 +140,7 @@ D int enemy_occupied(const Combat &b,int live) {
     return cells;
 }
 D int enemy_disabled(const Combat &b) {
-    int disabled=b.stone;
-#ifdef CAN_TOOL_PARALYSIS
-    disabled|=b.long_paralysis;
-#endif
-    return disabled;
+    return b.stone|b.long_paralysis;
 }
 D int enemy_ailment(const Combat &b,int j,int disabled) {
     int key=bit(j);

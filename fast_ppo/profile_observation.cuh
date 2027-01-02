@@ -238,7 +238,8 @@ __device__ __noinline__ void unit_view(ProfileStep &q,float *out) {
         x[0]=unit_size[k]/2.f;
         if(!b) continue;
         x[1]=bool((enemy?b->imp:b->ally_imp)&bit(i));
-        x[2]=bool((enemy?b->stone:b->paralyzed)&bit(i));
+        int disabled=enemy?(b->stone|b->long_paralysis):(b->paralyzed|b->ally_long);
+        x[2]=bool(disabled&bit(i));
         x[3]=bool((enemy?b->foe_weak:b->weak)&bit(i));
         x[4]=bool((enemy?b->foe_slow:b->slow)&bit(i));
         x[5]=bool((enemy?b->summoned:b->conjured)&bit(i));

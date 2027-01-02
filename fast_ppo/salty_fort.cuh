@@ -105,7 +105,7 @@ D void salt_services(Party &p,Agent &agent,Random &r,Episode &ep) {
         int kind=code>>6,i=(code>>3)&7;
         if(kind==5) {
             int j=code&7;
-#else
+#else // CUDA_PROFILE
 #ifdef BROKEN_SEAL
         int context=bool(def.load)+2*(ep.pos==HOME)+4*(p.vacant()>0);
 #else
@@ -122,7 +122,7 @@ D void salt_services(Party &p,Agent &agent,Random &r,Episode &ep) {
             int dests=salt_swap_targets(def,i);
             int j=choice<learn>(agent,r,ep,LANDMARK_ID+4096+dests+64*(16+i),-1)-1;
             if(j<0) return;
-#endif
+#endif // CUDA_PROFILE
             if(def.large()&(bit(col(i))|bit(col(j)))) {
                 def.exchange(col(i),col(j));
                 def.exchange(3+col(i),3+col(j));
@@ -165,9 +165,9 @@ D void salt_trade(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
 #ifdef CUDA_PROFILE
         int a=agent.step->draw(4*shop,r,MARKET,1+2*mask)-1;
         ++ep.moves;
-#else
+#else // CUDA_PROFILE
         int a=choice<learn>(agent,r,ep,row,-1)-1;
-#endif
+#endif // CUDA_PROFILE
         if(a<0) break;
         int cost;
         if(shop<2) {

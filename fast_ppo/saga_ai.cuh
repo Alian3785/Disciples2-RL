@@ -154,23 +154,29 @@ SG_FN int sg_way(Episode &ep,int g,Random &r) {
     }
     return ep.roam[g];
 }
+D int sg_ai_profile(const Episode &ep,int g) {
+    // Use full movement units with doubled ground costs, like sg_stride.
+    // The dead-leader profile also removes road discounts and flight.
+    return sg_leader_alive(ep,g)?(sg_data(g,8)?0:4):20;
+}
 SG_FN int sg_path_ai(const Episode &ep,int g,int goal,int mp,int previous) {
     int from=ep.at[g];
     if(goal<0 || from<0) return -1;
-    bool fly=sg_data(g,8),water=sg_data(g,9);
+    int profile=sg_ai_profile(ep,g);
+    bool fly=profile==0,water=sg_data(g,9);
     int dir=sg_next_step(ep,goal,from,!fly);
     if(dir>=8) return -1;
     // The difference between terrain fees is less than one unit of
     // distance (12). A free, affordable static optimum cannot be beaten.
     int fastest=from+delta[dir],ground=travel_terrain[fastest];
     if(fastest!=previous && ep.field(fastest)<0 && (!water || ground==T_WATER)
-        && tile_cost[(fly?0:4)+ground]<=mp) return fastest;
+        && tile_cost[profile+ground]<=mp) return fastest;
     int d=ep.dist(goal,from),best=100000,pick=-1;
     for(int mask=ep.walk(from);mask;mask&=mask-1) {
         int tile=from+delta[first(mask)],h=ep.field(tile);
         if(tile==previous || (h>=0 && !ep.hostile(h,ep.side[g]))) continue;
         if(water && travel_terrain[tile]!=T_WATER) continue;
-        int price=tile_cost[(fly?0:4)+travel_terrain[tile]];
+        int price=tile_cost[profile+travel_terrain[tile]];
         int remain=ep.dist(goal,tile);
         if(remain>d) continue;
         if(price>mp && ep.ahead(tile,ep.side[g])<0 && sg_zone(ep,from,tile,ep.side[g])<0 &&
@@ -254,7 +260,8 @@ SG_FN void sg_leave_rod(Episode &ep,int g,int &mp) {
     for(int q=ep.walk(from);q;q&=q-1) {
         int tile=from+delta[first(q)],fee=tile_cost[profile+travel_terrain[tile]];
         if(fee>mp || ep.field(tile)>=0 || sg_fort[tile] ||
-           (!bar && ep.bar_hp && ep.bar_at==tile) || sg_zone(ep,from,tile,side)>=0) continue;
+           (!bar && ep.bar_hp && ep.bar_at==tile) || sg_zone(ep,from,tile,side)>=0 ||
+           sg_entry_enemy(ep,g,tile,side)>=0) continue;
         mp-=fee;
         if(bar) {
             ep.bar_at=tile;ep.m[M_baroness_mp]+=fee;
@@ -317,12 +324,12 @@ D void sg_ai_cast(Episode &ep,int g,int against) {
 }
 
 template<bool learn>
-SG_FN bool sg_attack_at(Episode &ep,Agent &agent,Random &r,int g,int h) {
+SG_FN bool sg_attack_at(Episode &ep,Agent &agent,Random &r,int g,int h,bool intercept=false) {
     if(h<0) return false;
     int prior=ep.selected;
     if(ep.control(h)) {
         sg_select(ep,sg_slot(h));
-        sg_ai_cast(ep,g,h);
+        if(!intercept) sg_ai_cast(ep,g,h);
         sg_engage<learn>(ep,agent,r,g,true);
         sg_select(ep,prior);
     } else if(ep.side[h]==1) {
@@ -364,7 +371,7 @@ SG_FN void sg_march_ai(Episode &ep,Agent &agent,Random &r,int g) {
         }
         int dest=sg_path_ai(ep,g,goal,mp,previous);
         if(dest<0) {ep.roam[g]=-1;break;}
-        int cost=tile_cost[(sg_data(g,8)?0:4)+travel_terrain[dest]];
+        int cost=tile_cost[sg_ai_profile(ep,g)+travel_terrain[dest]];
         int h=ep.ahead(dest,side);
         if(h<0) h=sg_zone(ep,from,dest,side);
         if(h>=0) {
@@ -376,14 +383,24 @@ SG_FN void sg_march_ai(Episode &ep,Agent &agent,Random &r,int g) {
             sg_defend<learn>(ep,agent,r,g,-1);
             if(ep.done() || !ep.exists(g) || ep.bar_hp) break;
         }
+        // A pre-move fight can kill the leader or uncover another guard.
+        if(h>=0) continue;
         if(cost>mp) break;
-        mp-=cost;
         int post=sg_fort[dest]-1;
+        if(post>=0 && ep.owner(post)!=side && !sg_leader_alive(ep,g)) break;
+        mp-=cost;
         if(post>=0 && ep.owner(post)!=side) sg_capture(ep,post,side,g);
         if(ep.done()) break;
         previous=from;
         ep.place(g,dest);ep.note(60,g,from,mp);
         if(ep.frozen(g)) ++ep.m[M_frozen_moves];
+        int intercept=sg_entry_enemy(ep,g,dest,side);
+        if(intercept>=0) {
+            mp=max(0,mp-(sg_data(g,4)+1)/2);
+            sg_attack_at<learn>(ep,agent,r,g,intercept,true);
+            if(ep.done() || !ep.exists(g) || ep.at[g]!=dest) break;
+            if(ep.exists(intercept)) mp=0;
+        }
         sg_enter(ep,g);
         if(ep.at[g]!=dest || (mine<0 && !ep.dist(goal,dest))) break;
     }
@@ -460,7 +477,8 @@ SG_FN void sg_bar_march(Episode &ep) {
                 }
             }
             if(to<0 || cost>ep.bar_mp) break;
-            if(ep.ahead(to,1)>=0 || sg_zone(ep,from,to,1)>=0 || ep.field(to)>=0 ||
+            if(ep.ahead(to,1)>=0 || sg_zone(ep,from,to,1)>=0 || sg_entry_enemy(ep,-1,to,1)>=0 ||
+               ep.field(to)>=0 ||
                (sg_fort[to] && ep.owner(sg_fort[to]-1)!=1)) {
                 ep.note(83,j,from);break;
             }

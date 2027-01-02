@@ -149,6 +149,11 @@ def build(tables, mission):
     players = {r["PLAYER_ID"]: RACES[r["RACE_ID"]] for r in rows("SPlayer")}
     players.update({r["SUBRACE_ID"]: players[r["PLAYER_ID"]] for r in rows("SSubRace")})
     economy = {players[r["PLAYER_ID"]]: int(r["BANK"][1:5]) for r in rows("SPlayer")}
+    lord_types = {v["ID"]:v["TEXT"] for v in tables.table("Globals/LLord")}
+    lord_class = {v["LORD_ID"].upper():lord_types[v["CATEGORY"]] for v in tables.table("Globals/GLord")}
+    # Unowned neutral parties have no faction bonuses.
+    warriors = sorted({players[v["PLAYER_ID"]] for v in rows("SPlayer")
+                       if players[v["PLAYER_ID"]] and lord_class[v["LORD_ID"].upper()]=="L_WARRIOR"})
     obj = {r["ITEM_ID"]: item(r["ITEM_TYPE"]) for r in rows("SItem")}
     stock = defaultdict(Counter)
     for r in rows("SInventr"):
@@ -261,7 +266,7 @@ def build(tables, mission):
         raise ValueError((sid,len(events)))
     return dict(id=sid,name=NAMES[n],mission=mission,title=TITLES[n],original=info["NAME"],goal=GOALS[n],
         size=size+2, max_hero=int(info["MAX_LEADER"]), max_spell=int(info["MAX_SPELL"]),
-        max_build=int(info["MAX_UNIT"]), max_city=int(info["MAX_CITY"]), bank=economy,
+        max_build=int(info["MAX_UNIT"]), max_city=int(info["MAX_CITY"]), bank=economy, warriors=warriors,
         terrain=[[v&63 for v in line] for line in terrain], roads=[xy(r) for r in rows("SRoad")],
         obstacles=sorted(hard), mountains=sorted(mountains-hard), landmarks=decorations,
         controllers=CONTROLLERS[n], groups=groups, forts=forts, ruins=ruins, shops=shops,

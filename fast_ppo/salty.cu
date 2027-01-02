@@ -88,7 +88,7 @@ D int salt_route(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
     ++ep.m[M_goals];
     if(dir==8) {++ep.rests;mp=0;return -1;}
     return salt_move<learn>(p,agent,r,ep,dir,mp);
-#else
+#else // CUDA_PROFILE
     int severity=!p.alive()?3:min(2,p.wounded());
     int mask=bit(STEP-1);
     if(p.alive()) {
@@ -149,7 +149,7 @@ D int salt_route(Party &p,Agent &agent,Random &r,Episode &ep,int &mp) {
         if(ep.settlement() || (a!=TRADE && salt_shop[ep.pos])) break;
     }
     return -1;
-#endif
+#endif // CUDA_PROFILE
 }
 
 D void salt_finish(Party &p,Episode &ep) {
